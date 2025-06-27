@@ -40,3 +40,5 @@ nnal:
 
 2. 执行用例
     pytest -vra --disable-warnings -m "platform_ascend910b and level1" test_demo.py
+
+// 待添加
