@@ -11,6 +11,7 @@
 typedef struct
 {
     ngx_flag_t enable;
+    ngx_uint_t abc_batch_size;
 } ngx_http_abc_conf_t;
 
 typedef struct
@@ -34,11 +35,10 @@ typedef struct
 
 static ngx_shm_zone_t *ngx_http_abc_shm_zone = NULL;
 static ngx_uint_t ngx_http_abc_shm_size = 0;
-static ngx_uint_t ngx_http_abc_batch_size = 0;
+static ngx_uint_t ngx_http_abc_batch_size = 24;
 static ngx_http_abc_shm_block_t *abc_shm = NULL;
 
 static void *ngx_http_abc_create_srv_conf(ngx_conf_t *cf);
-static char *ngx_http_abc_merge_srv_conf(ngx_conf_t *cf, void *parent, void *child);
 
 static ngx_int_t ngx_http_abc_postconfig(ngx_conf_t *cf);
 static ngx_int_t ngx_http_abc_upstream_init(ngx_http_request_t *r, ngx_http_upstream_srv_conf_t *uscf);
@@ -54,19 +54,12 @@ static ngx_command_t ngx_http_abc_commands[] = {
      offsetof(ngx_http_abc_conf_t, enable),
      NULL},
 
-    {ngx_string("abc_shm_size"),
-     NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1,
-     ngx_conf_set_size_slot,
-     0,
-     0,
-     &ngx_http_abc_shm_size},
-
     {ngx_string("abc_batch_size"),
-     NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1,
+     NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
      ngx_conf_set_num_slot,
-     0,
-     0,
-     &ngx_http_abc_batch_size},
+     NGX_HTTP_SRV_CONF_OFFSET,
+     offsetof(ngx_http_abc_conf_t, abc_batch_size),
+     NULL},
     ngx_null_command};
 
 static ngx_http_module_t ngx_http_abc_module_ctx = {
@@ -74,7 +67,7 @@ static ngx_http_module_t ngx_http_abc_module_ctx = {
     ngx_http_abc_postconfig,
     NULL, NULL,
     ngx_http_abc_create_srv_conf,
-    ngx_http_abc_merge_srv_conf,
+    NULL,
     NULL, NULL};
 
 ngx_module_t ngx_http_upstream_abc_module = {
@@ -94,16 +87,8 @@ ngx_http_abc_create_srv_conf(ngx_conf_t *cf)
         return NULL;
     }
     conf->enable = NGX_CONF_UNSET;
+    conf->abc_batch_size = NGX_CONF_UNSET_UINT;
     return conf;
-}
-
-static char *
-ngx_http_abc_merge_srv_conf(ngx_conf_t *cf, void *parent, void *child)
-{
-    ngx_http_abc_conf_t *prev = parent;
-    ngx_http_abc_conf_t *conf = child;
-    ngx_conf_merge_value(conf->enable, prev->enable, 0);
-    return NGX_CONF_OK;
 }
 
 static ngx_int_t
@@ -144,7 +129,7 @@ ngx_http_abc_postconfig(ngx_conf_t *cf)
 {
     if (ngx_http_abc_batch_size == 0)
     {
-        ngx_http_abc_batch_size == 24;
+        ngx_http_abc_batch_size = 24;
     }
     if (ngx_http_abc_shm_size == 0)
     {
@@ -174,9 +159,17 @@ ngx_http_abc_postconfig(ngx_conf_t *cf)
     {
         conf = ngx_http_conf_upstream_srv_conf(uscfp[i],
                                                ngx_http_upstream_abc_module);
-        if (conf->enable)
+        if (conf->enable == 1)
         {
             uscfp[i]->peer.init = ngx_http_abc_upstream_init;
+            if (conf->abc_batch_size == NGX_CONF_UNSET_UINT)
+            {
+                ngx_http_abc_batch_size = 24;
+            }
+            else
+            {
+                ngx_http_abc_batch_size = conf->abc_batch_size;
+            }
         }
         // ngx_log_error(NGX_LOG_WARN, cf->log, 0, "[abc] upstream[%ui] enable=%d", i, conf->enable);
     }
@@ -191,9 +184,6 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     ngx_http_upstream_rr_peer_data_t *rrp;
     ngx_http_abc_peer_data_t *pdata;
     ngx_uint_t chosen = 0, i, n;
-    double min_score, score;
-    ngx_slab_pool_t *shpool;
-    ngx_http_abc_conf_t *conf;
 
     if (ngx_http_upstream_init_round_robin_peer(r, uscf) != NGX_OK)
         return NGX_ERROR;
@@ -202,12 +192,9 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     if (abc_shm == NULL)
         abc_shm = ngx_http_abc_shm_zone->data;
 
-    shpool = (ngx_slab_pool_t *)ngx_http_abc_shm_zone->shm.addr;
     n = rrp->peers->number;
     if (n > abc_shm->peer_count)
         n = abc_shm->peer_count;
-
-    conf = ngx_http_conf_upstream_srv_conf(uscf, ngx_http_upstream_abc_module);
 
     // for (i = 0; i < n; i++) {
     //     ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
@@ -270,7 +257,7 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
             }
         }
     }
-    ngx_uint_t_rand_idx = ngx_random() % candiate_count;
+    ngx_uint_t rand_idx = ngx_random() % candidate_count;
     chosen = candidate[rand_idx];
 
     ngx_atomic_fetch_add(&abc_shm->peers[chosen].active_requests, 1);
@@ -315,10 +302,8 @@ static void
 ngx_http_abc_free_peer(ngx_peer_connection_t *pc, void *data, ngx_uint_t state)
 {
     ngx_http_abc_peer_data_t *pdata = data;
-    ngx_slab_pool_t *shpool;
     if (abc_shm == NULL)
         return;
-    shpool = (ngx_slab_pool_t *)ngx_http_abc_shm_zone->shm.addr;
 
     ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].active_requests, (ngx_atomic_int_t)-1);
     ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].total_request_length, (ngx_atomic_int_t) - (pdata->request_length));
