@@ -87,11 +87,11 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
 
         max_moe_layer_num = getattr(self.config, 'max_moe_layer_num', 58)
         
-        self.selector = [0]*max_moe_layer_num
+        self.selector = [0] * max_moe_layer_num
         for layer in range(max_moe_layer_num):
             local_expert_mapping = self.cluster_status.expert_mapping.redundant_expert_mapping[layer]
             self.n_routed_experts = local_expert_mapping.shape[1]
-            expert_mapping_unique = [ [] for i in range(self.n_routed_experts)]
+            expert_mapping_unique = [ [] for i in range(self.n_routed_experts) ]
             for i in range(self.n_routed_experts):
                 expert_mapping_unique[i] = torch.unique(local_expert_mapping[:,i]).tolist()
             expert_mapping_unique = self._init_update_expert_map(expert_mapping_unique)
