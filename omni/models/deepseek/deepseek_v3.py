@@ -293,7 +293,7 @@ class DeepseekMoE(nn.Module):
                 reduce_results=False,
                 prefix=f"{prefix}.shared_experts",
             )
-        
+
         self.local_expert_num = self.experts.w13_weight_scale.shape[0]
         self.in_scale_2 = torch.ones((self.local_expert_num, self.experts.w13_weight_scale.shape[-1] // 2), dtype=torch.float32, device=current_platform.device_type)
         torch._dynamo.mark_static(self.in_scale_2)

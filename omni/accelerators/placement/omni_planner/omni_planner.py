@@ -183,7 +183,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         return expert_mapping_unique
 
     def _init_get_selector(self, expert_mapping_unique):
-        selector = torch.tensor(expert_mapping_unique, dtype=torch.int32,device=self.device).view(self.n_routed_experts)
+        selector = torch.tensor(expert_mapping_unique, dtype=torch.int32, device=self.device).view(self.n_routed_experts)
         return selector
 
     def is_expert_on_current_rank(
