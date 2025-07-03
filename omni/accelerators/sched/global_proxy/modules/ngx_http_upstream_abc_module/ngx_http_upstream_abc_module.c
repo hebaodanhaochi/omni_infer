@@ -17,7 +17,6 @@ typedef struct
 {
     ngx_atomic_t active_requests;
     ngx_atomic_t total_request_length;
-    ngx_atomic_t total_decode_num;
 } ngx_http_abc_shm_peer_t;
 
 typedef struct
@@ -25,8 +24,6 @@ typedef struct
     ngx_http_upstream_rr_peer_data_t *rrp;
     ngx_uint_t chosen;
     ngx_uint_t request_length;
-    int first_chunk;
-    ngx_atomic_t decode_token_count;
 } ngx_http_abc_peer_data_t;
 
 typedef struct
@@ -39,17 +36,6 @@ static ngx_shm_zone_t *ngx_http_abc_shm_zone = NULL;
 static ngx_uint_t ngx_http_abc_shm_size = 0;
 static ngx_uint_t ngx_http_abc_batch_size = 0;
 static ngx_http_abc_shm_block_t *abc_shm = NULL;
-static ngx_http_output_body_filter_pt ngx_http_next_body_filter = NULL;
-
-static char *ngx_conf_set_double_slot(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
-{
-    ngx_str_t *value;
-    double *dp;
-    value = cf->args->elts;
-    dp = (double *)((char *)conf + cmd->offset);
-    *dp = atof((const char *)value[1].data);
-    return NGX_CONF_OK;
-}
 
 static void *ngx_http_abc_create_srv_conf(ngx_conf_t *cf);
 static char *ngx_http_abc_merge_srv_conf(ngx_conf_t *cf, void *parent, void *child);
@@ -59,30 +45,6 @@ static ngx_int_t ngx_http_abc_upstream_init(ngx_http_request_t *r, ngx_http_upst
 static ngx_int_t ngx_http_abc_get_peer(ngx_peer_connection_t *pc, void *data);
 static void ngx_http_abc_free_peer(ngx_peer_connection_t *pc, void *data, ngx_uint_t state);
 static ngx_int_t ngx_http_abc_init_shm_zone(ngx_shm_zone_t *shm_zone, void *data);
-static ngx_int_t ngx_http_abc_body_filter(ngx_http_request_t *r, ngx_chain_t *in);
-
-void ngx_http_abc_add_decoded_tokens(ngx_http_request_t *r, ngx_uint_t num_tokens)
-{
-    ngx_http_abc_peer_data_t *pdata = r->upstream ? r->upstream->peer.data : NULL;
-    ngx_slab_pool_t *shpool;
-    if (abc_shm == NULL || pdata == NULL)
-        return;
-    shpool = (ngx_slab_pool_t *)ngx_http_abc_shm_zone->shm.addr;
-    ngx_shmtx_lock(&shpool->mutex);
-
-    ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].total_decode_num, (ngx_atomic_int_t)num_tokens);
-    ngx_atomic_fetch_add(&pdata->decode_token_count, (ngx_atomic_int_t)num_tokens);
-
-    ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-                  "[abc] peer=%ui request=%p decode_token +%ui, peer_total_decode_token=%uA, request_total_decode_token=%uA",
-                  pdata->chosen,
-                  r,
-                  num_tokens,
-                  abc_shm->peers[pdata->chosen].total_decode_num,
-                  pdata->decode_token_count);
-
-    ngx_shmtx_unlock(&shpool->mutex);
-}
 
 static ngx_command_t ngx_http_abc_commands[] = {
     {ngx_string("abc"),
@@ -171,7 +133,6 @@ ngx_http_abc_init_shm_zone(ngx_shm_zone_t *shm_zone, void *data)
     {
         shm_block->peers[i].active_requests = 0;
         shm_block->peers[i].total_request_length = 0;
-        shm_block->peers[i].total_decode_num = 0;
     }
     shm_zone->data = shm_block;
     abc_shm = shm_block;
@@ -179,98 +140,8 @@ ngx_http_abc_init_shm_zone(ngx_shm_zone_t *shm_zone, void *data)
 }
 
 static ngx_int_t
-ngx_http_abc_body_filter(ngx_http_request_t *r, ngx_chain_t *in)
-{
-    ngx_chain_t *cl;
-    ngx_uint_t num_tokens = 0;
-    ngx_uint_t prompt_tokens = 0, output_tokens = 0;
-    ngx_http_abc_peer_data_t *pdata;
-
-    if (r->upstream == NULL || r->upstream->peer.data == NULL)
-    {
-        return ngx_http_next_body_filter(r, in);
-    }
-    pdata = r->upstream->peer.data;
-    if (pdata == NULL)
-    {
-        return ngx_http_next_body_filter(r, in);
-    }
-
-    for (cl = in; cl; cl = cl->next)
-    {
-        if (cl->buf->last > cl->buf->pos)
-        {
-            u_char *p = cl->buf->pos;
-            u_char *last = cl->buf->last;
-
-            static char key_output[] = "\"output_num_token\":";
-            static char key_prompt[] = "\"prompt_num_token\":";
-            size_t keylen_output = sizeof(key_output) - 1;
-            size_t keylen_prompt = sizeof(key_prompt) - 1;
-
-            u_char *found = ngx_strnstr(p, key_output, last - p);
-            if (found)
-            {
-                u_char *num_start = found + keylen_output;
-                while (num_start < last && (*num_start == ' ' || *num_start == '\"'))
-                    num_start++;
-                ngx_uint_t val = 0;
-                while (num_start < last && *num_start >= '0' && *num_start <= '9')
-                {
-                    val = val * 10 + (*num_start - '0');
-                    num_start++;
-                }
-                output_tokens = val;
-            }
-
-            if (!pdata->first_chunk)
-            {
-                found = ngx_strnstr(p, key_prompt, last - p);
-                if (found)
-                {
-                    u_char *num_start = found + keylen_prompt;
-                    while (num_start < last && (*num_start == ' ' || *num_start == '\"'))
-                        num_start++;
-                    ngx_uint_t val = 0;
-                    while (num_start < last && *num_start >= '0' && *num_start <= '9')
-                    {
-                        val = val * 10 + (*num_start - '0');
-                        num_start++;
-                    }
-                    prompt_tokens = val;
-                }
-            }
-        }
-    }
-
-    int is_first = (pdata->first_chunk == 0);
-
-    if (is_first)
-    {
-        num_tokens = prompt_tokens + output_tokens;
-        pdata->first_chunk = 1;
-    }
-    else
-    {
-        num_tokens = output_tokens;
-    }
-
-    if (num_tokens > 0)
-    {
-        ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-                      "[abc-Filter] chunk tokens: %ui (prompt=%ui, output=%ui, first=%d)",
-                      num_tokens, prompt_tokens, output_tokens, is_first);
-        ngx_http_abc_add_decoded_tokens(r, num_tokens);
-    }
-
-    return ngx_http_next_body_filter(r, in);
-}
-
-static ngx_int_t
 ngx_http_abc_postconfig(ngx_conf_t *cf)
 {
-    ngx_http_next_body_filter = ngx_http_top_body_filter;
-    ngx_http_top_body_filter = ngx_http_abc_body_filter;
     if (ngx_http_abc_batch_size == 0)
     {
         ngx_http_abc_batch_size == 24;
@@ -342,10 +213,9 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
 
     // for (i = 0; i < n; i++) {
     //     ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-    //         "[abc] Peer #%ui: active_requests=%uA, total_decode_num=%uA",
+    //         "[abc] Peer #%ui: active_requests=%uA",
     //         i,
-    //         abc_shm->peers[i].active_requests,
-    //         abc_shm->peers[i].total_decode_num);
+    //         abc_shm->peers[i].active_requests);
     // }
 
     ngx_uint_t min_active = abc_shm->peers[0].active_requests;
@@ -357,6 +227,7 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
         if (abc_shm->peers[i].active_requests < ngx_http_abc_batch_size)
         {
             all_overload = 0;
+            break;
         }
     }
     if (all_overload)
@@ -378,19 +249,19 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     }
     else
     {
-        ngx_uint_t min_total_decode_num = 0;
+        ngx_uint_t min_total_request_length = 0;
         for (i = 1; i < n; i++)
         {
             if (abc_shm->peers[i].active_requests >= ngx_http_abc_batch_size)
             {
                 continue;
             }
-            if (candidate_count == 0 || abc_shm->peers[i].total_decode_num < min_total_decode_num)
+            if (candidate_count == 0 || abc_shm->peers[i].total_request_length < min_total_request_length)
             {
-                min_total_decode_num = abc_shm->peers[i].total_decode_num;
+                min_total_request_length = abc_shm->peers[i].total_request_length;
                 candidate[candidate_count++] = i;
             }
-            else if (abc_shm->peers[i].total_decode_num == min_total_decode_num)
+            else if (abc_shm->peers[i].total_request_length == min_total_request_length)
             {
                 candidate[candidate_count++] = i;
             }
@@ -408,7 +279,6 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     pdata->rrp = rrp;
     pdata->chosen = chosen;
     pdata->request_length = (ngx_uint_t)r->request_length;
-    pdata->decode_token_count = 0;
     u->peer.data = pdata;
     u->peer.get = ngx_http_abc_get_peer;
     u->peer.free = ngx_http_abc_free_peer;
@@ -448,11 +318,9 @@ ngx_http_abc_free_peer(ngx_peer_connection_t *pc, void *data, ngx_uint_t state)
     if (abc_shm == NULL)
         return;
     shpool = (ngx_slab_pool_t *)ngx_http_abc_shm_zone->shm.addr;
-    ngx_shmtx_lock(&shpool->mutex);
+
     ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].active_requests, (ngx_atomic_int_t)-1);
     ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].total_request_length, (ngx_atomic_int_t) - (pdata->request_length));
-    ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].total_decode_num, (ngx_atomic_int_t) - (pdata->decode_token_count));
-    ngx_shmtx_unlock(&shpool->mutex);
 
     ngx_http_upstream_rr_peer_data_t *rrp = pdata->rrp;
     ngx_http_upstream_free_round_robin_peer(pc, rrp, state);
