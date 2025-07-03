@@ -389,7 +389,6 @@ class DeepseekMoE(nn.Module):
                         with tng.scope.npu_stream_switch('21'):
                             layer.planner.npu_activation_count[layer.moe_layer_idx:layer.moe_layer_idx+1].add_(group_list[None])
 
-                group_list = group_list[:len(self.experts.w13_weight)] # Adapt to redundant and non-redundant layers, #ENABLE_OMNI_PLANNER
                 # cal experts
                 weight1_3 = self.experts.w13_weight
                 weight2 = self.experts.w2_weight
