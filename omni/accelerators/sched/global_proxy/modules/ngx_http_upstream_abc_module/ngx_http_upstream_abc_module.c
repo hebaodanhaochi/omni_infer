@@ -209,22 +209,25 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
 
     conf = ngx_http_conf_upstream_srv_conf(uscf, ngx_http_upstream_abc_module);
 
-    ngx_shmtx_lock(&shpool->mutex);
-
     // for (i = 0; i < n; i++) {
     //     ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
     //         "[abc] Peer #%ui: active_requests=%uA",
     //         i,
     //         abc_shm->peers[i].active_requests);
     // }
-
-    ngx_uint_t min_active = abc_shm->peers[0].active_requests;
+    ngx_uint_t active_requests[n];
+    ngx_uint_t total_request_length[n];
+    for (i = 0; i < n; i++)
+    {
+        active_requests[i] = ngx_atomic_fetch_add(&abc_shm->peers[i].active_requests, 0);
+        total_request_length[i] = ngx_atomic_fetch_add(&abc_shm->peers[i].total_request_length, 0);
+    }
     ngx_uint_t all_overload = 1;
     ngx_uint_t candidate[n];
     ngx_uint_t candidate_count = 0;
     for (i = 1; i < n; i++)
     {
-        if (abc_shm->peers[i].active_requests < ngx_http_abc_batch_size)
+        if (active_requests[i] < ngx_http_abc_batch_size)
         {
             all_overload = 0;
             break;
@@ -235,13 +238,13 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
         ngx_uint_t min_active_request = 0;
         for (i = 1; i < n; i++)
         {
-            if (candidate_count == 0 || abc_shm->peers[i].active_requests < min_active_request)
+            if (candidate_count == 0 || active_requests[i] < min_active_request)
             {
                 candidate_count = 0;
-                min_active_request = abc_shm->peers[i].active_requests;
+                min_active_request = active_requests[i];
                 candidate[candidate_count++] = i;
             }
-            else if (abc_shm->peers[i].active_requests == min_active_request)
+            else if (active_requests[i] == min_active_request)
             {
                 candidate[candidate_count++] = i;
             }
@@ -252,16 +255,16 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
         ngx_uint_t min_total_request_length = 0;
         for (i = 1; i < n; i++)
         {
-            if (abc_shm->peers[i].active_requests >= ngx_http_abc_batch_size)
+            if (active_requests[i] >= ngx_http_abc_batch_size)
             {
                 continue;
             }
-            if (candidate_count == 0 || abc_shm->peers[i].total_request_length < min_total_request_length)
+            if (candidate_count == 0 || total_request_length[i] < min_total_request_length)
             {
-                min_total_request_length = abc_shm->peers[i].total_request_length;
+                min_total_request_length = total_request_length[i];
                 candidate[candidate_count++] = i;
             }
-            else if (abc_shm->peers[i].total_request_length == min_total_request_length)
+            else if (total_request_length[i] == min_total_request_length)
             {
                 candidate[candidate_count++] = i;
             }
@@ -272,8 +275,6 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
 
     ngx_atomic_fetch_add(&abc_shm->peers[chosen].active_requests, 1);
     ngx_atomic_fetch_add(&abc_shm->peers[chosen].total_request_length, (ngx_atomic_int_t)r->request_length);
-
-    ngx_shmtx_unlock(&shpool->mutex);
 
     pdata = ngx_pcalloc(r->pool, sizeof(*pdata));
     pdata->rrp = rrp;
