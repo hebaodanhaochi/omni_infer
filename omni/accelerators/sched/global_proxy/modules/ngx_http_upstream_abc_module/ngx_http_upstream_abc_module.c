@@ -212,7 +212,7 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     ngx_uint_t all_overload = 1;
     ngx_uint_t candidate[n];
     ngx_uint_t candidate_count = 0;
-    for (i = 1; i < n; i++)
+    for (i = 0; i < n; i++)
     {
         if (active_requests[i] < ngx_http_abc_batch_size)
         {
@@ -223,7 +223,7 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     if (all_overload)
     {
         ngx_uint_t min_active_request = 0;
-        for (i = 1; i < n; i++)
+        for (i = 0; i < n; i++)
         {
             if (candidate_count == 0 || active_requests[i] < min_active_request)
             {
@@ -240,7 +240,7 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     else
     {
         ngx_uint_t min_total_request_length = 0;
-        for (i = 1; i < n; i++)
+        for (i = 0; i < n; i++)
         {
             if (active_requests[i] >= ngx_http_abc_batch_size)
             {
@@ -248,6 +248,7 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
             }
             if (candidate_count == 0 || total_request_length[i] < min_total_request_length)
             {
+                candidate_count = 0;
                 min_total_request_length = total_request_length[i];
                 candidate[candidate_count++] = i;
             }
