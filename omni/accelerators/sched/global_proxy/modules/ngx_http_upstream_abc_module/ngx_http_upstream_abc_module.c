@@ -171,7 +171,6 @@ ngx_http_abc_postconfig(ngx_conf_t *cf)
                 ngx_http_abc_batch_size = conf->abc_batch_size;
             }
         }
-        // ngx_log_error(NGX_LOG_WARN, cf->log, 0, "[abc] upstream[%ui] enable=%d", i, conf->enable);
     }
     return NGX_OK;
 }
@@ -196,12 +195,6 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     if (n > abc_shm->peer_count)
         n = abc_shm->peer_count;
 
-    // for (i = 0; i < n; i++) {
-    //     ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-    //         "[abc] Peer #%ui: active_requests=%uA",
-    //         i,
-    //         abc_shm->peers[i].active_requests);
-    // }
     ngx_uint_t active_requests[n];
     ngx_uint_t total_request_length[n];
     for (i = 0; i < n; i++)
