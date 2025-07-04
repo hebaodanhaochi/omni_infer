@@ -162,11 +162,7 @@ ngx_http_abc_postconfig(ngx_conf_t *cf)
         if (conf->enable == 1)
         {
             uscfp[i]->peer.init = ngx_http_abc_upstream_init;
-            if (conf->abc_batch_size == NGX_CONF_UNSET_UINT)
-            {
-                ngx_http_abc_batch_size = 24;
-            }
-            else
+            if (conf->abc_batch_size != NGX_CONF_UNSET_UINT)
             {
                 ngx_http_abc_batch_size = conf->abc_batch_size;
             }
