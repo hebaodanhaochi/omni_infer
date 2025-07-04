@@ -111,7 +111,9 @@ ngx_http_abc_init_shm_zone(ngx_shm_zone_t *shm_zone, void *data)
     size_t sz = sizeof(ngx_http_abc_shm_block_t) + (n - 1) * sizeof(ngx_http_abc_shm_peer_t);
     shm_block = ngx_slab_alloc(shpool, sz);
     if (!shm_block)
+    {
         return NGX_ERROR;
+    }
 
     shm_block->peer_count = n;
     for (i = 0; i < n; i++)
@@ -136,12 +138,17 @@ ngx_http_abc_postconfig(ngx_conf_t *cf)
         ngx_http_abc_shm_size = 8 * ngx_pagesize;
     }
     ngx_str_t *shm_name = ngx_palloc(cf->pool, sizeof(*shm_name));
+    if (shm_name == NULL)
+    {
+        return NGX_ERROR;
+    }
     shm_name->len = sizeof("abc") - 1;
     shm_name->data = (u_char *)"abc";
     ngx_http_abc_shm_zone = ngx_shared_memory_add(
         cf, shm_name, ngx_http_abc_shm_size, &ngx_http_upstream_abc_module);
     if (ngx_http_abc_shm_zone == NULL)
     {
+        ngx_pfree(cf->pool, shm_name);
         return NGX_ERROR;
     }
     ngx_http_abc_shm_zone->init = ngx_http_abc_init_shm_zone;
@@ -153,7 +160,9 @@ ngx_http_abc_postconfig(ngx_conf_t *cf)
 
     upcf = ngx_http_conf_get_module_main_conf(cf, ngx_http_upstream_module);
     if (upcf == NULL)
+    {
         return NGX_OK;
+    }
     uscfp = upcf->upstreams.elts;
     for (i = 0; i < upcf->upstreams.nelts; i++)
     {
@@ -178,26 +187,38 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     ngx_http_upstream_t *u = r->upstream;
     ngx_http_upstream_rr_peer_data_t *rrp;
     ngx_http_abc_peer_data_t *pdata;
-    ngx_uint_t chosen = 0, i, n;
+    ngx_uint_t chosen = 0;
+    ngx_uint_t i;
+    ngx_uint_t n;
 
     if (ngx_http_upstream_init_round_robin_peer(r, uscf) != NGX_OK)
+    {
         return NGX_ERROR;
+    }
     rrp = u->peer.data;
 
     if (abc_shm == NULL)
+    {
         abc_shm = ngx_http_abc_shm_zone->data;
+    }
 
     n = rrp->peers->number;
     if (n > abc_shm->peer_count)
+    {
         n = abc_shm->peer_count;
+    }
 
     ngx_uint_t active_requests[n];
     ngx_uint_t total_request_length[n];
+    ngx_slab_pool_t *shpool;
+    shpool = (ngx_slab_pool_t *)ngx_http_ltl_shm_zone->shm.addr;
+    ngx_shmtx_lock(&shpool->mutex);
     for (i = 0; i < n; i++)
     {
         active_requests[i] = ngx_atomic_fetch_add(&abc_shm->peers[i].active_requests, 0);
         total_request_length[i] = ngx_atomic_fetch_add(&abc_shm->peers[i].total_request_length, 0);
     }
+    ngx_shmtx_unlock(&shpool->mutex);
     ngx_uint_t all_overload = 1;
     ngx_uint_t candidate[n];
     ngx_uint_t candidate_count = 0;
@@ -254,6 +275,10 @@ ngx_http_abc_upstream_init(ngx_http_request_t *r,
     ngx_atomic_fetch_add(&abc_shm->peers[chosen].total_request_length, (ngx_atomic_int_t)r->request_length);
 
     pdata = ngx_pcalloc(r->pool, sizeof(*pdata));
+    if (pdata = NULL)
+    {
+        return NGX_ERROR;
+    }
     pdata->rrp = rrp;
     pdata->chosen = chosen;
     pdata->request_length = (ngx_uint_t)r->request_length;
@@ -276,10 +301,14 @@ ngx_http_abc_get_peer(ngx_peer_connection_t *pc, void *data)
     ngx_uint_t idx = pdata->chosen;
 
     if (idx >= peers->number)
+    {
         return ngx_http_upstream_get_round_robin_peer(pc, rrp);
+    }
 
     if (peers->peer[idx].down)
+    {
         return NGX_BUSY;
+    }
 
     pc->sockaddr = peers->peer[idx].sockaddr;
     pc->socklen = peers->peer[idx].socklen;
@@ -293,10 +322,15 @@ ngx_http_abc_free_peer(ngx_peer_connection_t *pc, void *data, ngx_uint_t state)
 {
     ngx_http_abc_peer_data_t *pdata = data;
     if (abc_shm == NULL)
+    {
         return;
-
+    }
+    ngx_slab_pool_t *shpool;
+    shpool = (ngx_slab_pool_t *)ngx_http_abc_shm_zone->shm.addr;
+    ngx_shmtx_lock(&shpool->mutex);
     ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].active_requests, (ngx_atomic_int_t)-1);
     ngx_atomic_fetch_add(&abc_shm->peers[pdata->chosen].total_request_length, (ngx_atomic_int_t) - (pdata->request_length));
+    ngx_shmtx_unlock(&shpool->mutex);
 
     ngx_http_upstream_rr_peer_data_t *rrp = pdata->rrp;
     ngx_http_upstream_free_round_robin_peer(pc, rrp, state);
