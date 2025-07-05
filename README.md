@@ -32,3 +32,4 @@ Omni-Infer是一套专为昇腾硬件平台定制的强大推理加速工具集�
 ## 许可证
 
 Omni_Infer基于[MIT许可证](LICENSE)发布。
+test_pr
