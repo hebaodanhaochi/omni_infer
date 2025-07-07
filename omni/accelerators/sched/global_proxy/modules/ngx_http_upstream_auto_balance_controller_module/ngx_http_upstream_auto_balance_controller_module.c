@@ -212,6 +212,10 @@ static ngx_int_t ngx_http_auto_balance_controller_upstream_init(
         n = auto_balance_controller_shm->peer_count;
     }
 
+    if (n == 0) {
+        return NGX_ERROR;
+    }
+
     ngx_uint_t active_requests[n];
     ngx_uint_t total_request_length[n];
     ngx_slab_pool_t *shpool;

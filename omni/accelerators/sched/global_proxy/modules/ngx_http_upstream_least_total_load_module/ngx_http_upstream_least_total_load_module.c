@@ -190,6 +190,10 @@ ngx_http_least_total_load_upstream_init(ngx_http_request_t *r,
         n = prefill_shm->peer_count;
     }
 
+    if (n == 0) {
+        return NGX_ERROR;
+    }
+
     least_total_load_select_solver(prefill_shm, n,
                                    (ngx_uint_t)r->request_length, &chosen);
 
