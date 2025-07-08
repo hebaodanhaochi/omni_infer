@@ -196,7 +196,7 @@ class FusedMoE(torch.nn.Module):
             self.expert_mapping = self.planner.expert_mapping_on_current_layer(self.moe_layer_idx)
 
         if model_extra_config.operator_opt_config.enable_moe_expert_parallel:
-            ep_size = get_expert_parallel_world_size()
+            ep_size = get_expert_parallel_world_size() - model_extra_config.parall_config.redundancy_shared_expert_num
             num_experts = int(num_experts / ep_size)
             tp_size = 1
 
@@ -408,7 +408,7 @@ class FusedMoE(torch.nn.Module):
 
 
         if model_extra_config.operator_opt_config.enable_moe_expert_parallel:
-            ep_rank = get_expert_parallel_rank()
+            ep_rank = get_expert_parallel_rank() - model_extra_config.parall_config.redundancy_shared_expert_num
             # ENABLE_OMNI_PLANNER
             if model_extra_config.operator_opt_config.use_omni_placement:
                 # OMNI_PLANNER: determine the expert deployment based on the pattern
@@ -425,7 +425,7 @@ class FusedMoE(torch.nn.Module):
             tp_rank = 0
             expert_id -= ep_rank * self.num_experts
         else:
-            tp_rank = get_expert_parallel_rank()
+            tp_rank = get_expert_parallel_rank() - model_extra_config.parall_config.redundancy_shared_expert_num
         # compressed-tensors checkpoints with packed weights are stored flipped
         loaded_weight = loaded_weight.t().contiguous() if (
             self.quant_method.__class__.__name__

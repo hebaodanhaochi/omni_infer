@@ -426,7 +426,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
                 best_topk = None
                 if model_extra_config.operator_opt_config.best_ep:
-                    best_topk = self.cal_best_topk(num_reqs + graph_pad_size)
+                    best_topk = self.cal_best_topk(num_actual_tokens + graph_pad_size)
             else:
                 raise NotImplementedError("Chunked prefill mode is not supported currently.")
 
