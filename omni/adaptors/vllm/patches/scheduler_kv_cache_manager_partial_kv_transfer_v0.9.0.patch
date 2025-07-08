@@ -20,7 +20,7 @@ index 4c6b3eea0..7a0d54071 100644
                  self._cached_reqs_data[req_data.req_id].append(req_data)
  
 -        self.running = new_running
-+        # swith the order of self.make_stats() and self.running = new_running to make the statistic of running request accurate
++        # switch the order of self.make_stats() and self.running = new_running to make the statistic of running request accurate
          engine_core_outputs = EngineCoreOutputs(
              outputs=outputs,
              scheduler_stats=self.make_stats(spec_decoding_stats),
