@@ -27,7 +27,7 @@ def get_token():
                                         "name": DOMAIN_NAME
                                     },
                                     "name": IAM_USER_NAME,
-                                    "password": "y621r4^0f1en>e72z5el2k2sf"
+                                    "password": ""
                                 }
                             }
                         },
