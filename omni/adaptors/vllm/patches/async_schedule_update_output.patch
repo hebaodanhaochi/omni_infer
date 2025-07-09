@@ -12,8 +12,8 @@ index c599f04c8..ee70514f9 100644
 +            self.async_schedule = additional_config.get(
 +                    "async_schedule", False)
  
-                 # include_finished_set controls whether a separate set of finished
-                 # request ids should be included in the EngineCoreOutputs returned
+         # include_finished_set controls whether a separate set of finished
+         # request ids should be included in the EngineCoreOutputs returned
 @@ -213,6 +218,10 @@ class Scheduler(SchedulerInterface):
                       request, request.num_computed_tokens, num_new_tokens,
                       encoder_budget)
@@ -46,6 +46,7 @@ index d205c3454..ccc62d8c0 100644
 +        if additional_config:
 +            self.async_schedule = additional_config.get(
 +                    "async_schedule", False)
+
          self.scheduler: SchedulerInterface = Scheduler(
              vllm_config=vllm_config,
 @@ -116,12 +122,36 @@ class EngineCore:
@@ -59,10 +60,10 @@ index d205c3454..ccc62d8c0 100644
 +            if self._rank is None:
 +                self._rank = os.environ.get('ASCEND_RT_VISIBLE_DEVICES')
 +                if self._rank is None:
-+                     self._rank = 0
++                    self._rank = 0
 +                else:
-+                     self._rank = self._rank.split(",")
-+                     self._rank = int(self._rank[0])
++                    self._rank = self._rank.split(",")
++                    self._rank = int(self._rank[0])
 +            else:
 +                self._rank = int(self._rank)
 +            self._rank = self._rank % 16
@@ -77,7 +78,7 @@ index d205c3454..ccc62d8c0 100644
                          self.batch_queue_size)
              self.batch_queue = queue.Queue(self.batch_queue_size)
          self.vllm_config = vllm_config
-
+ 
 +    def set_thread_rank(self, rank):
 +        import torch
 +        torch.npu.set_device("npu:" + str(rank))
