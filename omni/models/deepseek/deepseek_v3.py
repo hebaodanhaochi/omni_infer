@@ -90,6 +90,11 @@ from omni.models.common.config.model_config import model_extra_config
 from omni.adaptors.vllm.worker.npu_model_runner import GraphCompileConfiguration
 from omni.models.common.layers.fused_moe.fused_moe import fused_experts_w8a8_moe_dispatch_combine
 
+if model_extra_config.operator_opt_config.use_omni_placement:
+    from omni_planner import OmniPlanner
+else:
+    OmniPlanner = None
+
 
 """MLP module activation split length, split by 64G VRAM, need to confirm the optimal split length based on sequence length and performance"""
 SEQ_SPLIT_LENGTH = 4096
@@ -324,6 +329,11 @@ class DeepseekMoE(nn.Module):
                 reduce_results=False,
                 prefix=f"{prefix}.shared_experts",
             )
+            if self.redundancy_shared_expert_num > 0 and OmniPlanner is not None:
+                self.planner = OmniPlanner(config_file=model_extra_config.operator_opt_config.omni_placement_config_path, device="npu",
+                                           rank=self.global_rank, world_size=self.ep_size - self.redundancy_shared_expert_num)
+                self.moe_layer_idx = OmniPlanner.get_deepseek_v3_moe_layer_idx(f"{prefix}.share_experts")
+                self.expert_mapping = self.planner.expert_mapping_on_current_layer(self.moe_layer_idx, is_prefill=False)
 
         if self.experts is not None:
             self.local_expert_num = self.experts.w13_weight_scale.shape[0]
@@ -685,6 +695,21 @@ class DeepseekMoE(nn.Module):
                                                             self.gate.e_score_correction_bias,
                                                             self.routed_scaling_factor,
                                                             layer=self.experts)
+        max_num_deployed_expert=self.n_routed_experts
+        if model_extra_config.operator_opt_config.use_omni_placement:
+            if self.shared_experts is not None and self.moe_layer_idx < 58:
+                hidden_states, topk_ids, topk_weights = self.planner.plan(layer_idx_moe=self.moe_layer_idx,
+                                                                          tokens=hidden_states,
+                                                                          token_expert_ids=topk_ids,
+                                                                          token_expert_scores=topk_weights,
+                                                                          top_k=self.top_k,
+                                                                          expert_mapping=self.expert_mapping,
+                                                                          is_prefill=False)
+                max_num_deployed_expert_per_rank = self.planner.get_max_num_deployed_expert_per_rank()
+                max_num_deployed_expert = max_num_deployed_expert_per_rank * (self.ep_size - self.redundancy_shared_expert_num)
+            elif self.experts is not None and self.experts.moe_layer_idx < 58:
+                max_num_deployed_expert_per_rank = self.experts.planner.get_max_num_deployed_expert_per_rank()
+                max_num_deployed_expert = max_num_deployed_expert_per_rank * (self.ep_size - self.redundancy_shared_expert_num)
         if model_extra_config.operator_opt_config.best_ep and attn_metadata.decode.best_topk is not None:
             faka_topk_ids = attn_metadata.decode.best_topk
             topk_ids = tng.scope.npu_wait_tensor(faka_topk_ids, topk_ids)
@@ -692,8 +717,9 @@ class DeepseekMoE(nn.Module):
                                                                 hidden_states,
                                                                 topk_weights,
                                                                 topk_ids,
-                                                                max_num_deployed_expert=self.n_routed_experts,
-                                                                is_prefill=False)
+                                                                max_num_deployed_expert=max_num_deployed_expert,
+                                                                is_prefill=False,
+                                                                is_route_expert=self.experts is not None)
         return hidden_states, residual
 
     def forward_separate_expert_prefill(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata) -> torch.Tensor:

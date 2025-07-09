@@ -191,7 +191,9 @@ class FusedMoE(torch.nn.Module):
         # ENABLE_OMNI_PLANNER
         # OMNI_PLANNER: import omni planner instance, all layers share the same instance(singleton instance)
         if model_extra_config.operator_opt_config.use_omni_placement:
-            self.planner = OmniPlanner(config_file= model_extra_config.operator_opt_config.omni_placement_config_path)
+            self.planner = OmniPlanner(config_file= model_extra_config.operator_opt_config.omni_placement_config_path, device="npu",
+                                       rank=get_world_group().rank_in_group - model_extra_config.parall_config.redundancy_shared_expert_num,
+                                       world_size=get_expert_parallel_world_size() - model_extra_config.parall_config.redundancy_shared_expert_num)
             self.moe_layer_idx = OmniPlanner.get_deepseek_v3_moe_layer_idx(prefix)
             self.expert_mapping = self.planner.expert_mapping_on_current_layer(self.moe_layer_idx)
 
@@ -233,7 +235,7 @@ class FusedMoE(torch.nn.Module):
         if model_extra_config.operator_opt_config.use_omni_placement:
             num_of_redundant_experts = self.planner.get_num_of_redundant_experts(moe_layer_idx = self.moe_layer_idx,
                                                                                  num_expert_per_device_origin = num_experts,
-                                                                                 rank_device = get_expert_parallel_rank())
+                                                                                 rank_device = get_expert_parallel_rank() - model_extra_config.parall_config.redundancy_shared_expert_num)
         self.quant_method.create_weights(
             layer=self,
             num_experts=num_experts + num_of_redundant_experts,  #ENABLE_OMNI_PLANNER

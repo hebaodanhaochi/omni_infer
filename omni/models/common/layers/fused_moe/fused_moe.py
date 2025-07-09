@@ -689,6 +689,7 @@ def fused_experts_w8a8_moe_dispatch_combine(layer: torch.nn.Module,
                                             topk_ids: torch.Tensor,
                                             max_num_deployed_expert: int, #ENABLE_OMNI_PLANNER
                                             is_prefill: bool, #ENABLE_OMNI_PLANNER
+                                            is_route_expert: bool #ENABLE_OMNI_PLANNER
                                             ):
     expert_parallel_size = get_expert_parallel_world_size()
 
@@ -734,7 +735,7 @@ def fused_experts_w8a8_moe_dispatch_combine(layer: torch.nn.Module,
 
         group_list = expert_token_nums.to(torch.int64)
 
-        if model_extra_config.operator_opt_config.use_omni_placement and layer.planner.enable_dump and layer.moe_layer_idx < 58:
+        if model_extra_config.operator_opt_config.use_omni_placement and is_route_expert and layer.planner.enable_dump and layer.moe_layer_idx < 58:
             if is_prefill:
                 layer.planner.npu_activation_count[layer.moe_layer_idx:layer.moe_layer_idx+1].add_(group_list[None])
             else:
