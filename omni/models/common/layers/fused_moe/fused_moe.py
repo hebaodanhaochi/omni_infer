@@ -538,7 +538,7 @@ def fused_experts_w8a8_allgather_ep(hidden_states: torch.Tensor,
                                                     group_list_type=1)[0]
         gate_up_proj, pertoken_scale = torch_npu.npu_dequant_swiglu_quant(gate_up_proj, weight_scale=w1_scale, activation_scale=dynamic_quant_scale, bias=None, quant_scale=scale_2, quant_offset=None, group_index=expert_tokens, activate_left=True, quant_mode=1)
 
-        output = torch_npu.npu_grouped_matmul_finalize_routing(gate_up_proj, w2, expert_tokens, scale=w2_scale, bias=None, pertoken_scale=pertoken_scale, shared_input=share_input, logit=sorted_topk_weight, row_index=row_index, output_bs=batch_size, shared_input_weight=1.0, group_list_type=1, shared_input_offset=0).to(torch.bfloat16)
+        output = torch_npu.npu_grouped_matmul_finalize_routing(gate_up_proj, w2, expert_tokens, scale=w2_scale.to(torch.float), bias=None, pertoken_scale=pertoken_scale, shared_input=share_input, logit=sorted_topk_weight, row_index=row_index, output_bs=batch_size, shared_input_weight=1.0, group_list_type=1, shared_input_offset=0).to(torch.bfloat16)
 
         return output
 

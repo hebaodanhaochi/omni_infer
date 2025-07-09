@@ -987,7 +987,7 @@ class AscendMLAImpl(MLAAttentionImpl):
             # FIA super kernel wait for support
             if False and model_extra_config.operator_opt_config.use_super_kernel:
                 with tng.scope.super_kernel(self.prefix, 'option_xxx'):
-                    attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
+                    attn_output, _ = tng.ops.npu_fused_infer_attention_score(
                             q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
                             num_heads=self.num_heads,
                             num_key_value_heads=1, input_layout=input_layout,
