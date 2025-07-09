@@ -46,7 +46,7 @@ index d205c3454..ccc62d8c0 100644
 +        if additional_config:
 +            self.async_schedule = additional_config.get(
 +                    "async_schedule", False)
-
+ 
          self.scheduler: SchedulerInterface = Scheduler(
              vllm_config=vllm_config,
 @@ -116,12 +122,36 @@ class EngineCore:
