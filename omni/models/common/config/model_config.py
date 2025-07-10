@@ -29,6 +29,7 @@ class ModelParallelConfig:
     lm_tp_size: int = 1
     pp_size: int = 1
     dp_size: int = 1
+    o_proj_tp_size: int = 1
     
     redundancy_expert_num: int = 0
     redundancy_shared_expert_num: int = 0
