@@ -66,9 +66,9 @@ class GroupCoordinator(GroupCoordinatorGPU):
             output = torch.empty_like(input, dtype=input.dtype, device=input.device)
 
             if self.rank == rank_0:
-                split_sizes = [0, input_shape[0]]
+                split_sizes = [0, input.shape[0]]
             elif self.rank == rank_1:
-                split_sizes = [input_shape[0], 0]
+                split_sizes = [input.shape[0], 0]
 
             torch.distributed.all_to_all_single(output, input,
                                                 output_split_sizes=split_sizes,
@@ -137,7 +137,7 @@ def initialize_model_parallel(
             model_extra_config.operator_opt_config.enable_pipeline_comm = 0
         else:
             model_extra_config.operator_opt_config.enable_pipeline_comm = 1
-            model_extra_config.operatpr_opt_config.enable_ropund_pipeline_comm = 0
+            model_extra_config.operator_opt_config.enable_round_pipeline_comm = 0
 
         if model_extra_config.operator_opt_config.enable_pipeline_comm:
             initialize_far_cross_comm_group_list(backend)
@@ -442,15 +442,15 @@ def initialize_round_cross_comm_group_list(backend) -> None:
     _CROSS_ROUND_COMM_LIST.append(init_model_parallel_group(group_ranks_round1,
                                     get_world_group().local_rank,
                                     backend,
-                                    group_name="world_round0_cross"))
+                                    group_name="world_round1_cross"))
 
     _CROSS_ROUND_COMM_LIST.append(init_model_parallel_group(group_ranks_round2,
                                     get_world_group().local_rank,
                                     backend,
-                                    group_name="world_round0_cross"))
+                                    group_name="world_round2_cross"))
 
 def get_round_cross_group_from_list(round:int) -> GroupCoordinator:
-    return _CROSS_ROUND_COMM_LIST(round)
+    return _CROSS_ROUND_COMM_LIST[round]
 
 def initialize_far_cross_comm_group_list(backend) -> None:
     # Get world size and rank. Ensure some consistencies.

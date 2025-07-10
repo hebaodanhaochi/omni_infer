@@ -711,7 +711,7 @@ class MergedReplicatedLinear(ReplicatedLinear):
         param_data.copy_(loaded_weight)
 
 class RowParallelLinearCross(LinearBase):
-    def _init_(self,
+    def __init__(self,
                input_size: int,
                output_size: int,
                bias: bool = True,
@@ -721,7 +721,7 @@ class RowParallelLinearCross(LinearBase):
                reduce_results: bool = True,
                quant_config: Optional[QuantizationConfig] = None,
                prefix: str = ""):
-        super()._init_(input_size, output_size, skip_bias_add, params_dtype,
+        super().__init__(input_size, output_size, skip_bias_add, params_dtype,
                        quant_config, prefix)
 
         self.quant_config = quant_config
@@ -732,15 +732,15 @@ class RowParallelLinearCross(LinearBase):
         self.tp_size = get_tensor_model_parallel_world_size() // get_npu_device_count()
         self.tp_rank = get_tensor_model_parallel_rank() // get_npu_device_count()
         self.input_size_per_partition = divide(input_size, self.tp_size)
-        assert self.quant_method id not None
+        assert self.quant_method is not None
 
         self.quant_method.create_weights(
             layer=self,
             input_size_per_partition=self.input_size_per_partition,
             output_partition_sizes=[self.output_size],
-            input_size=self.input_size
-            output_size=self.output_size
-            params_dtype=self.params_dtype
+            input_size=self.input_size,
+            output_size=self.output_size,
+            params_dtype=self.params_dtype,
             weight_loader = self.weight_loader)
         if not reduce_results and (bias and not skip_bias_add):
             raise ValueError("When not reduce the results, adding bias to the "
@@ -755,6 +755,12 @@ class RowParallelLinearCross(LinearBase):
             })
         else:
             self.register_parameter("bias", None)
+
+    def weight_loader_v2(self, param: Parameter, loaded_weight: torch.Tensor):
+        if len(loaded_weight.shape) == 0:
+            assert loaded_weight.numel() == 1
+            loaded_weight = loaded_weight.reshape(1)
+        param.load_column_parallel_weight(loaded_weight=loaded_weight)
 
     def weight_loader(self, param: Parameter, loaded_weight: torch.Tensor):
         input_dim = getattr(param, "input_dim", None)
@@ -804,8 +810,8 @@ class RowParallelLinearCross(LinearBase):
         # Only fuse bias add into GEMM for rank 0 (this ensures that
         # bias will not get added more than once in TP>1 case)
         bias_ = None if (self.tp_rank > 0 or self.skip_bias_add) else self.bias
-        output =self.quant_method.apply(self, input_parallel, bias=bias)
+        output =self.quant_method.apply(self, input_parallel, bias=bias_)
 
         output_bias = self.bias if self.skip_bias_add else None
 
-        return output, outout_bias
+        return output, output_bias

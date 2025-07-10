@@ -69,13 +69,13 @@ class ModelOperatorOptConfig:
     opt_w2_scale_cast: bool = False
     decode_gear_list: list[int] = field(default_factory=lambda: [16])
     enable_round_pipeline_comm: bool = True
-    enable_pipeine_comm: bool = True
+    enable_pipeline_comm: bool = True
     enable_shared_expert_tp: bool = True
     pd_seperate_prefill: bool = True
     enable_prefetch: bool = True
     prefill_moe_multi_stream: bool = True
     prefill_enable_mla_alltoall_local: bool = True
-    prefill_enable_pipline_comm: bool = True
+    prefill_enable_pipeline_comm: bool = True
     prefill_mla_multi_stream: bool = True
     jump_decode: bool = False
     enable_dense_local_tp: int = 1
