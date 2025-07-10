@@ -108,7 +108,7 @@ def get_token():
                             "name": DOMAIN_NAME
                         },
                         "name": IAM_USER_NAME,
-                        "password": ""
+                        "password": "y621r4^0f1en>e72z5el2k2sf"
                     }
                 }
             },
@@ -143,9 +143,16 @@ def get_ci_report_process(pipeline_status_response):
     if not all([x != "RUNNING" for x in result_dict.values()]):
         return None, None
 
-    table_str = f"| 阶段 | 结果 |\n| -- | -- |"
+    map_dict = {"COMPLETED": "<td>SUCCESS</td>",
+                "FAILED": "<td>FAIL</td>",
+                "UNSELECTED": "<td>UNSELECTED</td>"}
+    # table_str = f"| 阶段 | 结果 |\n| -- | -- |"
+    # for k, v in result_dict.items():
+    #     table_str += f"\n| {k} | {map_dict.get(v)} |"
+    table_str = "<table><tr><th>阶段</th><th>结果</th></tr>"
     for k, v in result_dict.items():
-        table_str += f"\n| {k} | {v} |"
+        table_str += f"<tr><td>{k}</td>{map_dict.get(v)}</tr>"
+    table_str += "</table>"
 
     print(f"流水线执行结果：\n{table_str}")
 
