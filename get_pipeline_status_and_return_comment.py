@@ -20,7 +20,7 @@ NEED_REPORT_CI_JOBS = {"CodeCheck代码检查": "代码检查",
                        "Virus_Scan": "病毒扫描",
                     #    "Flaw_Scan": "漏洞扫描", 
                        "Build": "构建", 
-                       "Mock_Model": "mock测试"}
+                       "Mock_Model": "冒烟"}
 
 
 class GiteePrPiplineLabel(Enum):
