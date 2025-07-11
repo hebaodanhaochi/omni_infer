@@ -162,7 +162,7 @@ def get_ci_report_process(pipeline_status_response):
 
     print(f"流水线执行结果：\n{table_str}")
 
-    return all([x != "COMPLETED" for x in result_dict.values()]), table_str
+    return all([x == "COMPLETED" for x in result_dict.values()]), table_str
 
 
 def get_pipeline_status_detail(response):
@@ -182,9 +182,9 @@ def get_pipeline_status_response(token, pipeline_run_id=None):
     if pipeline_run_id:
         pipeline_run_url = f"https://cloudpipeline-ext.{REGION}.myhuaweicloud.com/v5/{PROJECT_ID}/api/pipelines/{PIPELINE_ID}/pipeline-runs/detail"
         params = {"pipeline_run_id": pipeline_run_id}
-        print("======= url, ", pipeline_run_url)
-        print("======= params, ", params)
-        print("======= headers, ", headers)
+        # print("======= url, ", pipeline_run_url)
+        # print("======= params, ", params)
+        # print("======= headers, ", headers)
         response = requests.get(url=pipeline_run_url,
                                 headers=headers, params=params, verify=False)
     else:
@@ -251,7 +251,7 @@ if __name__ == '__main__':
     parser.add_argument("--pipeline_run_id", type=str,
                         default="dcfe923d4c3e49a68203365215556af1")
     parser.add_argument("--merge_id", type=str,
-                        help="MR Id or PR id", default="1")
+                        help="MR Id or PR id", default="58")
     args, _ = parser.parse_known_args()
     add_running_label_to_pr(args.merge_id)
     token = get_token()
