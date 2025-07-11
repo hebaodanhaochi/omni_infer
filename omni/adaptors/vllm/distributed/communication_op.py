@@ -85,7 +85,7 @@ def reduce_scatter_world(input_: torch.Tensor, idx:int) -> torch.Tensor:
     return get_world_group_from_list(idx).reduce_scatter(input_)
 
 def all_gather_world(input_:torch.Tensor, idx: int, dim=-1) -> torch.Tensor:
-    return get_world_group_from_list(idx).allgather(input_, dim)
+    return get_world_group_from_list(idx).all_gather(input_, dim)
 
 def reduce_scatter_pipeline(input_: torch.Tensor, idx: int, which_half: int, dtype=torch.bfloat16, reverse=False) -> torch.Tensor:
     if reverse:

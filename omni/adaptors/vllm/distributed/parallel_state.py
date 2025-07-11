@@ -139,9 +139,9 @@ def initialize_model_parallel(
             model_extra_config.operator_opt_config.enable_pipeline_comm = 1
             model_extra_config.operator_opt_config.enable_round_pipeline_comm = 0
 
-        if model_extra_config.operator_opt_config.enable_pipeline_comm:
-            initialize_far_cross_comm_group_list(backend)
-            initialize_near_cross_comm_group_list(backend)
+    if model_extra_config.operator_opt_config.enable_pipeline_comm:
+        initialize_far_cross_comm_group_list(backend)
+        initialize_near_cross_comm_group_list(backend)
 
 
 def get_mlp_tp_size():

@@ -556,7 +556,7 @@ def fused_experts_w8a8_allgather_ep_v2(hidden_states: torch.Tensor,
                                     smooth_scale: torch.Tensor
                                     ):
     expert_parallel_size = get_expert_parallel_world_size()
-    is_prefill = attn_metadata is None and attn_metadata.prefill is not None
+    is_prefill = attn_metadata is None or attn_metadata.prefill is not None
 
     if expert_parallel_size > 1:
         batch_size, hidden_size = hidden_states.shape
@@ -583,8 +583,8 @@ def fused_experts_w8a8_allgather_ep_v2(hidden_states: torch.Tensor,
                 mask = (range1 >= torch.sum(expert_tokens)).to(torch.int32)
                 expanded_x_idx += range2 * mask
                 expanded_x_idx = expanded_x_idx % expanded_x_idx.shape[0]
-                expanded_x_idx = torch.clamp(expanded_x_idx, min=0, max=expanded_x_idx[0]-1)
-                sorted_topk_weight = torch.index_select(topk_weight.reshape[-1], 0, expanded_x_idx)
+                expanded_x_idx = torch.clamp(expanded_x_idx, min=0, max=expanded_x_idx.shape[0] - 1)
+                sorted_topk_weight = torch.index_select(topk_weights.reshape(-1), 0, expanded_x_idx)
                 row_index = torch.floor(torch.div(expanded_x_idx, topk_ids.shape[-1])).to(torch.int64)
                 share_input = torch.zeros((batch_size // expert_parallel_size, hidden_size),dtype=torch.bfloat16,device="npu")
         else:

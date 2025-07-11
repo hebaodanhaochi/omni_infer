@@ -230,7 +230,7 @@ class NPUModelRunner(GPUModelRunner):
         if not self.attn_metadata_builders:
             return False
 
-        batch_reordered = self.attn_metadata_builder[0].reorder_batch(self.input_batch, scheduler_output)
+        batch_reordered = self.attn_metadata_builders[0].reorder_batch(self.input_batch, scheduler_output)
 
         # For models woth multiple KV cache groups, the groups should agree on
         # the same order of requests. We ensure this by only alklowing the first
@@ -238,7 +238,7 @@ class NPUModelRunner(GPUModelRunner):
         # reorder the batch
         for i in range(1, len(self.kv_cache_config.kv_cache_groups)):
             if self.attn_metadata_builders[i].reorder_batch(self.input_batch, scheduler_output):
-                raise RuntimeError("reorder_batch returened True, which is not expected")
+                raise RuntimeError("reorder_batch returned True, which is not expected")
         return batch_reordered
 
     def _make_attention_mask(self, seq_lens, query_lens, position,
