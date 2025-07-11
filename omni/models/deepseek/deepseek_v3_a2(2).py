@@ -29,7 +29,7 @@ from transformers import PretrainedConfig
 import torch.distributed as dist
 import torchair._contrib.custom_torch_ops
 import torchair as tng
-import numpy as np 
+import numpy as np
 
 from vllm.config import CacheConfig, QuantizationConfig, VllmConfig
 from vllm.attention import Attention, AttentionMetadata
@@ -47,7 +47,7 @@ from vllm.config import QuantizationConfig
 from vllm.model_executor.layers.sampler import Sampler, SamplerOutput
 from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.models.utils import (
-    PPMissingLayer, is_pp_missing_parameter, make_layers, make_empty_intermrdiate_tensors_factory)   
+    PPMissingLayer, is_pp_missing_parameter, make_layers, make_empty_intermediate_tensors_factory)   
 from vllm.model_executor.parameter import (BasevLLMParameter,
                                            PackedColumnParameter,
                                            PackedvLLMParameter,
@@ -167,7 +167,7 @@ class DeepSeekMergedColumnParallelLinear(LinearBase):
         output_size = sum(output_sizes)
         super().__init__(input_size, output_size, skip_bias_add, params_dtype,
                          quant_config, prefix)
-        
+
         self.gather_output = gather_output
 
         self.output_size_per_partition = divide(self.output_size, self.tp_size)
@@ -274,7 +274,7 @@ class DeepSeekMergedColumnParallelLinear(LinearBase):
                 shard_offset = shard_offset // param.pack_factor
                 shard_size, shard_offset = adjust_marlin_shard(
                     param, shard_size, shard_offset)
-            
+
             use_bitsandbytes_4bit = getattr(param, "use_bitsandbytes_4bit",
                                             False)
             if use_bitsandbytes_4bit:
@@ -308,7 +308,7 @@ class DeepSeekMergedColumnParallelLinear(LinearBase):
         param_data.copy_(loaded_weight)
 
     def _load_fused_module_from_checkpoint(self, param: BasevLLMParameter,
-                                            loaded_weight: torch.Tensor):
+                                           loaded_weight: torch.Tensor):
         """
         Handle special case for models where MLP layers are already
         fused on disk. In this case, we have no shard id. This function
@@ -521,11 +521,11 @@ class ParallelDeepseekMLP(nn.Module):
             return self.forward_no_tp(x, residual, attn_metadata, pertoken_scale)
 
         if self.tp_parallel == "local":
-            return self.forward_local_tp(x, residual, attn_metadata) 
+            return self.forward_local_tp(x, residual, attn_metadata)
 
         if self.tp_parallel == "global":
             return self.forward_global_tp(x, residual, attn_metadata)
-        
+
     def forward_no_tp(self, x, residual, attn_metadata, pertoken_scale=None):
         if pertoken_scale is None:
             x, pertoken_scale = torch_npu.npu_dynamic_quant(x)
@@ -538,7 +538,7 @@ class ParallelDeepseekMLP(nn.Module):
 
         return x, residual
     
-    def forward_local_tp(x, residual, attn_metadata):
+    def forward_local_tp(self, x, residual, attn_metadata):
         pad_size = 0
         is_prefill = (attn_metadata is None or attn_metadata.prefill)
         if is_prefill and model_extra_config.parall_config.dp_size > 1:
@@ -748,7 +748,7 @@ class DeepseekMoE(nn.Module):
                                                             .repeat(1, self.experts.top_k)
                     topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * self.n_total_experts
 
-                topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float),pertoken_scale.unsqueeze(-1)), dim=-1)
+                topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float), pertoken_scale.unsqueeze(-1)), dim=-1)
         else:
             router_logits, _ = self.gate.forward(hidden_states)
             topk_weights, topk_ids, _ = FusedMoE.select_experts(hidden_states, router_logits,
@@ -800,7 +800,7 @@ class DeepseekMoE(nn.Module):
                 if AG_CONCUR_MODE == 1:
                     hidden_states_int8 = tng.scope.npu_wait_tensor(hidden_states_int8, round1_swp)
                 elif AG_CONCUR_MODE == 0:
-                    hidden_states_int8 = tng.scope.npu_wait_tensor(hidden_states_int8, round0_swp) 
+                    hidden_states_int8 = tng.scope.npu_wait_tensor(hidden_states_int8, round0_swp)
                 round2_swp = get_round_cross_group_from_list(round=2).swap(hidden_states_int8, method="all2allv")
 
             with tng.scope.npu_stream_switch('topk_comm'):
@@ -827,14 +827,14 @@ class DeepseekMoE(nn.Module):
             round1_ag = all_gather_local(round1_swp, idx=0, dim=0)
             round2_ag = all_gather_local(round2_swp, idx=0, dim=0)
 
-        if self.shared_experts_tp =="local":
+        if self.shared_experts_tp == "local":
             if model_extra_config.operator_opt_config.moe_multi_stream_tune:
                 with tng.scope.npu_stream_switch('shared_expert'):
-                    _, _, local_pertoken_scale = torch.split(topk_local_all, [topk_weight.shape[-1], topk_ids.shape[-1], 1],dim=-1)
+                    _, _, local_pertoken_scale = torch.split(topk_local_all, [topk_weights.shape[-1], topk_ids.shape[-1], 1],dim=-1)
                     shared_output, _ = self.shared_experts(input_ag, residual=None, attn_metadata=attn_metadata,
                                                            pertoken_scale=local_pertoken_scale.squeeze(-1), no_communication=True)
             else:
-                _, _, local_pertoken_scale = torch.split(topk_local_all, [topk_weight.shape[-1], topk_ids.shape[-1], 1],dim=-1)
+                _, _, local_pertoken_scale = torch.split(topk_local_all, [topk_weights.shape[-1], topk_ids.shape[-1], 1],dim=-1)
                 shared_output, _ = self.shared_experts(input_ag, residual=None, attn_metadata=attn_metadata,
                                                        pertoken_scale=local_pertoken_scale.squeeze(-1), no_communication=True)
                                 
@@ -851,7 +851,7 @@ class DeepseekMoE(nn.Module):
                                                                         dim=-1)
             topk_ids = torch.round(topk_ids).to(torch.int32)
             global_pertoken_scale = global_pertoken_scale.squeeze(-1)
-        
+
         if self.node_rank == 0:
             global_hidden_states = torch.cat([input_ag, round0_ag, round1_ag, round2_ag], dim=0)
         elif self.node_rank == 1:
@@ -860,7 +860,7 @@ class DeepseekMoE(nn.Module):
             global_hidden_states = torch.cat([round1_ag, round2_ag, input_ag, round0_ag], dim=0)
         elif self.node_rank == 3:
             global_hidden_states = torch.cat([round2_ag, round1_ag, round0_ag, input_ag], dim=0)
-        
+
         final_hidden_states = self.experts(
             hidden_states=global_hidden_states,
             topk_weights=topk_weights,
@@ -966,16 +966,16 @@ class DeepseekMoE(nn.Module):
 
         router_logits, _ = self.gate.forward(hidden_states.to(torch.float32))
         topk_weights, topk_ids, _ = FusedMoE.select_experts(hidden_states, router_logits,
-                                                           self.experts.top_k, self.experts.use_grouped_topk,
-                                                           self.experts.renormalize,
-                                                           self.experts.topk_group, self.experts.num_expert_group,
-                                                           self.experts.custom_routing_function,
-                                                           self.experts.scoring_func,
-                                                           self.experts.e_score_correction_bias,
-                                                           self.routed_scaling_factor, layer_id,
-                                                           self.ep_shift_tensor,
-                                                           layer=self.experts
-                                                           )
+                                                            self.experts.top_k, self.experts.use_grouped_topk,
+                                                            self.experts.renormalize,
+                                                            self.experts.topk_group, self.experts.num_expert_group,
+                                                            self.experts.custom_routing_function,
+                                                            self.experts.scoring_func,
+                                                            self.experts.e_score_correction_bias,
+                                                            self.routed_scaling_factor, layer_id,
+                                                            self.ep_shift_tensor,
+                                                            layer=self.experts
+                                                            )
         if not model_extra_config.operator_opt_config.prefill_dispatch_combine:
             topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float), pertoken_scale.unsqueeze(-1)), dim=-1)
             topk_all = all_gather_world(topk_cat, idx=1, dim=0)
@@ -1065,15 +1065,15 @@ class DeepseekMoE(nn.Module):
 
             router_logits, _ = self.gate.forward(hidden_states.to(self.gate_dtype))
             topk_weights, topk_ids, _ = FusedMoE.select_experts(hidden_states, router_logits,
-                                                           self.experts.top_k, self.experts.use_grouped_topk,
-                                                           self.experts.renormalize,
-                                                           self.experts.topk_group, self.experts.num_expert_group,
-                                                           self.experts.custom_routing_function,
-                                                           self.experts.scoring_func,
-                                                           self.experts.e_score_correction_bias,
-                                                           self.routed_scaling_factor, layer_id,
-                                                           self.ep_shift_tensor,
-                                                           layer=self.experts)
+                                                                self.experts.top_k, self.experts.use_grouped_topk,
+                                                                self.experts.renormalize,
+                                                                self.experts.topk_group, self.experts.num_expert_group,
+                                                                self.experts.custom_routing_function,
+                                                                self.experts.scoring_func,
+                                                                self.experts.e_score_correction_bias,
+                                                                self.routed_scaling_factor, layer_id,
+                                                                self.ep_shift_tensor,
+                                                                layer=self.experts)
             if not is_prefill and model_extra_config.operator_opt_config.best_ep:
                 topk_ids = attn_metadata.decode.best_topk
 
@@ -1089,18 +1089,18 @@ class DeepseekMoE(nn.Module):
                     hidden_states = tng.scope.npu_wait_tensor(hidden_states, hidden_states)
                     router_logits, _ = self.gate.forward(hidden_states)
                     topk_weights, topk_ids, _ = FusedMoE.select_experts(hidden_states, router_logits,
-                                                                       self.experts.top_k, self.experts.use_grouped_topk,
-                                                                       self.experts.renormalize,
-                                                                       self.experts.topk_group,
-                                                                       self.experts.num_expert_group,
-                                                                       self.experts.custom_routing_function,
-                                                                       self.experts.scoring_func,
-                                                                       self.experts.e_score_correction_bias,
-                                                                       self.routed_scaling_factor,
-                                                                       layer_id,
-                                                                       self.ep_shift_tensor,
-                                                                       layer=self.experts
-                                                                   )
+                                                                        self.experts.top_k, self.experts.use_grouped_topk,
+                                                                        self.experts.renormalize,
+                                                                        self.experts.topk_group,
+                                                                        self.experts.num_expert_group,
+                                                                        self.experts.custom_routing_function,
+                                                                        self.experts.scoring_func,
+                                                                        self.experts.e_score_correction_bias,
+                                                                        self.routed_scaling_factor,
+                                                                        layer_id,
+                                                                        self.ep_shift_tensor,
+                                                                        layer=self.experts
+                                                                    )
                     if attn_metadata is not None and attn_metadata.decode is not None:
                         actual_batch_mask = attn_metadata.decode.mc2_mask \
                                                                 .to(torch.int32).view(-1, 1) \
@@ -1153,7 +1153,7 @@ class DeepseekMoE(nn.Module):
                                                                     layer_id,
                                                                     self.ep_shift_tensor,
                                                                     layer=self.experts
-                                                                )
+                                                                    )
 
 
 
@@ -1206,7 +1206,7 @@ class DeepseekMoE(nn.Module):
         return final_hidden_states, residual
 
 
-class AscendDeepseekAttention_MLA(nn.Modele):
+class AscendDeepseekAttention_MLA(nn.Module):
 
     def forward_absorb_kv_rmsnorm_rope_cache(
             self,
@@ -1383,7 +1383,7 @@ class AscendDeepseekAttention_MLA(nn.Modele):
         # 单算子使用
         attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
         # 图模式使用
-        # attn_output, _ = tng.ops.npu_fused_infer_attention_score()
+        # attn_output, _ = tng.ops.npu_fused_infer_attention_score(
             q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
             num_heads=self.num_local_heads,
             num_key_value_heads=1, input_layout="BSND",
@@ -1498,9 +1498,9 @@ class DeepseekDecoderLayer(nn.Module):
         else:
             # hidden_states, residual = self.input_layernorm(
             #     hidden_states, residual, quant_symbol=True)
-
             hidden_states, residual = self.input_layernorm(
                 hidden_states, residual, quant_symbol=True)
+
         hidden_states = self.self_attn(
             positions=positions,
             hidden_states=hidden_states,
