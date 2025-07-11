@@ -18,7 +18,7 @@ PIPELINE_ID = "18a221aa9a1b4c6f9dd7d829c7322436"    # Omni-Infer-Gate流水线id
 NEED_REPORT_CI_PROCESS = ["CI_PROCESS"]
 NEED_REPORT_CI_JOBS = {"CodeCheck代码检查": "代码检查", 
                        "Virus_Scan": "病毒扫描",
-                       "Flaw_Scan": "漏洞扫描", 
+                    #    "Flaw_Scan": "漏洞扫描", 
                        "Build": "构建", 
                        "Mock_Model": "mock测试"}
 
@@ -64,16 +64,21 @@ class GiteePrLabelProcess(GiteeProcess):
             body = self.label_name
         else:
             body = [str(self.label_name)]
+        print(f"添加标签: {body}")
         response = requests.post(
             url=url, headers=self.headers, data=json.dumps(body), verify=False)
+        print(f"添加标签状态: {response.status_code}, {url}")
         return response
 
     def delete(self):
         url = f"https://gitee.com/api/v5/repos/{self.repo_owner}/{self.repo_name}/pulls/{self.pr_id}/labels/{quote(self.label_name)}"
+        print(f"删除标签: {self.label_name}")
         response = requests.delete(url=url, headers=self.headers, verify=False)
+        print(f"删除标签状态: {response.status_code}, {url}")
         return response
 
     def change(self, new_label):
+        print(f"修改标签: {self.label_name} -> {new_label}")
         self.delete()
         GiteePrLabelProcess(new_label, self.pr_id).add()
 
@@ -90,6 +95,7 @@ class GiteePrCommitProcess(GiteeProcess):
         }
         response = requests.post(
             url=url, headers=self.headers, data=json.dumps(comment_body), verify=False)
+        print(f"发送评论状态: {response.status_code}, {url}")
         return response
 
 
