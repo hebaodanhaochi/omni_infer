@@ -14,7 +14,7 @@ class AscendDeepseekAttention_MLA(nn.Module):
             else:
                 q = self.q_a_proj(hidden_states)[0]
                 latent_cache = self.kv_a_proj_with_mqa(hidden_states)[0]
-                q = tensor_model_parallel_all_gather(q, dim=0)[0]
+                q = tensor_model_parallel_all_gather(q, dim=0)
                 latent_cache = tensor_model_parallel_all_gather(latent_cache, dim=0)
             q = self.q_a_layernorm(q)
             q = self.q_b_proj(q)[0].view(-1, self.num_local_heads, self.qk_head_dim)
@@ -130,14 +130,15 @@ class AscendDeepseekAttention_MLA(nn.Module):
             attn_output = attn_output.reshape(-1)
             all_to_all_attn_output = torch.empty(
                 [sum(prefill_metadata.seq_lens) * self.num_local_heads * self.qk_nope_head_dim], dtype=attn_output.dtype,
-            device="npu")
+                device="npu")
             dist.all_to_all_single(all_to_all_attn_output,
-                                attn_output)
+                                   attn_output)
             attn_output = all_to_all_attn_output.view(get_tensor_model_parallel_world_size(),
-                                                    sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(),
-                                                    self.num_local_heads * self.qk_nope_head_dim).transpose(0,1).contiguous()
+                                                      sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(),
+                                                      self.num_local_heads * self.qk_nope_head_dim).transpose(0,
+                                                                                                              1).contiguous()
             output, _ = self.o_proj.forward(
-                attn_output.reshape(sum(prefill_metadata,seq_lens) // get_tensor_model_parallel_world_size(),-1))
+                attn_output.reshape(sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(),-1))
         else:
             attn_output = attn_output.view(-1, self.num_local_heads * self.v_head_dim)
             output = self.o_proj.forward(attn_output)[0]
