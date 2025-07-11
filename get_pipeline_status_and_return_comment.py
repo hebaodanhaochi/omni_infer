@@ -16,17 +16,20 @@ PROJECT_ID = "089220b53fa540198192cad8383cc5ab"    # 持续集成管理系统项
 PIPELINE_ID = "18a221aa9a1b4c6f9dd7d829c7322436"    # Omni-Infer-Gate流水线id
 
 NEED_REPORT_CI_PROCESS = ["CI_PROCESS"]
+
+# {codearts job名称：gitee评论显示名称}
 NEED_REPORT_CI_JOBS = {"CodeCheck代码检查": "代码检查", 
                        "Virus_Scan": "病毒扫描",
                     #    "Flaw_Scan": "漏洞扫描", 
-                       "Build": "构建", 
+                       "Build": "构建",
+                       "UT": "UT",
                        "Mock_Model": "冒烟"}
 
 
 class GiteePrPiplineLabel(Enum):
-    RUNNING = "门禁执行中"
-    SUCCESS = "门禁通过"
-    FAILED = "门禁失败"
+    RUNNING = "gate_running"
+    SUCCESS = "gate_pass"
+    FAILED = "gate_fail"
 
 
 class GiteeProcess:
@@ -83,9 +86,9 @@ class GiteePrLabelProcess(GiteeProcess):
         GiteePrLabelProcess(new_label, self.pr_id).add()
 
 
-class GiteePrCommitProcess(GiteeProcess):
+class GiteePrCommentProcess(GiteeProcess):
     def __init__(self, pr_id):
-        super(GiteePrCommitProcess, self).__init__()
+        super(GiteePrCommentProcess, self).__init__()
         self.pr_id = pr_id
 
     def add(self, commit_content):
@@ -225,7 +228,7 @@ def waiting_pipeline_finish(token, pipeline_run_id=None):
 def send_gitee_comment_and_change_label(merge_id, pipeline_run_id, status, status_detail):
     pipline_url = f"https://devcloud.{REGION}.huaweicloud.com/cicd/project/{PROJECT_ID}/pipeline/detail/{PIPELINE_ID}/{pipeline_run_id}"
 
-    commit_process = GiteePrCommitProcess(merge_id)
+    commit_process = GiteePrCommentProcess(merge_id)
 
     if status:
         commit_process.add(
