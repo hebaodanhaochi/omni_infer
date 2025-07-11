@@ -1475,13 +1475,13 @@ class AscendDeepseekAttention_MLA(nn.Module):
                         cache_mode="PA_NZ",
                         is_output_kv=True)
                 else:
-                    latent_cache = latent_cache.view(-1, latent_cache(-1))
+                    latent_cache = latent_cache.view(-1, latent_cache.size(-1))
                     kv_a, k_pe = torch.split(latent_cache, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
                     kv_a = self.kv_a_layernorm(kv_a)
                     k_pe = k_pe.unsqueeze(1)
                     k_pe = k_pe.unsqueeze(2)
                     k_pe = torch_npu.npu_interleave_rope(k_pe, cos, sin)
-                    k_pe = k_pe.squeeze(1)
+                    k_pe = k_pe.squeeze(2)
 
             prefill_metadata = attn_metadata.prefill
             if len(prefill_metadata.seq_qlen_group) == 1:
@@ -1548,9 +1548,11 @@ class AscendDeepseekAttention_MLA(nn.Module):
                         block_num, block_size, head_size, _ = kv_cache[0].shape
                         kv_cache_a = (kv_cache[0].view(block_num, 1, self.kv_lora_rank // KVCACHE_NZ_DIM, block_size, KVCACHE_NZ_DIM))
                         kv_cache_pe = (kv_cache[1].view(block_num, 1, self.qk_rope_head_dim // KVCACHE_NZ_DIM, block_size, KVCACHE_NZ_DIM))
+                        kv_cache_a = kv_cache_a.transpose(1, 3)
+                        kv_cache_pe = kv_cache_pe.transpose(1, 3)
                         kv_a = kv_cache_a.reshape(-1, kv_cache[0].shape[-1]) \
                             .index_select(0, prefill_metadata.kv_index_list[iter]).contiguous()
-                        k_pe = kv_cache_pe.reshape(-1, kv_cache[0].shape[-1]) \
+                        k_pe = kv_cache_pe.reshape(-1, kv_cache[1].shape[-1]) \
                             .index_select(0, prefill_metadata.kv_index_list[iter]).contiguous()
                     prefill_kv_a = kv_a[:actual_seq_kvlen[-1]]
                     prefill_k_pe = k_pe[:actual_seq_kvlen[-1]]
@@ -2478,8 +2480,8 @@ class DeepseekV3ForCausalLM(nn.Module, GraphCompileConfiguration):
             torch._dynamo.mark_static(attn_metadata.decode.block_table)
         if attn_metadata.decode.seq_lens is not None:
             torch._dynamo.mark_static(attn_metadata.decode.seq_lens)
-        if attn_metadata.decode.slot_mapping is not None:
-            torch._dynamo.mark_static(attn_metadata.decode.slot_mapping)
+        if attn_metadata.slot_mapping is not None:
+            torch._dynamo.mark_static(attn_metadata.slot_mapping)
         for i in range(len(kv_caches)):
             if kv_caches[i][0] is not None:
                 torch._dynamo.mark_static(kv_caches[i][0])
