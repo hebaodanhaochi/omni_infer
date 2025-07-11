@@ -47,7 +47,7 @@ from vllm.config import QuantizationConfig
 from vllm.model_executor.layers.sampler import Sampler, SamplerOutput
 from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.models.utils import (
-    PPMissingLayer, is_pp_missing_parameter, make_layers, make_empty_intermediate_tensors_factory)   
+    PPMissingLayer, is_pp_missing_parameter, make_layers, make_empty_intermediate_tensors_factory)
 from vllm.model_executor.parameter import (BasevLLMParameter,
                                            PackedColumnParameter,
                                            PackedvLLMParameter,
@@ -529,7 +529,7 @@ class ParallelDeepseekMLP(nn.Module):
     def forward_no_tp(self, x, residual, attn_metadata, pertoken_scale=None):
         if pertoken_scale is None:
             x, pertoken_scale = torch_npu.npu_dynamic_quant(x)
-        
+
         x = {'x_int8': x,
              'pertoken_scale': pertoken_scale}
         gate_up, _ = self.gate_up_proj.forward(x)
@@ -537,7 +537,7 @@ class ParallelDeepseekMLP(nn.Module):
         x, _ = self.down_proj.forward(x)
 
         return x, residual
-    
+
     def forward_local_tp(self, x, residual, attn_metadata):
         pad_size = 0
         is_prefill = (attn_metadata is None or attn_metadata.prefill)
