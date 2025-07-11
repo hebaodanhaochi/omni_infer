@@ -22,7 +22,7 @@ import gc
 import os
 import time
 import weakref
-from typing import TYPE_CHECKING, Dict, List, Optional, Union, Any
+from typing import TYPE_CHECKING, Dict, List, Optional, Union
 
 import numpy as np
 import numpy.typing as npt
@@ -54,7 +54,6 @@ from vllm.v1.worker.gpu_input_batch import CachedRequestState, InputBatch
 
 from omni.models.common.layers.attention.attention import AttentionMaskBuilder
 from omni.models.common.layers.attention.attention import AscendAttentionState
-from omni.models.common.layers.attention.attention_dummy_builder import DummyAttentionMetadataBuilder
 from omni.models.common.layers.sampler import FusionSampler
 from omni.adaptors.vllm.platform import NPUPlatform
 from vllm.distributed.parallel_state import get_dp_group
@@ -64,7 +63,6 @@ from vllm.distributed.kv_transfer.kv_connector.v1 import KVConnectorBase_V1
 
 from vllm.attention.backends.abstract import (AttentionBackend,
                                               AttentionMetadataBuilder)
-from vllm.v1.worker.block_table import BlockTable
 from vllm.v1.worker.gpu_model_runner import GPUModelRunner
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 import vllm.envs as envs
@@ -815,10 +813,10 @@ class NPUModelRunner(GPUModelRunner):
             self.attn_state = AscendAttentionState.DecodeOnly
 
             if not isinstance(self.attn_metadata_builder, DummyAttentionMetadataBuilder):
-                raise ValueError(f"{self.attn_metadata_builder} does not implement DummyAttentionMetadataBuilder")
+                raise ValueError("attn_metadata_builder does not implement DummyAttentionMetadataBuilder")
             attn_metadata = self.attn_metadata_builder.build_dummy(num_tokens, self.max_batch_size)
             with set_forward_context(attn_metadata, self.vllm_config, num_tokens=num_tokens):
-                is_pd_seperate_d = self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consummer"
+                is_pd_seperate_d = self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consumer"
                 if self.enable_torchair_graph_mode and is_pd_seperate_d:
                     logger.debug("Start running dummy compiled model.")
                     model_kwargs = {}

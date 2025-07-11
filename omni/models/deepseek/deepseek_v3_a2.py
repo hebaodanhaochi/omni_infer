@@ -1346,7 +1346,7 @@ class AscendDeepseekAttention_MLA(nn.Module):
             self.qk_nope_head_dim + self.v_head_dim,
         )
         self.W_UK, self.W_UV = kv_b_proj_weight.split(
-            [self.qk.nope_head_dim, self.v_head_dim], dim=-1)
+            [self.qk_nope_head_dim, self.v_head_dim], dim=-1)
         self.W_UK = self.W_UK.permute(1,2,0)
         self.W_UV = self.W_UV.transpose(0,1)
         self.is_init = False
