@@ -88,7 +88,7 @@ class AscendCompressedTensorsW8A8Int8MoEMethod:
         layer.w2_weight.data = torch_npu.npu_format_cast(layer.w2_weight, 29)
 
         if model_extra_config.operator_opt_config.pd_seperate_prefill:
-            layer.w2_weight_scale = torch.nn.Parameter(layer.w2_weight_scale.to(torch.float16), requires_grad=False)
+            layer.w2_weight_scale = torch.nn.Parameter(layer.w2_weight_scale.to(torch.bfloat16), requires_grad=False)
         elif not model_extra_config.operator_opt_config.opt_w2_scale_cast:
             layer.w2_weight_scale = torch.nn.Parameter(layer.w2_weight_scale.to(torch.float32), requires_grad=False)
         layer.w13_weight_scale = torch.nn.Parameter(layer.w13_weight_scale.to(torch.float32), requires_grad=False)
@@ -116,6 +116,8 @@ class AscendCompressedTensorsW8A8Int8MoEMethod:
         is_prefill = attn_metadata is None or attn_metadata.prefill is not None
 
         max_num_deployed_expert_per_rank = self.n_routed_experts
+        if model_extra_config.operator_opt_config.use_omni_placement:
+            max_num_deployed_expert_per_rank = layer.planner.get_max_num_deployed_expert_per_rank()
 
         if model_extra_config.operator_opt_config.enable_moe_expert_parallel:
             if model_extra_config.operator_opt_config.enable_alltoall:
@@ -126,6 +128,8 @@ class AscendCompressedTensorsW8A8Int8MoEMethod:
                                                     w2=layer.w2_weight,
                                                     w1_scale=layer.w13_weight_scale,
                                                     w2_scale=layer.w2_weight_scale,
+                                                    w1_offset=layer.w13_weight_offset,
+                                                    w2_offset=layer.w2_weight_offset,
                                                     topk_weights=topk_weights,
                                                     topk_ids=topk_ids,
                                                     row_idx=row_idx,

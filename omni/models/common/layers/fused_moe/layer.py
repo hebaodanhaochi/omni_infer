@@ -430,8 +430,8 @@ class FusedMoE(torch.nn.Module):
             else:
                 if expert_id < ep_rank * self.num_experts or expert_id >= (ep_rank + 1) * self.num_experts:
                     return
-            tp_rank = 0
-            expert_id -= ep_rank * self.num_experts
+                tp_rank = 0
+                expert_id -= ep_rank * self.num_experts
         else:
             tp_rank = get_expert_parallel_rank()
         # compressed-tensors checkpoints with packed weights are stored flipped

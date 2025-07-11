@@ -18,7 +18,6 @@ from omni.adaptors.vllm.distributed.parallel_state import (
     get_near_cross_group_from_list
 )
 from omni.models.common.config.model_config import model_extra_config
-
 import torchair as tng
 
 def expert_parallel_all_reduce(input_: torch.Tensor) -> torch.Tensor:
@@ -108,7 +107,7 @@ def reduce_scatter_pipeline(input_: torch.Tensor, idx: int, which_half: int, dty
     #with tng.scope.npu_stream_switch('77')
     stage2_far_cross_rs = get_far_cross_group_from_list(idx).swap(stage2_local_rs, method='all2allv')
 
-    output = get_near_cross_group_from_list(idx).reduce_scatter(stage1_near_cross_rs + stage2_)
+    output = get_near_cross_group_from_list(idx).reduce_scatter(stage1_near_cross_rs + stage2_far_cross_rs)
 
     return output
 
@@ -132,15 +131,15 @@ def all_gather_pipeline(input_:torch.Tensor, idx: int, which_half: int, dim=-1, 
     return output
 
 def prefill_reduce_scatter_pipeline(input_:torch.Tensor, idx: int, which_half: int) -> torch.Tensor:
-    if which_half:
+    if which_half == 0:
         stage1, stage2 = torch.split(input_, input_.shape[0] // 2, dim=0)
     else:
         stage2, stage1 = torch.split(input_, input_.shape[0] // 2, dim=0)
 
     stage2_local_rs = get_local_group_from_list(idx).reduce_scatter(stage2)
 
-    rs_stream = torch_npu.Stream()
-    curr_stream = torch_npu.current_stream()
+    rs_stream = torch.npu.Stream()
+    curr_stream = torch.npu.current_stream()
 
     rs_stream.wait_stream(curr_stream)
     with torch.npu.stream(rs_stream):
@@ -154,7 +153,7 @@ def prefill_reduce_scatter_pipeline(input_:torch.Tensor, idx: int, which_half: i
 
     return output
 
-def reduce_scatter_round_pipeline(input_: torch.Tensor, idx: int, node_rank: int, dtype=torch.bfloat16, reverse=False)-> torch.Tenspr:
+def reduce_scatter_round_pipeline(input_: torch.Tensor, idx: int, node_rank: int, dtype=torch.bfloat16, reverse=False)-> torch.Tensor:
     if reverse:
         return reduce_scatter_two_stage(input_, idx, reverse)
 

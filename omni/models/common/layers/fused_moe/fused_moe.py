@@ -548,7 +548,7 @@ def fused_experts_w8a8_allgather_ep_v2(hidden_states: torch.Tensor,
                                     w2: torch.Tensor,
                                     w1_scale: torch.Tensor,
                                     w2_scale: torch.Tensor,
-                                    topk_group: torch.Tensor,
+                                    topk_weights: torch.Tensor,
                                     topk_ids: torch.Tensor,
                                     n_routed_experts: int,
                                     attn_metadata: AttentionMetadata,
@@ -556,7 +556,7 @@ def fused_experts_w8a8_allgather_ep_v2(hidden_states: torch.Tensor,
                                     smooth_scale: torch.Tensor
                                     ):
     expert_parallel_size = get_expert_parallel_world_size()
-    is_prefill = attn_metadata is not None and attn_metadata.prefill is not None
+    is_prefill = attn_metadata is None and attn_metadata.prefill is not None
 
     if expert_parallel_size > 1:
         batch_size, hidden_size = hidden_states.shape
@@ -572,11 +572,14 @@ def fused_experts_w8a8_allgather_ep_v2(hidden_states: torch.Tensor,
             torch_npu.npu_moe_init_routing_v2(hidden_states, topk_ids, scale=pertoken_scale, offset=None, active_num=topk_ids.numel(), 
                                             expert_capacity=-1, expert_num=n_total_expert, drop_pad_mode=0, expert_tokens_num_type=1, 
                                             expert_tokens_num_flag=True, quant_mode=-1,active_expert_range=expert_range, row_idx_type=row_idx_type)
+        if is_prefill and model_extra_config.operator_opt_config.prefill_enable_long_seq:
+            sorted_tokens = sorted_tokens[:expert_tokens.sum(), :]
+            dynamic_quant_scale = dynamic_quant_scale[:expert_tokens.sum()]
 
         if is_prefill or not model_extra_config.operator_opt_config.enable_kv_rmsnorm_rope_cache:
             if not model_extra_config.operator_opt_config.pd_seperate_prefill:
                 range1 = torch.arange(0, expanded_x_idx.shape[0],dtype=torch.int32, device="npu")
-                range2 = range1 * torch.tensor(911, dtype=torch.int32, device="npu")
+                range2 = range1 * torch.tensor(991, dtype=torch.int32, device="npu")
                 mask = (range1 >= torch.sum(expert_tokens)).to(torch.int32)
                 expanded_x_idx += range2 * mask
                 expanded_x_idx = expanded_x_idx % expanded_x_idx.shape[0]
@@ -585,26 +588,38 @@ def fused_experts_w8a8_allgather_ep_v2(hidden_states: torch.Tensor,
                 row_index = torch.floor(torch.div(expanded_x_idx, topk_ids.shape[-1])).to(torch.int64)
                 share_input = torch.zeros((batch_size // expert_parallel_size, hidden_size),dtype=torch.bfloat16,device="npu")
         else:
-            range1 = torch.arange(0, expanded_x_idx.shape[0],dtype=torch.int32, device="npu")
-            range2 = range1 * torch.tensor(911, dtype=torch.int32, device="npu")
-            mask = (range1 >= torch.sum(expert_tokens)).to(torch.int32)
-            expanded_x_idx += range2 * mask
-            expanded_x_idx = expanded_x_idx % expanded_x_idx.shape[0]
-            expanded_x_idx = torch.clamp(expanded_x_idx, min=0, max=expanded_x_idx[0]-1)
-            sorted_topk_weight = torch.index_select(topk_weight.reshape[-1], 0, expanded_x_idx)
-            row_index = torch.floor(torch.div(expanded_x_idx, topk_ids.shape[-1])).to(torch.int64)
-            share_input = torch.zeros((batch_size // expert_parallel_size, hidden_size),dtype=torch.bfloat16,device="npu")
+            if model_extra_config.operator_opt_config.moe_multi_stream_tune:
+                with tng.scope.npu_stream_switch('11'):
+                    range1 = torch.arange(0, expanded_x_idx.shape[0],dtype=torch.int32, device="npu")
+                    range2 = range1 * torch.tensor(991, dtype=torch.int32, device="npu")
+                    mask = (range1 >= torch.sum(expert_tokens)).to(torch.int32)
+                    expanded_x_idx += range2 * mask
+                    expanded_x_idx = expanded_x_idx % expanded_x_idx.shape[0]
+                    expanded_x_idx = torch.clamp(expanded_x_idx, min=0, max=expanded_x_idx.shape[0]-1)
+                    sorted_topk_weight = torch.index_select(topk_weights.reshape(-1), 0, expanded_x_idx)
+                    row_index = torch.floor(torch.div(expanded_x_idx, topk_ids.shape[-1])).to(torch.int64)
+                    share_input = torch.zeros((batch_size // expert_parallel_size, hidden_size),dtype=torch.bfloat16,device="npu")
+            else:
+                range1 = torch.arange(0, expanded_x_idx.shape[0],dtype=torch.int32, device="npu")
+                range2 = range1 * torch.tensor(991, dtype=torch.int32, device="npu")
+                mask = (range1 >= torch.sum(expert_tokens)).to(torch.int32)
+                expanded_x_idx += range2 * mask
+                expanded_x_idx = expanded_x_idx % expanded_x_idx.shape[0]
+                expanded_x_idx = torch.clamp(expanded_x_idx, min=0, max=expanded_x_idx.shape[0]-1)
+                sorted_topk_weight = torch.index_select(topk_weights.reshape(-1), 0, expanded_x_idx)
+                row_index = torch.floor(torch.div(expanded_x_idx, topk_ids.shape[-1])).to(torch.int64)
+                share_input = torch.zeros((batch_size // expert_parallel_size, hidden_size),dtype=torch.bfloat16,device="npu")
 
         gate_up_proj = torch_npu.npu_grouped_matmul([sorted_tokens], [w1], bias=None, group_list=expert_tokens,
-                                                    split_item=3, out_dtype=torch.int32, group_type=0,
+                                                    split_item=3, output_dtype=torch.int32, group_type=0,
                                                     group_list_type=1)[0]
 
-        gate_up_proj, pertoken_scale = torch_npu.npu_dequant_swiglu_quant(gate_up_proj, weight_scale=w1_scale, activate_scale=dynamic_quant_scale, bias=None, quant_scale=smooth_scale, quant_offset=None, group_index=expert_tokens, activate_left=True, quant_mode=1)
+        gate_up_proj, pertoken_scale = torch_npu.npu_dequant_swiglu_quant(gate_up_proj, weight_scale=w1_scale, activation_scale=dynamic_quant_scale, bias=None, quant_scale=smooth_scale, quant_offset=None, group_index=expert_tokens, activate_left=True, quant_mode=1)
 
         if model_extra_config.operator_opt_config.pd_seperate_prefill:
-            out = torch_npu.npu_grouped_matmul([gate_up_proj], scale=[w2_scale], 
+            out = torch_npu.npu_grouped_matmul([gate_up_proj], [w2], scale=[w2_scale], 
                                                 per_token_scale=[pertoken_scale], bias=None,
-                                                group_list=expert_tokens, split_item=3, out_dtype=torch.bfloat16,
+                                                group_list=expert_tokens, split_item=3, output_dtype=torch.bfloat16,
                                                 group_type=0, group_list_type=1)[0]
             output = torch_npu.npu_moe_finalize_routing(out.unsqueeze(1).to(torch.float32),
                                                         None, None, None,
@@ -613,12 +628,13 @@ def fused_experts_w8a8_allgather_ep_v2(hidden_states: torch.Tensor,
         else:
             output = torch_npu.npu_grouped_matmul_finalize_routing(gate_up_proj, w2, scale=w2_scale, bias=None,
                                                                     pertoken_scale=pertoken_scale,
-                                                                    group_list=expert_tokens, share_input=share_input,
+                                                                    group_list=expert_tokens, shared_input=share_input,
+                                                                    logit=sorted_topk_weight, row_index=row_index,
                                                                     output_bs=batch_size, shared_input_weight=1.0,
                                                                     group_list_type=1,
                                                                     shared_input_offset=0)
         
-        if not is_prefill and (model_extra_config.operator_opt_config.enable_round_pipeline_comm or model_extra_config.operator_opt_config.enable_pipeine_comm):
+        if not is_prefill and (model_extra_config.operator_opt_config.enable_round_pipeline_comm or model_extra_config.operator_opt_config.enable_pipeline_comm):
             return output
 
         return output.to(torch.bfloat16)
@@ -773,8 +789,6 @@ def fused_experts_w8a8_moe_dispatch_combine(layer: torch.nn.Module,
     if expert_parallel_size > 1:
         # For vllm v1, metadata is a dict {layer_name: metadata}
         attn_metadata = get_forward_context().attn_metadata
-        if isinstance(attn_metadata, dict):
-            attn_metadata = attn_metadata[next(iter(attn_metadata))]
         mc2_mask = attn_metadata.decode.mc2_mask if attn_metadata is not None else None
         global_bs = 0
         act_dtype = hidden_states.dtype
