@@ -51,7 +51,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         expert_mapping: Expert deployment pattern mapping
     """
     def __init__(self, config_file: str = "/etc/omni/config.yaml", device: str = "npu",
-                 rank: int = 0, world_size: int = 16, num_devices_per_host: int = 8):
+                 rank: int = None, world_size: int = None, num_devices_per_host: int = 16):
         """Initialize OmniPlanner with configuration and distributed settings.
 
         Args:
@@ -117,7 +117,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             del self.cluster_activation # 显示析构 C++对象
             time.sleep(1) # 等待C++对象析构以及其创建的线程被回收
 
-    def _init_distributed(self, rank: int, world_size: int, num_devices_per_host: int) -> None:
+    def _init_distributed(self, rank: int = None, world_size: int = None, num_devices_per_host: int = 16) -> None:
         """Initialize distributed settings with fallback to provided values.
 
         Args:
@@ -125,10 +125,10 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             world_size: Total number of processes in distributed environment
             num_devices_per_host: Number of devices per host machine
         """
-        try:
+        if rank is None or world_size is None:
             self.rank = torch.distributed.get_rank()
             self.world_size = torch.distributed.get_world_size()
-        except RuntimeError:
+        else:
             self.rank, self.world_size = rank, world_size
 
         self.num_devices_per_host = os.environ.get("ASCEND_RT_VISIBLE_DEVICES")  # omni_planner config file
