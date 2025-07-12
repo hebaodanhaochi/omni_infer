@@ -436,7 +436,7 @@ class NPUModelRunner(GPUModelRunner):
                 kv_cache_group_id]
             block_table_indices = (
                 req_indices * block_table.max_num_blocks_per_req +
-                           positions[:total_num_scheduled_tokens] // self.block_size)
+                           positions[:total_num_scheduled_tokens] // block_size)
             block_table_cpu = block_table.get_device_tensor()
             block_numbers = block_table_cpu.flatten()[block_table_indices]
             block_offsets = positions[:total_num_scheduled_tokens] % block_table.block_size
