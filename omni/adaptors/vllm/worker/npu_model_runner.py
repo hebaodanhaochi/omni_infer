@@ -435,12 +435,13 @@ class NPUModelRunner(GPUModelRunner):
             block_table: BlockTable = self.input_batch.block_table[
                 kv_cache_group_id]
             block_table_indices = (
-                req_indices * self.max_num_blocks_per_req +
-                            positions[:total_num_scheduled_tokens] // self.block_size)
+                req_indices * block_table.max_num_blocks_per_req +
+                           positions[:total_num_scheduled_tokens] // self.block_size)
             block_table_cpu = block_table.get_device_tensor()
             block_numbers = block_table_cpu.flatten()[block_table_indices]
-            block_offsets = positions[:total_num_scheduled_tokens] % self.block_size
+            block_offsets = positions[:total_num_scheduled_tokens] % block_table.block_size
             block_table.slot_mapping[:total_num_scheduled_tokens] = block_numbers*self.block_size + block_offsets
+
         for kv_cache_group_id, kv_cache_group_spec in enumerate(
                 self.kv_cache_config.kv_cache_groups):
             block_table: BlockTable = self.input_batch.block_table[
@@ -451,7 +452,7 @@ class NPUModelRunner(GPUModelRunner):
             input_positions = positions[:total_num_scheduled_tokens]
             attn_metadata_i.decode.input_positions[:total_num_scheduled_tokens] = input_positions
             attn_metadata_i.decode.seq_lens[:total_num_scheduled_tokens] = (input_positions + 1).to(self.seq_lens.dtype)
-            cos, sin = self.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(attn_metadata.decode.input_positions)
+            cos, sin = self.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(attn_metadata_i.decode.input_positions)
             attn_metadata_i.decode.cos = cos
             attn_metadata_i.decode.sin = sin
             if kv_cache_group_id == 0:
