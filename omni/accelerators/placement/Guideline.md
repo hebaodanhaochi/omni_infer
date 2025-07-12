@@ -17,7 +17,6 @@
 
 - 推理引擎需部署在 NPU/GPU 节点（Ascend/CUDA）
 - 支持 safetensors、HF Transformers 格式模型
-- 模型规模最大支持至 100B（分布式加载）
 - 动态负载均衡策略需要采用PD分离部署
 - 冗余部署和AllGather通信模式不支持同时开启
 
