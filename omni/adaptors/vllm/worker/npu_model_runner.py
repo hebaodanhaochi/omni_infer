@@ -429,19 +429,38 @@ class NPUModelRunner(GPUModelRunner):
             positions[:total_num_scheduled_tokens] += 1
 
         req_indices = torch.repeat_interleave(self.arange_npu[:num_reqs], token_each_reqs, dim=0)
-        block_table_indices = (req_indices * self.max_num_blocks_per_req +
-                               positions[:total_num_scheduled_tokens] // self.block_size)
-        block_table_cpu = self.input_batch.block_table[0].get_device_tensor()
-        block_numbers = block_table_cpu.flatten()[block_table_indices]
-        block_offsets = positions[:total_num_scheduled_tokens] % self.block_size
-        self.slot_mapping[:total_num_scheduled_tokens] = block_numbers*self.block_size + block_offsets
-        attn_metadata.slot_mapping[:total_num_scheduled_tokens] = self.slot_mapping[:total_num_scheduled_tokens]
-        input_positions = positions[:total_num_scheduled_tokens]
-        attn_metadata.decode.input_positions[:total_num_scheduled_tokens] = input_positions
-        attn_metadata.decode.seq_lens[:total_num_scheduled_tokens] = (input_positions + 1).to(self.seq_lens.dtype)
-        cos, sin = self.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(attn_metadata.decode.input_positions)
-        attn_metadata.decode.cos = cos
-        attn_metadata.decode.sin = sin
+        for kv_cache_group_id, kv_cache_group_spec in enumerate(
+                self.kv_cache_config.kv_cache_groups):
+            block_size = kv_cache_group_spec.kv_cache_spec.block_size
+            block_table: BlockTable = self.input_batch.block_table[
+                kv_cache_group_id]
+            block_table_indices = (
+                req_indices * self.max_num_blocks_per_req +
+                            positions[:total_num_scheduled_tokens] // self.block_size)
+            block_table_cpu = block_table.get_device_tensor()
+            block_numbers = block_table_cpu.flatten()[block_table_indices]
+            block_offsets = positions[:total_num_scheduled_tokens] % self.block_size
+            block_table.slot_mapping[:total_num_scheduled_tokens] = block_numbers*self.block_size + block_offsets
+        for kv_cache_group_id, kv_cache_group_spec in enumerate(
+                self.kv_cache_config.kv_cache_groups):
+            block_table: BlockTable = self.input_batch.block_table[
+                kv_cache_group_id]
+            first_layer_in_group = kv_cache_group_spec.layer_names[0]
+            attn_metadata_i = attn_metadata[first_layer_in_group]
+            attn_metadata_i.slot_mapping[:total_num_scheduled_tokens] = block_table.slot_mapping[:total_num_scheduled_tokens]
+            input_positions = positions[:total_num_scheduled_tokens]
+            attn_metadata_i.decode.input_positions[:total_num_scheduled_tokens] = input_positions
+            attn_metadata_i.decode.seq_lens[:total_num_scheduled_tokens] = (input_positions + 1).to(self.seq_lens.dtype)
+            cos, sin = self.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(attn_metadata.decode.input_positions)
+            attn_metadata_i.decode.cos = cos
+            attn_metadata_i.decode.sin = sin
+            if kv_cache_group_id == 0:
+                self.full_attn_metadata = attn_metadata_i
+
+            if self.enable_torchair_graph_mode and self.attn_state == AscendAttentionState.DecodeOnly:
+                self.attn_metadata_builders[kv_cache_group_id].mark_static_for_attn_metadata(attn_metadata_i)
+            for layer_name in kv_cache_group_spec.layer_names:
+                attn_metadata[layer_name] = attn_metadata_i
 
         last_tokens_cpu = torch.from_numpy(np.array([tokens[-1] for tokens in cached_token]))
         last_tokens = last_tokens_cpu.to(device=positions.device)
