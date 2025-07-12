@@ -439,7 +439,7 @@ class NPUModelRunner(GPUModelRunner):
                            positions[:total_num_scheduled_tokens] // block_size)
             block_table_cpu = block_table.get_device_tensor()
             block_numbers = block_table_cpu.flatten()[block_table_indices]
-            block_offsets = positions[:total_num_scheduled_tokens] % block_table.block_size
+            block_offsets = positions[:total_num_scheduled_tokens] % block_size
             block_table.slot_mapping[:total_num_scheduled_tokens] = block_numbers*self.block_size + block_offsets
 
         for kv_cache_group_id, kv_cache_group_spec in enumerate(
