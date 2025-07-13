@@ -482,7 +482,7 @@ static void ngx_http_pd_score_free_peer_D(ngx_peer_connection_t *pc, void *data,
     ngx_slab_pool_t* shpool;
     if (pd_shm == NULL)
         return;
-    shpool = (ngx_slab_pool_t*)ngx_http_pd_score_shm_zone->shm. addr;
+    shpool = (ngx_slab_pool_t*)ngx_http_pd_score_shm_zone->shm.addr;
     ngx_shmtx_lock(&shpool->mutex);
 
     ngx_http_pd_score_shm_peer_D_t* peer = &pd_shm->peers_D[pdata->chosen];
