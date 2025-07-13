@@ -246,6 +246,8 @@
           ((port++))
         done
       done
+      cd ${CODE_PATH}/omniinfer/omni/accelerators/sched/global_proxy
+      bash build.sh
       cd ${CODE_PATH}/omniinfer/tools/scripts
       bash global_proxy.sh --listen-port "$PROXY_NODE_PORT" --prefill-servers-list "$prefill_result" --decode-servers-list "$decode_result" &
 
