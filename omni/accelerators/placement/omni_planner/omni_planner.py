@@ -114,9 +114,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
     def __del__(self):
         if hasattr(self, 'cluster_activation'):
             self.cluster_activation.stop_thread()
-            del self.cluster_activation # 显示析构 C++对象
-            time.sleep(1) # 等待C++对象析构以及其创建的线程被回收
-
+            del self.cluster_activation 
+            time.sleep(1) 
     def _init_distributed(self, rank: int = None, world_size: int = None, num_devices_per_host: int = 16) -> None:
         """Initialize distributed settings with fallback to provided values.
 
@@ -146,7 +145,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             device=self.device,
             dtype=torch.int64
         )
-        torch.npu.synchronize() # 确保 npu_activatio_count在显存中已经完成初始化
+        torch.npu.synchronize() 
 
         self.cluster_activation = create_cluster_activation(
             self.rank,
@@ -366,7 +365,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         if step==0:
             self.cluster_activation.stopDump()
             if not hasattr(self, "prefill_count"):
-                # 属性不存在，初始化为 0
+                
                 self.prefill_count  = 0
             if not hasattr(self, "last_npu_activation_count"):
                 self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
@@ -377,13 +376,13 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             os.makedirs(prefill_dump_dir, exist_ok=True)
             file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
             npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
-            # 打开文件进行写入
+            
             with open(file_path, 'w') as f:
-                # 遍历每一行
+                
                 for row in npu_activation_count:
-                    # 将每一行的元素转换为字符串，用 \t 分隔
+                    
                     row_str = '\t'.join(str(x.item()) for x in row)
-                    # 写入一行并添加 \n
+                    
                     f.write(row_str + '\n')
 
         elif step >=32:
@@ -391,7 +390,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             os.makedirs(decoder_dump_dir, exist_ok=True)
             self.cluster_activation.setDumpDir(decoder_dump_dir)
 
-        self.last_npu_activation_count = self.npu_activation_count.clone() # 置到最新的激活值
+        self.last_npu_activation_count = self.npu_activation_count.clone() 
 
 
 # Example usage
