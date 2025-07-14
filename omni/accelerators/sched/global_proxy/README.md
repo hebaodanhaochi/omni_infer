@@ -39,6 +39,8 @@ Through verification in **XpYd serving scenarios**, we observed that **batch-lev
 
 - **`ngx_http_upstream_weighted_least_active_module`**: Tailored for the Decode stage, this module balances both **active request numbers** and **tokens** (including prompt and decoded tokens) across servers to improve decoding throughput and latency consistency.
 
+[Update 2025-07-13] Following the shared-memory design we introduced for prefill_score_balance and weighted_least_active, we extend it to build `ngx_http_upstream_pd_score_balance_module`. A shared-memory zone is mapped into both the P and D worker processes, giving each side instantaneous visibility of the other’s queue length, KV-cache pressure, and in-flight token counts. With this unified state, the global proxy can jointly optimize TTFT (Prefill) and TPOT (Decode) in one scheduling decision instead of optimizing the two stages independently.
+
 ---
 
 ## 1. Download Required Packages

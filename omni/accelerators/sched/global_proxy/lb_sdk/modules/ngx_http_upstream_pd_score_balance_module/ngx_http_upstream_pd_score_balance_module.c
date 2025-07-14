@@ -106,8 +106,9 @@ static char *ngx_http_pd_score_set_mode(ngx_conf_t *cf, ngx_command_t *cmd,
 
 static void *ngx_http_pd_score_create_srv_conf(ngx_conf_t *cf) {
     ngx_http_pd_score_conf_t *conf = ngx_pcalloc(cf->pool, sizeof(*conf));
-    if (conf == NULL)
+    if (conf == NULL) {
         return NULL;
+    }
     conf->mode = PD_MODE_NONE;
     return conf;
 }
@@ -139,8 +140,9 @@ static ngx_int_t ngx_http_pd_score_init_shm_zone(ngx_shm_zone_t *shm_zone,
     size_t sz = sizeof(ngx_http_pd_score_shm_block_t);
     shm_block = ngx_slab_alloc(shpool, sz);
 
-    if (!shm_block)
+    if (!shm_block) {
         return NGX_ERROR;
+    }
 
     shm_block->peer_count = n;
     shm_block->total_active_request_count = 0;
@@ -168,8 +170,9 @@ void ngx_http_pd_score_add_decoded_tokens(ngx_http_request_t *r,
     ngx_http_pd_score_peer_data_t *pdata =
         r->upstream ? r->upstream->peer.data : NULL;
     ngx_slab_pool_t *shpool;
-    if (pd_shm == NULL || pdata == NULL)
+    if (pd_shm == NULL || pdata == NULL) {
         return;
+    }
     shpool = (ngx_slab_pool_t *)ngx_http_pd_score_shm_zone->shm.addr;
     ngx_shmtx_lock(&shpool->mutex);
 
@@ -190,11 +193,11 @@ void ngx_http_pd_score_add_decoded_tokens(ngx_http_request_t *r,
 static ngx_int_t ngx_http_pd_score_body_filter(ngx_http_request_t *r,
                                                ngx_chain_t *in) {
     ngx_http_pd_score_conf_t *uscf;
-    // 仅处理 upstream 响应
+
     if (r->upstream == NULL) {
         return ngx_http_next_body_filter(r, in);
     }
-    // 获取 upstream 配置
+
     uscf = ngx_http_conf_upstream_srv_conf(
         r->upstream->upstream, ngx_http_upstream_pd_score_balance_module);
     if (uscf->mode == PD_MODE_PREFILL) {
@@ -204,7 +207,7 @@ static ngx_int_t ngx_http_pd_score_body_filter(ngx_http_request_t *r,
     }
     ngx_chain_t *cl;
     ngx_uint_t total_tokens = 0;
-    // ngx_uint_t prompt_tokens = 0, output_tokens = 0;
+
     ngx_http_pd_score_peer_data_t *pdata;
     if (r->upstream == NULL || r->upstream->peer.data == NULL) {
         return ngx_http_next_body_filter(r, in);
@@ -253,11 +256,10 @@ static ngx_int_t ngx_http_pd_score_body_filter(ngx_http_request_t *r,
     return ngx_http_next_body_filter(r, in);
 }
 
-// LPT 排序辅助函数
 static int cmp_desc(const void *a, const void *b) {
     ngx_uint_t va = *(const ngx_uint_t *)a;
     ngx_uint_t vb = *(const ngx_uint_t *)b;
-    return (vb > va) - (vb < va); // 降序
+    return (vb > va) - (vb < va);
 }
 
 static ngx_int_t
@@ -270,8 +272,9 @@ ngx_http_pd_score_prefill_strategy(ngx_http_request_t *r,
     double min_load, peer_load, my_time_cost;
     ngx_slab_pool_t *shpool;
 
-    if (ngx_http_upstream_init_round_robin_peer(r, uscf) != NGX_OK)
+    if (ngx_http_upstream_init_round_robin_peer(r, uscf) != NGX_OK) {
         return NGX_ERROR;
+    }
     rrp = u->peer.data;
 
     if (pd_shm == NULL) {
@@ -279,8 +282,9 @@ ngx_http_pd_score_prefill_strategy(ngx_http_request_t *r,
     }
     shpool = (ngx_slab_pool_t *)ngx_http_pd_score_shm_zone->shm.addr;
     n = rrp->peers->number;
-    if (n > MAX_P)
+    if (n > MAX_P) {
         n = MAX_P;
+    }
 
     my_time_cost = r->request_length;
     ngx_shmtx_lock(&shpool->mutex);
@@ -349,8 +353,9 @@ ngx_http_pd_score_decode_strategy(ngx_http_request_t *r,
 
     shpool = (ngx_slab_pool_t *)ngx_http_pd_score_shm_zone->shm.addr;
     n = rrp->peers->number;
-    if (n > MAX_D)
+    if (n > MAX_D) {
         n = MAX_D;
+    }
 
     ngx_shmtx_lock(&shpool->mutex);
 
@@ -372,8 +377,7 @@ ngx_http_pd_score_decode_strategy(ngx_http_request_t *r,
 
     double peer_loads[MAX_PEER_COUNT];
     for (i = 0; i < n; i++) {
-        peer_loads[i] = pd_shm->peers_D[i].total_decode_num *
-                        4; // decode num -> length 转换
+        peer_loads[i] = pd_shm->peers_D[i].total_decode_num * 4;
     }
 
     chosen = 0;
@@ -436,11 +440,13 @@ static ngx_int_t ngx_http_pd_score_get_peer(ngx_peer_connection_t *pc,
     ngx_http_upstream_rr_peers_t *peers = rrp->peers;
     ngx_uint_t idx = pdata->chosen;
 
-    if (idx >= peers->number)
+    if (idx >= peers->number) {
         return ngx_http_upstream_get_round_robin_peer(pc, rrp);
+    }
 
-    if (peers->peer[idx].down)
+    if (peers->peer[idx].down) {
         return NGX_BUSY;
+    }
 
     pc->sockaddr = peers->peer[idx].sockaddr;
     pc->socklen = peers->peer[idx].socklen;
@@ -455,12 +461,12 @@ static void ngx_http_pd_score_free_peer_P(ngx_peer_connection_t *pc, void *data,
     ngx_log_error(NGX_LOG_INFO, pc->log, 0, "Freeing peer P req.%p", pc->data);
     ngx_http_pd_score_peer_data_t *pdata = data;
     ngx_slab_pool_t *shpool;
-    if (pd_shm == NULL)
+    if (pd_shm == NULL) {
         return;
+    }
     shpool = (ngx_slab_pool_t *)ngx_http_pd_score_shm_zone->shm.addr;
     ngx_shmtx_lock(&shpool->mutex);
     ngx_http_pd_score_shm_peer_P_t *peer = &pd_shm->peers_P[pdata->chosen];
-    // 移除active_request_lengths中的当前请求
     ngx_log_error(NGX_LOG_INFO, pc->log, 0, "total active request count: %ui",
                   pd_shm->total_active_request_count);
 
@@ -499,8 +505,9 @@ static void ngx_http_pd_score_free_peer_D(ngx_peer_connection_t *pc, void *data,
     ngx_log_error(NGX_LOG_INFO, pc->log, 0, "Freeing peer D");
     ngx_http_pd_score_peer_data_t *pdata = data;
     ngx_slab_pool_t *shpool;
-    if (pd_shm == NULL)
+    if (pd_shm == NULL) {
         return;
+    }
     shpool = (ngx_slab_pool_t *)ngx_http_pd_score_shm_zone->shm.addr;
     ngx_shmtx_lock(&shpool->mutex);
 
@@ -542,7 +549,6 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
 
     if (pmcf == NULL) {
         ngx_log_error(NGX_LOG_EMERG, cf->log, 0, "Failed to get main conf");
-
         return NGX_ERROR;
     }
     if (pmcf->shm_size == 0 || pmcf->shm_size == NGX_CONF_UNSET_SIZE) {
@@ -574,8 +580,9 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
     ngx_http_pd_score_conf_t *conf;
     ngx_uint_t i;
     upcf = ngx_http_conf_get_module_main_conf(cf, ngx_http_upstream_module);
-    if (upcf == NULL)
+    if (upcf == NULL) {
         return NGX_OK;
+    }
     uscfp = upcf->upstreams.elts;
     for (i = 0; i < upcf->upstreams.nelts; i++) {
         conf = ngx_http_conf_upstream_srv_conf(
