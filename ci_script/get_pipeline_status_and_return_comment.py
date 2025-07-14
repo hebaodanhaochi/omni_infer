@@ -165,7 +165,7 @@ def get_ci_report_process(pipeline_status_response):
 
     print(f"流水线执行结果：\n{table_str}")
 
-    return all([x == "COMPLETED" for x in result_dict.values()]), table_str
+    return all([(x == "COMPLETED" or x == "UNSELECTED") for x in result_dict.values()]), table_str
 
 
 def get_pipeline_status_detail(response):
@@ -256,6 +256,7 @@ if __name__ == '__main__':
     parser.add_argument("--merge_id", type=str,
                         help="MR Id or PR id", default="58")
     args, _ = parser.parse_known_args()
+    print("开始添加标签扫描任务状态过程...")
     add_running_label_to_pr(args.merge_id)
     token = get_token()
     status, detail = waiting_pipeline_finish(
