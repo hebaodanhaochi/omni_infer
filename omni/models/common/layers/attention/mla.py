@@ -33,19 +33,21 @@ from omni.models.common.config.model_config import model_extra_config
 from vllm.platforms import current_platform
 from omni.models.common.layers.attention.attention import AscendAttentionState
 from omni.adaptors.vllm.worker.npu_model_runner import NPUModelRunner
-from omni.models.common.layers.attention.attention_dummy_builder import DummyAttentionMetadataBuilder
-from vllm.v1.worker.block_table import BlockTable
-from vllm.v1.kv_cache_interface import AttentionSpec
+from omni.adaptors.vllm.worker.npu_model_runner import DummyAttentionMetadataBuilder
 
 if TYPE_CHECKING:
     from vllm.v1.core.sched.output import SchedulerOutput
     from vllm.v1.worker.gpu_input_batch import InputBatch
 
-from omni.accelerators.cache import OmniAttentionSpec, compute_omni_attn_metadata
-
-
 KVCACHE_NZ_DIM = 16
 
+
+def generate_activate_mask(actual_seqs_num, batch_size):
+    decode_gear_list = model_extra_config.operator_opt_config.decode_gear_list
+    gear = next((g for g in decode_gear_list if g >= batch_size), decode_gear_list[-1])
+    mc2_mask = torch.zeros(gear, dtype=torch.bool, device=current_platform.device_type)
+    mc2_mask[:actual_seqs_num] = True
+    return mc2_mask
 
 def group_request_list(seq_lens, query_lens, block_tables, threshold):
     s_lens_result = []
@@ -196,8 +198,6 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
 
     def __init__(self,
                  runner: "NPUModelRunner",
-                 kv_cache_spec: AttentionSpec = None,
-                 block_table: BlockTable = None,
                  metadata_cls: Optional[AscendMLAMetadata] = None):
         self.metadata_cls: Optional[AscendMLAMetadata] = metadata_cls \
             if metadata_cls is not None else AscendMLAMetadata  # type: ignore
@@ -207,24 +207,9 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         self.block_size = self.runner.block_size
         self.base_index = np.array(list(range(0, self.block_size)))
         self.base_block = self.block_size * np.ones([1, self.block_size])
-        self.kv_cache_spec = kv_cache_spec
-        self.block_table = block_table
-        self.decode_gear_list = model_extra_config.operator_opt_config.decode_gear_list
-        self.mc2_mask = torch.zeros(self.decode_gear_list[-1], dtype=torch.bool, device=current_platform.device_type)
-
-    def generate_activate_mask(self, actual_seqs_num, batch_size):
-        if len(self.decode_gear_list) > 1:
-            gear = next((g for g in self.decode_gear_list if g >= batch_size), self.decode_gear_list[-1])
-            self.mc2_mask = torch.zeros(gear, dtype=torch.bool, device=current_platform.device_type)
-        else:
-            self.mc2_mask.zero_()
-        self.mc2_mask[:actual_seqs_num].fill_(True)
 
     def reorder_batch(self, input_batch: "InputBatch",
                       scheduler_output: "SchedulerOutput") -> bool:
-        # full attention layers reorder first, then other layers agree
-        if isinstance(self.kv_cache_spec, OmniAttentionSpec):
-            return False
         # We now want to reorder the batch so that the "decode" requests are at
         # the front and the "prefill" requests are at the using the least amount
         # swaps possible. (NOTE for now we loosely use "decode" to mean requests
@@ -293,7 +278,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         cur_topk_list = [
             i % self.runner.model.config.n_routed_experts for i in range(
             global_rank // experts_tp_size * step, (global_rank // experts_tp_size + 1) * step)]
-        return torch.Tensor(cur_topk_list).to(dtype=torch.int32, device=current_platform.device_type, non_blocking=True).view(batch_size // world_size, -1)
+        return torch.Tensor(cur_topk_list).to(dtype=torch.int32, device="npu", non_blocking=True).view(batch_size // world_size, -1)
 
     def _get_graph_runner_block_tables(
             self, num_decode_tokens: int, block_tables: torch.Tensor) -> torch.Tensor:
@@ -335,8 +320,6 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
               max_query_len: int,
               common_prefix_len: Optional[int] = None,
               graph_pad_size: int = -1) -> AscendMLAMetadata:
-        if isinstance(self.kv_cache_spec, OmniAttentionSpec):
-            return self.build_omni_attn_metadata(num_reqs, num_actual_tokens, graph_pad_size)
 
         if self._num_decodes + self._num_prefills != num_reqs:
             raise RuntimeError("self._num_decodes + self._num_prefills must be equal to num_reqs")
@@ -345,12 +328,15 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         # function. We should avoid GPU -> CPU sync as much as possible because
         # it blocks on all previous kernels.
         device = self.runner.device
-        block_table = self.block_table.get_device_tensor()[:num_reqs]
+        block_table = (self.runner.input_batch.block_table[0].get_device_tensor()[:num_reqs])
 
-        slot_mapping = self.block_table.slot_mapping_cpu[:num_actual_tokens].to(
+        slot_mapping = self.runner.slot_mapping_cpu[:num_actual_tokens].to(
             device, non_blocking=True)
         input_positions = self.runner.positions_cpu[:num_actual_tokens].to(
             device, non_blocking=True)
+
+        seq_lens = self.runner.seq_lens_cpu[:num_reqs].to(device, non_blocking=True)
+        seq_lens_list = self.runner.seq_lens_cpu[:num_reqs].tolist()
 
         # prefill也需要做padding，不然算子shape会报错
         if graph_pad_size > 0:
@@ -358,15 +344,14 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                                     PAD_SLOT_ID,
                                     dtype=slot_mapping.dtype,
                                     device=device)
+            slot_mapping = torch.cat([slot_mapping, padding])
             padding_0 = torch.zeros(graph_pad_size,
                                     dtype=input_positions.dtype,
                                     device=device)
-            slot_mapping = torch.cat([slot_mapping, padding])
             input_positions = torch.cat([input_positions, padding_0])
 
         prefill_metadata = None
         if self._num_prefills > 0:
-            seq_lens_list = self.runner.seq_lens_cpu[:num_reqs].tolist()
             query_lens_list = seq_lens_list
 
             reqs_start = self._num_decodes  # prefill_start
@@ -401,6 +386,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 kv_index_list=kv_index_list
             )
 
+
         decode_metadata = None
 
         if self._num_decodes > 0:
@@ -408,21 +394,21 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 if self._num_decode_tokens % self._num_decodes != 0:
                     raise RuntimeError("self._num_decode_tokens must be divisible by self._num_decodes")
                 num_tokens_per_req = self._num_decode_tokens // self._num_decodes
-                seq_lens = (input_positions + 1).to(self.runner.seq_lens.dtype)
+                seq_lens = (input_positions + 1).to(seq_lens.dtype)
                 block_table = block_table[:self._num_decodes, ...]
                 # has speculative tokens
                 if num_tokens_per_req > 1:
-                    block_table = block_table.repeat_interleave(num_tokens_per_req, dim=0)
-                block_table = torch.cat([block_table,
-                                         torch.zeros(
-                                            (graph_pad_size, ) + block_table.shape[1:],
-                                            dtype=block_table.dtype,
-                                            device=block_table.device)],
+                    block_table = block_table.unsqueeze(1).repeat(1, num_tokens_per_req, 1).view(-1, block_table.shape[-1])
+                block_table_padding = torch.zeros(
+                    (graph_pad_size, ) + block_table.shape[1:],
+                    dtype=block_table.dtype,
+                    device=block_table.device)
+                block_table = torch.cat([block_table, block_table_padding], 
                                         dim=0)
                 block_table = self._get_graph_runner_block_tables(
                     self._num_decode_tokens, block_table)
 
-                self.generate_activate_mask(num_actual_tokens, num_actual_tokens + graph_pad_size)
+                mc2_mask = generate_activate_mask(num_actual_tokens, num_reqs + graph_pad_size)
                 cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
                 best_topk = None
                 if model_extra_config.operator_opt_config.best_ep:
@@ -434,7 +420,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 input_positions=input_positions,
                 block_table=block_table,
                 seq_lens=seq_lens,
-                mc2_mask=self.mc2_mask,
+                mc2_mask=mc2_mask,
                 cos=cos,
                 sin=sin,
                 best_topk=best_topk)
@@ -445,76 +431,6 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             num_decodes=self._num_decodes,
             num_decode_tokens=self._num_decode_tokens,
             num_prefills=self._num_prefills,
-            attn_mask=self.runner.attn_mask,
-            attn_state=self.runner.attn_state,
-            prefill=prefill_metadata,
-            decode=decode_metadata,
-        )
-
-    def build_omni_attn_metadata(
-        self,
-        num_reqs: int,
-        num_actual_tokens: int,
-        graph_pad_size: int,
-    ) -> AscendMLAMetadata:
-
-        decode_metadata = None
-        ref: AscendMLAMetadata = self.runner.full_attn_metadata
-        num_decodes, num_decode_tokens, num_prefills, prefill_metadata, ref_d = \
-            ref.num_decodes, ref.num_decode_tokens, ref.num_prefills, ref.prefill, ref.decode
-
-        if ref_d is not None:
-            omni_block_table, omni_slot_mapping, omni_seq_lens = compute_omni_attn_metadata(
-                self.kv_cache_spec,
-                self.block_table,
-                num_actual_tokens,
-                num_decodes,
-                num_decode_tokens,
-                num_prefills,
-                self.runner.input_batch.num_prompt_tokens[:num_reqs],
-                self.runner.seq_lens_np[:num_reqs] - self.runner.input_batch.num_computed_tokens_cpu[:num_reqs],
-                self.runner.seq_lens_np[:num_reqs],
-                self.runner.device,
-                use_spec_decode=self.runner.use_spec_decode,
-            )
-
-            input_positions, cos, sin, best_topk = \
-                ref_d.input_positions, ref_d.cos, ref_d.sin, ref_d.best_topk
-            num_tokens_per_req = num_decode_tokens // num_decodes
-
-            block_table = torch.zeros_like(ref_d.block_table)
-            seq_lens = (input_positions + 1).to(dtype=torch.int64)
-            slot_mapping = torch.full_like(ref.slot_mapping, PAD_SLOT_ID)
-            slot_mapping[:num_actual_tokens].copy_(omni_slot_mapping, non_blocking=True)
-
-            if num_tokens_per_req > 1:
-                omni_block_table = omni_block_table.repeat_interleave(num_tokens_per_req, dim=0)
-            m, n = omni_block_table.shape
-            block_table[:m, :n].copy_(omni_block_table, non_blocking=True)
-
-            if num_tokens_per_req == 1:
-                seq_lens.clamp_(min=0, max=self.kv_cache_spec.max_compressed_len)
-            else:
-                seq_lens[:num_actual_tokens].copy_(omni_seq_lens, non_blocking=True)
-
-            self.generate_activate_mask(num_actual_tokens, num_actual_tokens + graph_pad_size)
-            decode_metadata = AscendMLADecodeMetadata(
-                input_positions=input_positions,
-                block_table=block_table,
-                seq_lens=seq_lens,
-                mc2_mask=self.mc2_mask,
-                cos=cos.clone(),
-                sin=sin.clone(),
-                best_topk=best_topk)
-        else:
-            raise RuntimeError(f"Full attention metadata should not be None!")
-
-        return self.metadata_cls(
-            num_actual_tokens=num_actual_tokens,
-            slot_mapping=slot_mapping,
-            num_decodes=num_decodes,
-            num_decode_tokens=num_decode_tokens,
-            num_prefills=num_prefills,
             attn_mask=self.runner.attn_mask,
             attn_state=self.runner.attn_state,
             prefill=prefill_metadata,
@@ -540,14 +456,14 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         seq_lens = torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device, pin_memory=True) * 2
         cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
         best_topk = None
-        self.generate_activate_mask(num_tokens, max_pad_size)
+        mc2_mask = generate_activate_mask(0, max_pad_size)
         if model_extra_config.operator_opt_config.best_ep:
             best_topk = self.cal_best_topk(max_pad_size)
         decode_metadata = AscendMLADecodeMetadata(
                 input_positions=input_positions,
                 block_table=block_table,
                 seq_lens=seq_lens,
-                mc2_mask=self.mc2_mask,
+                mc2_mask=mc2_mask,
                 cos=cos,
                 sin=sin,
                 best_topk=best_topk)
@@ -562,22 +478,6 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             prefill=None,
             decode=decode_metadata,
         )
-
-    def mark_static_for_attn_metadata(self, attn_metadata):
-        if attn_metadata.decode.cos is not None:
-            torch._dynamo.mark_static(attn_metadata.decode.cos)
-        if attn_metadata.decode.sin is not None:
-            torch._dynamo.mark_static(attn_metadata.decode.sin)
-        if attn_metadata.decode.mc2_mask is not None:
-            torch._dynamo.mark_static(attn_metadata.decode.mc2_mask)
-        if attn_metadata.decode.best_topk is not None:
-            torch._dynamo.mark_static(attn_metadata.decode.best_topk)
-        if attn_metadata.decode.block_table is not None:
-            torch._dynamo.mark_static(attn_metadata.decode.block_table)
-        if attn_metadata.decode.seq_lens is not None:
-            torch._dynamo.mark_static(attn_metadata.decode.seq_lens)
-        if attn_metadata.slot_mapping is not None:
-            torch._dynamo.mark_static(attn_metadata.slot_mapping)
 
 
 class AscendMLAImpl(MLAAttentionImpl):
@@ -671,6 +571,7 @@ class AscendMLAImpl(MLAAttentionImpl):
         self.q_a_layernorm = q_a_layernorm
         self.q_b_proj = q_b_proj
 
+        self.num_local_heads = num_heads
         self.qk_head_dim = self.qk_nope_head_dim + self.qk_rope_head_dim
         self.scale = scale
         self.q_a_proj = q_a_proj
@@ -680,14 +581,14 @@ class AscendMLAImpl(MLAAttentionImpl):
 
         expected_shape = (
             self.kv_lora_rank,
-            self.num_heads * (self.qk_nope_head_dim + self.v_head_dim)
+            self.num_local_heads * (self.qk_nope_head_dim + self.v_head_dim)
         )
         if kv_b_proj_weight.shape != expected_shape:
             raise RuntimeError(f"{kv_b_proj_weight.shape} != {expected_shape}")
 
         kv_b_proj_weight = kv_b_proj_weight.view(
             self.kv_lora_rank,
-            self.num_heads,
+            self.num_local_heads,
             self.qk_nope_head_dim + self.v_head_dim,
         )
         self.W_UK, self.W_UV = kv_b_proj_weight.split(
@@ -699,12 +600,9 @@ class AscendMLAImpl(MLAAttentionImpl):
         # adaptor addrmsnormquant
         tp_size = get_tensor_model_parallel_world_size()
         self.norm_res = {}
-        self.actual_seq_lengths = {}
         for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
             self.norm_res[batch_size] = torch.zeros([batch_size * tp_size, self.q_lora_rank], dtype=torch.bfloat16, device=current_platform.device_type)
-            self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
             torch._dynamo.mark_static(self.norm_res[batch_size])
-            torch._dynamo.mark_static(self.actual_seq_lengths[batch_size])
 
     def forward(
         self,
@@ -741,7 +639,7 @@ class AscendMLAImpl(MLAAttentionImpl):
                 q, latent_cache = torch.split(qkv, [self.q_lora_rank, self.kv_lora_rank + self.qk_rope_head_dim], dim=-1)
 
                 q = self.q_a_layernorm(q)
-                q = self.q_b_proj(q)[0].view(-1, self.num_heads, self.qk_head_dim)
+                q = self.q_b_proj(q)[0].view(-1, self.num_local_heads, self.qk_head_dim)
             else:
                 q = self.q_a_proj(hidden_states)[0]
                 latent_cache = self.kv_a_proj_with_mqa(hidden_states)[0]
@@ -754,9 +652,9 @@ class AscendMLAImpl(MLAAttentionImpl):
                 q_quant = tensor_model_parallel_all_gather(q_quant, dim=0)
                 q_scale = tensor_model_parallel_all_gather(q_scale, dim=0)
                 q = {'x_int8':q_quant, 'pertoken_scale':q_scale}
-                q = self.q_b_proj(q)[0].view(-1, self.num_heads, self.qk_head_dim)
+                q = self.q_b_proj(q)[0].view(-1, self.num_local_heads, self.qk_head_dim)
         else:
-            q = self.q_proj(hidden_states)[0].view(-1, self.num_heads, self.qk_head_dim)
+            q = self.q_proj(hidden_states)[0].view(-1, self.num_local_heads, self.qk_head_dim)
             latent_cache = self.kv_a_proj_with_mqa(hidden_states)[0]
             q = tensor_model_parallel_all_gather(q, dim=0)
             latent_cache = tensor_model_parallel_all_gather(latent_cache, dim=0)
@@ -797,7 +695,7 @@ class AscendMLAImpl(MLAAttentionImpl):
             k_pe = torch_npu.npu_interleave_rope(k_pe, cos, sin)
             k_pe = k_pe.squeeze(2)
         attn_output = torch.empty(q.shape[0],
-                        self.num_heads,
+                        self.num_local_heads,
                         self.v_head_dim,
                         device=q_nope.device,
                         dtype=q_nope.dtype)
@@ -829,13 +727,13 @@ class AscendMLAImpl(MLAAttentionImpl):
                 prefill_k_pe = k_pe[:actual_seq_kvlen[-1]]
 
                 kv = self.kv_b_proj.forward(prefill_kv_a)[0]
-                kv = kv.view(-1, self.num_heads, self.qk_nope_head_dim + self.v_head_dim)
+                kv = kv.view(-1, self.num_local_heads, self.qk_nope_head_dim + self.v_head_dim)
                 k_nope, v = torch.split(kv, [self.qk_nope_head_dim, self.v_head_dim], dim=-1)
                 if prefill_metadata.max_query_len > 1:
                     attn_mask = self.attn_mask
                 else:
                     attn_mask = None
-                prefill_k_rope = prefill_k_pe.view(-1, 1, self.qk_rope_head_dim).repeat(1, self.num_heads, 1)
+                prefill_k_rope = prefill_k_pe.view(-1, 1, self.qk_rope_head_dim).repeat(1, self.num_local_heads, 1)
                 attn_output[computed_tokens:computed_tokens+actual_seq_qlen[-1]] = \
                     torch.ops.npu.npu_fused_infer_attention_score(
                         q_nope[computed_tokens:computed_tokens+actual_seq_qlen[-1]],
@@ -843,8 +741,8 @@ class AscendMLAImpl(MLAAttentionImpl):
                         v,
                         query_rope=q_pe[computed_tokens:computed_tokens+actual_seq_qlen[-1]],
                         key_rope=prefill_k_rope,
-                        num_heads=self.num_heads,
-                        num_key_value_heads=self.num_heads,
+                        num_heads=self.num_local_heads,
+                        num_key_value_heads=self.num_local_heads,
                         input_layout="TND",
                         atten_mask=attn_mask,
                         sparse_mode=2,
@@ -858,12 +756,12 @@ class AscendMLAImpl(MLAAttentionImpl):
 
         if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
             attn_output = attn_output.reshape(-1)
-            all_to_all_attn_output = torch.empty([sum(prefill_metadata.seq_lens) * self.num_heads * self.qk_nope_head_dim], dtype=attn_output.dtype, device=current_platform.device_type)
+            all_to_all_attn_output = torch.empty([sum(prefill_metadata.seq_lens) * self.num_local_heads * self.qk_nope_head_dim], dtype=attn_output.dtype, device=current_platform.device_type)
             dist.all_to_all_single(all_to_all_attn_output, attn_output)  # (total_experts,) --> (total_ranks * n_routed_experts_per_rank)
-            attn_output = all_to_all_attn_output.view(get_tensor_model_parallel_world_size(), sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(), self.num_heads * self.qk_nope_head_dim).transpose(0, 1).contiguous()
+            attn_output = all_to_all_attn_output.view(get_tensor_model_parallel_world_size(), sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(), self.num_local_heads * self.qk_nope_head_dim).transpose(0, 1).contiguous()
             output, _ = self.o_proj.forward(attn_output.reshape(sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(), -1))
         else:
-            attn_output = attn_output.view(-1, self.num_heads * self.v_head_dim)
+            attn_output = attn_output.view(-1, self.num_local_heads * self.v_head_dim)
             output = self.o_proj.forward(attn_output)[0]
         return output
 
@@ -906,8 +804,8 @@ class AscendMLAImpl(MLAAttentionImpl):
 
                 k_nope = k_nope.view(block_num, 1, self.kv_lora_rank // (32 if self.use_faquant else 16), block_size, (32 if self.use_faquant else 16))
                 k_rope = k_rope.view(block_num, 1, self.qk_rope_head_dim // 16, block_size, 16)
-                q_nope = q_nope.view(bsz, self.num_heads, self.kv_lora_rank)
-                q_pe = q_pe.view(bsz, self.num_heads, -1)
+                q_nope = q_nope.view(bsz, self.num_local_heads, self.kv_lora_rank)
+                q_pe = q_pe.view(bsz, self.num_local_heads, -1)
             else:
                 if self.q_lora_rank is not None:
                     q_lowrank = self.q_a_proj(hidden_states)[0]
@@ -928,14 +826,14 @@ class AscendMLAImpl(MLAAttentionImpl):
                 else:
                     q = q_lowrank
                 bsz, _ = q.shape
-                q = q.view(bsz, self.num_heads, 1, self.qk_head_dim)
+                q = q.view(bsz, self.num_local_heads, 1, self.qk_head_dim)
                 q_nope, q_pe = torch.split(q, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1) # b,n,s,d
 
-                q_nope = q_nope.view(-1, self.num_heads, self.qk_nope_head_dim).transpose(0, 1) # n, bs, d
+                q_nope = q_nope.view(-1, self.num_local_heads, self.qk_nope_head_dim).transpose(0, 1) # n, bs, d
                 q_nope = (
                     torch.matmul(q_nope, self.W_UK)
                     .transpose(1, 0)
-                    .view(bsz, q_len, self.num_heads, -1)
+                    .view(bsz, q_len, self.num_local_heads, -1)
                 )
 
                 if model_extra_config.operator_opt_config.moe_multi_stream_tune:
@@ -959,8 +857,8 @@ class AscendMLAImpl(MLAAttentionImpl):
 
                         # cos, sin = self.rotary_emb.get_cos_sin(positions)
                         q_pe = torch_npu.npu_interleave_rope(q_pe, cos, sin) # BNSD
-                        q_nope = q_nope.view(bsz, self.num_heads, self.kv_lora_rank)
-                        q_pe = q_pe.view(bsz, self.num_heads, -1)
+                        q_nope = q_nope.view(bsz, self.num_local_heads, self.kv_lora_rank)
+                        q_pe = q_pe.view(bsz, self.num_local_heads, -1)
                 else:
                     kv = kv.unsqueeze(1).unsqueeze(1)
                     cos, sin = attn_metadata.decode.cos, attn_metadata.decode.sin
@@ -979,8 +877,8 @@ class AscendMLAImpl(MLAAttentionImpl):
 
                     # cos, sin = self.rotary_emb.get_cos_sin(positions)
                     q_pe = torch_npu.npu_interleave_rope(q_pe, cos, sin) # BNSD
-                    q_nope = q_nope.view(bsz, self.num_heads, self.kv_lora_rank)
-                    q_pe = q_pe.view(bsz, self.num_heads, -1)
+                    q_nope = q_nope.view(bsz, self.num_local_heads, self.kv_lora_rank)
+                    q_pe = q_pe.view(bsz, self.num_local_heads, -1)
 
             bsz, _, q_dim = q_nope.size()
             input_layout = "TND_NTD" if model_extra_config.operator_opt_config.use_a3_high_performance_cann else "TND"
@@ -989,7 +887,7 @@ class AscendMLAImpl(MLAAttentionImpl):
                 with tng.scope.super_kernel(self.prefix, 'option_xxx'):
                     attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
                             q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                            num_heads=self.num_heads,
+                            num_heads=self.num_local_heads,
                             num_key_value_heads=1, input_layout=input_layout,
                             scale=self.scale,
                             antiquant_mode=0, antiquant_scale=None,
@@ -1000,31 +898,31 @@ class AscendMLAImpl(MLAAttentionImpl):
                             )
 
                     # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
-                    attn_output = attn_output.view(self.num_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
+                    attn_output = attn_output.view(self.num_local_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
                     attn_output = (
                         torch.matmul(attn_output, self.W_UV)
                         .transpose(1, 0)
                         .reshape(bsz, q_len, -1)
                     )
                     attn_output = attn_output.view(
-                        -1, self.num_heads * self.v_head_dim)
+                        -1, self.num_local_heads * self.v_head_dim)
                     output, _ = self.o_proj.forward(attn_output)
             else:
                 attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
                         q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                        num_heads=self.num_heads,
+                        num_heads=self.num_local_heads,
                         num_key_value_heads=1, input_layout=input_layout,
                         scale=self.scale,
                         antiquant_mode=0, antiquant_scale=None,
                         block_table=attn_metadata.decode.block_table,
                         block_size=128,
-                        actual_seq_lengths=self.actual_seq_lengths[bsz],
+                        actual_seq_lengths=torch.arange(1, bsz + 1, dtype=torch.int64, device=attn_metadata.decode.seq_lens.device),
                         actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
                         )
 
                 # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
                 if model_extra_config.operator_opt_config.use_a3_high_performance_cann:
-                    attn_output = attn_output.view(self.num_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
+                    attn_output = attn_output.view(self.num_local_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
                 else:
                     attn_output = attn_output.squeeze(1).transpose(0, 1)
                 # attn_output = pp_matmul(attn_output, self.W_UV, mm_type=4)
@@ -1034,7 +932,7 @@ class AscendMLAImpl(MLAAttentionImpl):
                     .reshape(bsz, q_len, -1)
                 )
                 attn_output = attn_output.view(
-                    -1, self.num_heads * self.v_head_dim)
+                    -1, self.num_local_heads * self.v_head_dim)
                 output, _ = self.o_proj.forward(attn_output)
         else:
             hidden_states = tensor_model_parallel_all_gather(hidden_states, dim=0)
@@ -1056,14 +954,14 @@ class AscendMLAImpl(MLAAttentionImpl):
                 q = q_lowrank
             bsz, _ = q.shape
             q_len = 1
-            q = q.view(bsz, self.num_heads, 1, self.qk_head_dim)
+            q = q.view(bsz, self.num_local_heads, 1, self.qk_head_dim)
             q_nope, q_pe = torch.split(q, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1) # b,n,s,d
 
-            q_nope = q_nope.view(-1, self.num_heads, self.qk_nope_head_dim).transpose(0, 1) # n, bs, d
+            q_nope = q_nope.view(-1, self.num_local_heads, self.qk_nope_head_dim).transpose(0, 1) # n, bs, d
             q_nope = (
                 torch.matmul(q_nope, self.W_UK)
                 .transpose(1, 0)
-                .view(bsz, q_len, self.num_heads, -1)
+                .view(bsz, q_len, self.num_local_heads, -1)
             )
 
             kv = kv.unsqueeze(1).unsqueeze(1)
@@ -1083,13 +981,13 @@ class AscendMLAImpl(MLAAttentionImpl):
 
             # cos, sin = self.rotary_emb.get_cos_sin(positions)
             q_pe = torch_npu.npu_interleave_rope(q_pe, cos, sin) # BNSD
-            q_nope = q_nope.view(bsz, 1, self.num_heads, self.kv_lora_rank)
-            q_pe = q_pe.view(bsz, 1, self.num_heads, -1)
+            q_nope = q_nope.view(bsz, 1, self.num_local_heads, self.kv_lora_rank)
+            q_pe = q_pe.view(bsz, 1, self.num_local_heads, -1)
 
             bsz, q_len, _, q_dim = q_nope.size()
             attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
                     q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                    num_heads=self.num_heads,
+                    num_heads=self.num_local_heads,
                     num_key_value_heads=1, input_layout="BSND",
                     scale=self.scale,
                     antiquant_mode=0, antiquant_scale=None,
@@ -1100,7 +998,7 @@ class AscendMLAImpl(MLAAttentionImpl):
 
             # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
             attn_output = attn_output.squeeze(1).transpose(0, 1)
-            # attn_output = attn_output.view(self.num_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
+            # attn_output = attn_output.view(self.num_local_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
             # attn_output = pp_matmul(attn_output, self.W_UV, mm_type=4)
             attn_output = (
                 torch.matmul(attn_output, self.W_UV)
@@ -1108,6 +1006,6 @@ class AscendMLAImpl(MLAAttentionImpl):
                 .reshape(bsz, q_len, -1)
             )
             attn_output = attn_output.view(
-                -1, self.num_heads * self.v_head_dim)
+                -1, self.num_local_heads * self.v_head_dim)
             output, _ = self.o_proj.forward(attn_output)
         return output

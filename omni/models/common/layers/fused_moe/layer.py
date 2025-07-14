@@ -275,13 +275,10 @@ class FusedMoE(torch.nn.Module):
                        scoring_func: str = "softmax",
                        e_score_correction_bias: Optional[torch.Tensor] = None,
                        routed_scaling_factor: Optional[torch.Tensor] = None,
+                       layer_id: Optional[int] = None,
+                       ep_shift_tensor: Optional[torch.Tensor] = None,
                        layer: torch.nn.Module = None
                        ):
-        # For vllm v1, metadata is a dict {layer_name: metadata}
-        attn_metadata = get_forward_context().attn_metadata
-        if isinstance(attn_metadata, dict):
-            attn_metadata = attn_metadata[next(iter(attn_metadata))]
-        is_prefill = attn_metadata is None or attn_metadata.prefill is not None
         # DeekSeekv2 uses grouped_top_k
         # adapt: When num_expert_group=1, it degenerates to fused_topk.
         if use_grouped_topk:# and num_expert_group != 1:
@@ -303,7 +300,7 @@ class FusedMoE(torch.nn.Module):
                     e_score_correction_bias=e_score_correction_bias)
                 topk_weights = topk_weights * routed_scaling_factor
             else:
-                if is_prefill:
+                if get_forward_context().attn_metadata is None or get_forward_context().attn_metadata.prefill is not None:
                     topk_weights, topk_ids, _ = torch_npu.npu_moe_gating_top_k(
                         router_logits.float(),
                         k=top_k,  # topk is currently 8
@@ -320,7 +317,7 @@ class FusedMoE(torch.nn.Module):
                     # topk_weights, topk_ids, _ = torch.ops.npu_inference.npu_moe_gating_top_k(
                     # Support single operator + graph mode
                     topk_weights, topk_ids, _ = torch_npu.npu_moe_gating_top_k(
-                        router_logits,
+                        router_logits.float(),
                         k=top_k,  # topk is currently 8
                         bias=e_score_correction_bias,  # float32
                         k_group=topk_group,  # fix: 4
@@ -351,9 +348,10 @@ class FusedMoE(torch.nn.Module):
                                                            token_expert_scores=topk_weights,
                                                            top_k=layer.top_k,
                                                            expert_mapping=layer.expert_mapping,
-                                                           is_prefill=is_prefill)
-
-        if is_prefill and model_extra_config.operator_opt_config.best_ep:
+                                                           is_prefill=get_forward_context().attn_metadata is None or get_forward_context().attn_metadata.prefill is not None)
+        if model_extra_config.operator_opt_config.ep_workload_balance == 1 and layer_id is not None:
+            topk_ids = ep_shift_tensor[layer_id][topk_ids]
+        elif model_extra_config.operator_opt_config.ep_workload_balance == 2:
             # Forced load balance
             t = (topk_ids.shape[0] * 8) // 256
             topk_ids = torch.arange(256, device=current_platform.device_type, dtype=torch.int32).unsqueeze(0).repeat(t + 1, 1).view(-1, 8)[:topk_ids.shape[0]]
@@ -403,7 +401,7 @@ class FusedMoE(torch.nn.Module):
         return final_hidden_states
 
     def weight_loader(self, param: torch.nn.Parameter,
-                      loaded_weight: torch.Tensor, weight_name: str,
+                      loaded_weight: torch.Tensor, weight_name: str, ep_shift_list: list,
                       shard_id: str, expert_id: int) -> None:
 
 
@@ -419,11 +417,21 @@ class FusedMoE(torch.nn.Module):
                 # if the re-deployed expert is on the current rank, then update the id of the expert
                 else:
                     expert_id = ep_rank * self.num_experts + local_pos
+                tp_rank = 0
+                expert_id -= ep_rank * self.num_experts
+            elif model_extra_config.operator_opt_config.ep_workload_balance == 1 and ("decoderlayer" not in weight_name):
+                layer_info = int(weight_name.split(".")[2]) - 3
+                if layer_info < 58:
+                    expert_slice = ep_shift_list[layer_info][ep_rank * self.num_experts:(ep_rank + 1) * self.num_experts]
+                    if expert_id not in expert_slice:
+                        return
+                    tp_rank = 0
+                    expert_id = expert_slice.index(expert_id)
             else:
                 if expert_id < ep_rank * self.num_experts or expert_id >= (ep_rank + 1) * self.num_experts:
                     return
-            tp_rank = 0
-            expert_id -= ep_rank * self.num_experts
+                tp_rank = 0
+                expert_id -= ep_rank * self.num_experts
         else:
             tp_rank = get_expert_parallel_rank()
         # compressed-tensors checkpoints with packed weights are stored flipped

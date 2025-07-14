@@ -18,7 +18,7 @@ from vllm.model_executor.utils import set_weight_attrs
 
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,
                                        get_tensor_model_parallel_world_size, tensor_model_parallel_all_reduce)
-from omni.adaptors.vllm.distributed.parallel_state import get_local_world_group, get_world_group
+from omni.adaptors.vllm.distributed.parallel_state import get_local_world_group, get_world_group, get_local_group_rank, get_local_group_size
 from omni.adaptors.vllm.distributed.communication_op import tensor_model_parallel_reduce_scatter
 
 DEFAULT_VOCAB_PADDING_SIZE = 64
@@ -111,7 +111,7 @@ class VocabParallelEmbedding(VocabParallelEmbeddingGPU):
                 "the 'embedding' method, see UnquantizedEmbeddingMethod.")
  
         self.quant_method: QuantizeMethodBase = quant_method
- 
+        
         if params_dtype is None:
             params_dtype = torch.get_default_dtype()
         # Divide the weight matrix along the vocaburaly dimension.
