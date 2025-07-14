@@ -34,7 +34,7 @@ class GiteePrPiplineLabel(Enum):
 
 class GiteeProcess:
     def __init__(self):
-        self.access_token = "2472719c099476ac84eae6fda5595d1c"
+        self.access_token = "b4c00c6a1edda565243a2e99c501aa9a"
         self.repo_owner = "omniai"
         self.repo_name = "omniinfer"
         self.headers = {"Content-Type": "application/json",
