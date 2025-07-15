@@ -24,6 +24,7 @@ typedef enum {
 typedef struct {
     pd_score_mode_e mode;
     size_t shm_size;
+    ngx_uint_t n_req_limit;
 } ngx_http_pd_score_conf_t;
 
 typedef struct {
@@ -70,6 +71,7 @@ static void ngx_http_pd_score_free_peer_D(ngx_peer_connection_t *pc, void *data,
 static ngx_shm_zone_t *ngx_http_pd_score_shm_zone = NULL;
 static ngx_http_pd_score_shm_block_t *pd_shm = NULL;
 static ngx_uint_t ngx_http_pd_score_shm_size = 0;
+static ngx_uint_t ngx_http_pd_score_request_limit_D = 25;
 static ngx_http_output_body_filter_pt ngx_http_next_body_filter = NULL;
 
 static void *ngx_http_pd_score_create_main_conf(ngx_conf_t *cf) {
@@ -110,6 +112,7 @@ static void *ngx_http_pd_score_create_srv_conf(ngx_conf_t *cf) {
         return NULL;
     }
     conf->mode = PD_MODE_NONE;
+    conf->n_req_limit = 25;
     return conf;
 }
 
@@ -383,16 +386,25 @@ ngx_http_pd_score_decode_strategy(ngx_http_request_t *r,
     chosen = 0;
 
     for (i = 0; i < batch_count; i++) {
-        double min_load = peer_loads[0];
-        ngx_uint_t min_peer = 0;
-        for (ngx_uint_t j = 1; j < n; j++) {
-            if (peer_loads[j] < min_load &&
-                pd_shm->peers_D[j].active_requests <= N_REQ_LIM) {
+        double min_load = DBL_MAX;
+        double min_load_bak = DBL_MAX;
+        ngx_uint_t min_peer = NGX_CONF_UNSET_UINT;
+        ngx_uint_t min_peer_bak = NGX_CONF_UNSET_UINT;
+        for (ngx_uint_t j = 0; j < n; j++) {
+            if (peer_loads[j] < min_load && pd_shm->peers_D[j].active_requests <= ngx_http_pd_score_request_limit_D) {
                 min_load = peer_loads[j];
                 min_peer = j;
             }
+            if (peer_loads[j] < min_load_bak) {
+                min_load_bak = peer_loads[j];
+                min_peer_bak = j;
+            }
         }
-        peer_loads[min_peer] += batch_req_lengths[i];
+        if (min_peer != NGX_CONF_UNSET_UINT) {
+            peer_loads[min_peer] += batch_req_lengths[i];
+        } else {
+            peer_loads[min_peer_bak] += batch_req_lengths[i];
+        }
 
         ngx_log_error(
             NGX_LOG_INFO, r->connection->log, 0,
@@ -590,6 +602,11 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
         if (conf->mode != PD_MODE_NONE) {
             uscfp[i]->peer.init = ngx_http_pd_score_upstream_init;
         }
+        if (conf->mode == PD_MODE_DECODE) {
+            ngx_http_pd_score_request_limit_D = conf->n_req_limit;
+            ngx_log_error(NGX_LOG_WARN, cf->log, 0,
+                      "[PDScoreBalance] request limit set to %ui", ngx_http_pd_score_request_limit_D);
+        }
         ngx_log_error(NGX_LOG_WARN, cf->log, 0,
                       "[PDScoreBalance] upstream[%ui] mode=%d", i, conf->mode);
     }
@@ -597,15 +614,22 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
 }
 
 static ngx_command_t ngx_http_upstream_pd_score_commands[] = {
-    {ngx_string("pd_score_balance"), NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
-     ngx_http_pd_score_set_mode, NGX_HTTP_SRV_CONF_OFFSET,
+    {ngx_string("pd_score_balance"),
+     NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
+     ngx_http_pd_score_set_mode,
+     NGX_HTTP_SRV_CONF_OFFSET,
      offsetof(ngx_http_pd_score_conf_t, mode), NULL},
     {ngx_string("pd_score_balance_shm_size"),
-     NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1, ngx_conf_set_size_slot,
-     NGX_HTTP_MAIN_CONF_OFFSET, offsetof(ngx_http_pd_score_conf_t, shm_size),
-     NULL},
+     NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1,
+     ngx_conf_set_size_slot,
+     NGX_HTTP_MAIN_CONF_OFFSET,
+     offsetof(ngx_http_pd_score_conf_t, shm_size), NULL},
+    {ngx_string("pd_score_balance_request_limit"),
+     NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
+     ngx_conf_set_num_slot,
+     NGX_HTTP_SRV_CONF_OFFSET,
+     offsetof(ngx_http_pd_score_conf_t, n_req_limit), NULL},
     ngx_null_command
-
 };
 
 static ngx_http_module_t ngx_http_upstream_pd_score_balance_module_ctx = {
