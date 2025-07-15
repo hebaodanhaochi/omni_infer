@@ -13,7 +13,6 @@ extern ngx_module_t ngx_http_upstream_pd_score_balance_module;
 #define MAX_PEER_COUNT 512
 #define MAX_P 8
 #define MAX_D 128
-#define N_REQ_LIM 25
 
 typedef enum {
     PD_MODE_NONE = 0,
@@ -393,7 +392,7 @@ ngx_http_pd_score_decode_strategy(ngx_http_request_t *r,
         ngx_uint_t min_peer = 0;
         for (ngx_uint_t j = 1; j < n; j++) {
             if (peer_loads[j] < min_load &&
-                pd_shm->peers_D[j].active_requests <= N_REQ_LIM) {
+                pd_shm->peers_D[j].active_requests <= ngx_http_pd_score_req_lim_D) {
                 min_load = peer_loads[j];
                 min_peer = j;
             }
