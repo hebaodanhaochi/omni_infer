@@ -6,7 +6,7 @@
 
 # Copyright (c) Huawei Technologies Co., Ltd. 2025.
 # All rights reserved.
-
+import os
 import re
 
 import pytest
@@ -20,7 +20,10 @@ def test_precision_chat_level0(pd_server_log_path, server_mode):
         target = 93000
     else:
         target = 116224
-
+    # 默认路径不存在时使用蓝区CI的日志路径
+    if pd_server_log_path == "/data/omni_infer/log/server_0.log" and not os.path.exists(pd_server_log_path):
+        pd_server_log_path = "/data/omniinfer/log/server_0.log"
+ 
     def extract_number_from_log(content):
         # 定义正则表达式模式以匹配特定格式的日志行
         pattern = r'GPU KV cache size: (\d{1,3}(?:,\d{3})*) tokens'
