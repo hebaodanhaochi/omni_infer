@@ -21,7 +21,7 @@ def send_request(data, headers):
 
         # payload = tmp.encode("utf-8").decode("latin1")
         payload = tmp.encode("utf-8")
-        response = requests.request("POST", url, data=payload, headers=headers, verify=False, timeout=80)
+        response = requests.request("POST", url, data=payload, headers=headers, verify=False, timeout=180)
         logger.info(f"用例{case_name},返回码: {response.status_code}")
         logger.info(f"用例{case_name},返回体: {response.text}")
     except Exception as e:
@@ -47,7 +47,7 @@ def send_request_json(data):
     logger.info(f"用例{case_name},body: {payload}")
     payload = json.dumps(payload)
 
-    response = requests.request("POST", url, data=payload, headers=headers, verify=False, timeout=80)
+    response = requests.request("POST", url, data=payload, headers=headers, verify=False, timeout=180)
     logger.info(f"用例{case_name},返回码: {response.status_code}")
     logger.info(f"用例{case_name},返回体: {response.text}")
 
