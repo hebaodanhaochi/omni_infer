@@ -11,8 +11,8 @@ extern ngx_module_t ngx_http_upstream_pd_score_balance_module;
 #define MAX_ACTIVE_REQ_PER_PEER 1024
 #define MAX_TOTAL_ACTIVE_REQS 8192
 #define MAX_PEER_COUNT 512
-#define MAX_P 8
-#define MAX_D 128
+#define MAX_P 32
+#define MAX_D 512
 #define N_REQ_LIM 25
 
 typedef enum {
