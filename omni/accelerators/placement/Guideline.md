@@ -17,7 +17,7 @@
 
 - 推理引擎需部署在 NPU/GPU 节点（Ascend/CUDA）
 - 支持 safetensors、HF Transformers 格式模型
-- 动态负载均衡策略需要采用PD分离部署
+- 负载均衡策略需要采用PD分离部署
 - 冗余部署和AllGather通信模式不支持同时开启
 
 ## 2. How to Deploy OmniPlacement
@@ -160,13 +160,13 @@
    - **Step 5: 重启推理服务**
       - 观察均衡表现并调优
 
-   ### 3.4 动态专家重排Configuration Steps
+   ### 3.4 动态专家重排Configuration Steps (开发中)
    - Locate and edit omni placement configuration file (e.g., `/workspace/omni_infer/tests/test_config/config_d.yaml`)
    - Set `max_redundant_per_expert: 1`
    - Set `max_redundant_per_rank: 0`
    - 启动推理服务，观察均衡表现并调优
 
-   ### 3.5  动态专家冗余Configuration Steps
+   ### 3.5  动态专家冗余Configuration Steps (开发中)
    - Locate and edit omni placement configuration file (e.g., `/workspace/omni_infer/tests/test_config/config_d.yaml`)
    - Set `max_redundant_per_expert: 10`
    - Set `max_redundant_per_rank: 1`
