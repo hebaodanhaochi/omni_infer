@@ -117,7 +117,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             self.cluster_activation.stop_thread()
             del self.cluster_activation 
             time.sleep(1) 
-            
+
     def _init_distributed(self, rank: int = None, world_size: int = None, num_devices_per_host: int = 16) -> None:
         """Initialize distributed settings with fallback to provided values.
 
@@ -192,7 +192,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             elif same_host_candidates:
                 expert_mapping_unique[i] = [same_host_candidates[self.rank % len(same_host_candidates)]]
             else:
-                expert_mapping_unique[i] = [distant_candidates[self.rank % len(distant_candidates)]]     
+                expert_mapping_unique[i] = [distant_candidates[self.rank % len(distant_candidates)]]
+
         return expert_mapping_unique
 
     def _init_get_selector(self, expert_mapping_unique):
@@ -212,7 +213,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
     ) -> Tuple[bool, int]:
         """
         Check if expert is deployed on current rank and get its position.
-        
+
         Args:
             layer_id: ID of the MoE layer
             expert_id: Expert ID within the layer
@@ -341,6 +342,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Parses prefix string like 'model.layers.3.mlp.experts'
         LAYER_ID_IDX = 2               # Position of the layer ID after splitting by '.'
         FIRST_K_DENSE_REPLACE = 3      # From config.json: initial dense layers count
+        
         return int(prefix.split(sep='.')[LAYER_ID_IDX]) - FIRST_K_DENSE_REPLACE
 
     def get_num_of_redundant_experts(self, moe_layer_idx: int, num_expert_per_device_origin=16, rank_device=0) -> int:
