@@ -83,10 +83,12 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
 
         # Initialize placement manager
         self._init_placement_manager()
+
         max_moe_layer_num = getattr(self.config, 'max_moe_layer_num', 58)
-        self.selector = [0] * max_moe_layer_num
 
         # Initialize selector for each MoE layer
+        self.selector = [0] * max_moe_layer_num
+
         for layer in range(max_moe_layer_num):
             local_expert_mapping = self.cluster_status.expert_mapping.redundant_expert_mapping[layer]
             self.n_routed_experts = local_expert_mapping.shape[1]
@@ -104,6 +106,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # redundant_enable_per_layer, True is redundant layer, False is Origin Layer
         self.redundant_enable_per_layer = self.expert_mapping.get_redundant_enable_per_layer()
         self.num_logits_expert_per_rank = max(self.expert_mapping.get_total_num_expert()//self.world_size, 1)
+
         print("OmniPlanner successfully initialized.")
 
     @classmethod
@@ -132,11 +135,11 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             self.world_size = torch.distributed.get_world_size()
         else:
             self.rank, self.world_size = rank, world_size
-        
+
         # Get number of devices per host from environment variables or use default
         self.num_devices_per_host = os.environ.get("ASCEND_RT_VISIBLE_DEVICES")  # omni_planner config file
         self.num_devices_per_host = len(self.num_devices_per_host.split(",")) if self.num_devices_per_host else num_devices_per_host
-        
+
         # Validate that world_size is consistent with num_devices_per_host
         if self.world_size % self.num_devices_per_host != 0:
             print(f"Warning: world_size ({self.world_size}) is not evenly divisible by "
@@ -185,7 +188,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
                     same_host_candidates.append(phy)
                 else:
                     distant_candidates.append(phy)
-            
+
             # Prioritize experts on the same rank, then same host, then distant
             if same_rank_candidates:
                 expert_mapping_unique[i] = [same_rank_candidates[self.rank % len(same_rank_candidates)]]
@@ -233,14 +236,13 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         Get the expert mapping for the current MoE layer.
         It returns the selector for redundant layers or the default mapping for original layers.
         """
-        # Return None if layer index is out of bounds
         if layer_idx_moe > 57:
             return None
-        
+
         # For redundant layers, use the pre-calculated selector
         if self.redundant_enable_per_layer[layer_idx_moe]:
             return self.selector[layer_idx_moe]
-        
+
         # For original layers, use the default expert mapping
         return self.cluster_status.expert_mapping.redundant_expert_mapping[layer_idx_moe][0]
 
@@ -270,12 +272,12 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         Returns:
             Tuple containing (original tokens, optimized expert IDs, optimized scores)
         """
-        # Bypass planning if layer index is out of bounds
         if layer_idx_moe > 57:
             return tokens, token_expert_ids, token_expert_scores
-        
+
         # Apply the expert mapping to the token expert IDs
         token_expert_ids = expert_mapping[token_expert_ids]
+
         return tokens, token_expert_ids, token_expert_scores
 
     def _validate_input(
@@ -342,7 +344,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Parses prefix string like 'model.layers.3.mlp.experts'
         LAYER_ID_IDX = 2               # Position of the layer ID after splitting by '.'
         FIRST_K_DENSE_REPLACE = 3      # From config.json: initial dense layers count
-        
+
         return int(prefix.split(sep='.')[LAYER_ID_IDX]) - FIRST_K_DENSE_REPLACE
 
     def get_num_of_redundant_experts(self, moe_layer_idx: int, num_expert_per_device_origin=16, rank_device=0) -> int:
@@ -394,40 +396,35 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             if dump_dir is not None:
                 print(f"Warning: dump_dir is setting to {dump_dir}, If You Want to Dump Experts Activation Pls set enable_dump to True")
             return
-        
+
         # Ensure dump directory is configured
         if dump_dir is None:
             raise RuntimeError("dump_dir must not be None, Pls Set dump_dir")
-        
-        # Initialize counters and stop previous dump at the beginning of a new sequence
+
         if step==0:
             self.cluster_activation.stopDump()
             if not hasattr(self, "prefill_count"):
                 self.prefill_count  = 0
             if not hasattr(self, "last_npu_activation_count"):
                 self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
-        
-        # Handle prefill steps (step 0 or 1)
+
         if step==0 or step==1:
             self.prefill_count  += 1
             prefill_dump_dir = os.path.join(dump_dir, "prefill")
             os.makedirs(prefill_dump_dir, exist_ok=True)
             file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
+            npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
             
-            # Calculate activation count for the current step
-            npu_activation_count = self.npu_activation_count-self.last_npu_activation_count            
-            with open(file_path, 'w') as f:                
-                for row in npu_activation_count:                   
-                    row_str = '\t'.join(str(x.item()) for x in row)                    
+            with open(file_path, 'w') as f:
+                for row in npu_activation_count:
+                    row_str = '\t'.join(str(x.item()) for x in row)
                     f.write(row_str + '\n')
-        
-        # Handle decoder steps (step >= 32)
+
         elif step >=32:
             decoder_dump_dir = os.path.join(dump_dir, "decoder")
             os.makedirs(decoder_dump_dir, exist_ok=True)
             self.cluster_activation.setDumpDir(decoder_dump_dir)
-        
-        # Save current activation count for the next step's calculation
+
         self.last_npu_activation_count = self.npu_activation_count.clone() 
 
 
