@@ -1,0 +1,18 @@
+diff --git a/vllm/v1/core/sched/interface.py b/vllm/v1/core/sched/interface.py
+index c17f80b6a..dc0a97e94 100644
+--- a/vllm/v1/core/sched/interface.py
++++ b/vllm/v1/core/sched/interface.py
+@@ -139,5 +139,13 @@ class SchedulerInterface(ABC):
+         """Shutdown the scheduler."""
+         raise NotImplementedError
+ 
++    @abstractmethod
++    def get_kv_blocks_num(self) -> int:
++        raise NotImplementedError
++
++    @abstractmethod
++    def get_kv_free_blocks_num(self) -> int:
++        raise NotImplementedError
++
+     def get_kv_connector(self) -> Optional["KVConnectorBase_V1"]:
+         return None

@@ -1,0 +1,113 @@
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index c599f04c8..b34484d67 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -14,6 +14,7 @@ from vllm.distributed.kv_transfer.kv_connector.factory import (
+ from vllm.distributed.kv_transfer.kv_connector.v1 import (KVConnectorBase_V1,
+                                                           KVConnectorRole)
+ from vllm.logger import init_logger
++from vllm.omni_logger import omni_logger_print_enable, omni_logger_is_prefilling, omni_logger_print_timestamp
+ from vllm.multimodal import MULTIMODAL_REGISTRY, MultiModalRegistry
+ from vllm.v1.core.encoder_cache_manager import (EncoderCacheManager,
+                                                 compute_encoder_budget)
+@@ -89,6 +90,7 @@ class Scheduler(SchedulerInterface):
+         self.requests: dict[str, Request] = {}
+         # Priority queues for requests.
+         self.waiting: deque[Request] = deque()
++        self.waiting_for_remote_kvs_reqs = 0
+         self.running: list[Request] = []
+ 
+         # The request IDs that are finished in between the previous and the
+@@ -311,6 +313,9 @@ class Scheduler(SchedulerInterface):
+                     break
+ 
+                 request = self.waiting[0]
++                if request.status != RequestStatus.PREEMPTED:
++                    if omni_logger_print_enable() and omni_logger_is_prefilling():
++                        omni_logger_print_timestamp(request.request_id, 'try to schedule in waiting queue')
+                 num_prealloc_computed_tokens = 0
+                 # P/D: skip request if still waiting for remote kvs.
+                 if request.status == RequestStatus.WAITING_FOR_REMOTE_KVS:
+@@ -319,6 +324,7 @@ class Scheduler(SchedulerInterface):
+                         request.status = RequestStatus.WAITING
+                         num_prealloc_computed_tokens = (
+                             request.num_computed_tokens)
++                        self.waiting_for_remote_kvs_reqs -= 1
+                     else:
+                         self.waiting.popleft()
+                         skipped_waiting_requests.appendleft(request)
+@@ -385,6 +391,8 @@ class Scheduler(SchedulerInterface):
+                             self.scheduler_config.long_prefill_token_threshold)
+                     # num_new_tokens = min(num_new_tokens, token_budget)
+                     if num_new_tokens > token_budget:
++                        if omni_logger_print_enable() and omni_logger_is_prefilling():
++                            omni_logger_print_timestamp(request.request_id, 'fail to add result of can not schedule')
+                         break
+                     assert num_new_tokens > 0
+ 
+@@ -409,7 +417,11 @@ class Scheduler(SchedulerInterface):
+                 )
+                 if new_blocks is None:
+                     # The request cannot be scheduled.
++                    if omni_logger_print_enable() and omni_logger_is_prefilling():
++                        omni_logger_print_timestamp(request.request_id, 'fail to add result of kv insufficient')
+                     break
++                if omni_logger_print_enable() and omni_logger_is_prefilling():
++                    omni_logger_print_timestamp(request.request_id, 'Prefill get new_blocks')
+ 
+                 # KVConnector: update internal state after allocation.
+                 # This information is used to determine if a load is
+@@ -427,6 +439,9 @@ class Scheduler(SchedulerInterface):
+                     # into the WAITING_FOR_REMOTE_KV state.
+                     skipped_waiting_requests.appendleft(request)
+                     request.status = RequestStatus.WAITING_FOR_REMOTE_KVS
++                    self.waiting_for_remote_kvs_reqs += 1
++                    if omni_logger_print_enable() and not omni_logger_is_prefilling():
++                        omni_logger_print_timestamp(request.request_id, f'Add need pullling sequence|waiting_pull_len={self.waiting_for_remote_kvs_reqs}')
+                     continue
+ 
+                 if request.use_structured_output:
+@@ -442,6 +457,11 @@ class Scheduler(SchedulerInterface):
+                         del request.spec_token_ids[num_scheduled_spec_tokens:]
+                         scheduled_spec_decode_tokens[request.request_id] = (
+                             request.spec_token_ids)
++                if omni_logger_print_enable():
++                    if omni_logger_is_prefilling():
++                        omni_logger_print_timestamp(request.request_id, 'success add to seq groups')
++                    else:
++                        omni_logger_print_timestamp(request.request_id, 'Start append running sequece for decode')
+                 self.running.append(request)
+                 if self.log_stats:
+                     request.record_event(EngineCoreEventType.SCHEDULED,
+@@ -842,6 +862,8 @@ class Scheduler(SchedulerInterface):
+ 
+     def add_request(self, request: Request) -> None:
+         self.waiting.append(request)
++        if omni_logger_print_enable() and omni_logger_is_prefilling():
++            omni_logger_print_timestamp(request.request_id, f'Prefill add waiting queue')
+         self.requests[request.request_id] = request
+         if self.log_stats:
+             request.record_event(EngineCoreEventType.QUEUED)
+@@ -940,6 +962,16 @@ class Scheduler(SchedulerInterface):
+         if self.kv_event_publisher:
+             self.kv_event_publisher.shutdown()
+ 
++    # for omni_logger
++    def get_kv_blocks_num(self) -> int:
++        return self.kv_cache_config.num_blocks
++
++    # for omni_logger
++    def get_kv_free_blocks_num(self) -> int:
++        if not hasattr(self.kv_cache_manager, 'block_pool'):
++            return self.kv_cache_manager.block_pools[0].get_num_free_blocks()
++        return self.kv_cache_manager.block_pool.get_num_free_blocks()
++
+     ########################################################################
+     # P/D Related Methods
+     ########################################################################
+@@ -1022,3 +1054,5 @@ class Scheduler(SchedulerInterface):
+             logger.debug("Finished sending KV transfer for request %s", req_id)
+             if req_id in self.requests:
+                 self._free_blocks(self.requests[req_id])
++                if omni_logger_print_enable():
++                    omni_logger_print_timestamp(req_id, "Prefill free kv blocks")

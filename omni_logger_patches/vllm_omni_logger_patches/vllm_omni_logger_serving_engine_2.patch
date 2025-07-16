@@ -1,0 +1,46 @@
+diff --git a/vllm/entrypoints/openai/serving_engine.py b/vllm/entrypoints/openai/serving_engine.py
+index 8b3857fad..50637d31c 100644
+--- a/vllm/entrypoints/openai/serving_engine.py
++++ b/vllm/entrypoints/openai/serving_engine.py
+@@ -18,7 +18,9 @@ from starlette.datastructures import Headers
+ import asyncio
+ from functools import partial
+ import os
+-
++from vllm.omni_logger import (omni_logger_is_prefilling, omni_logger_add_event_begin, omni_logger_add_event_end,
++                                omni_logger_trace_enable, omni_logger_print_enable, omni_logger_print_timestamp)
++
+ if sys.version_info >= (3, 12):
+     from typing import TypedDict
+ else:
+@@ -951,6 +953,7 @@ class OpenAIServing:
+         tool_parser: Optional[Callable[[AnyTokenizer], ToolParser]] = None,
+         truncate_prompt_tokens: Optional[Annotated[int, Field(ge=1)]] = None,
+         add_special_tokens: bool = False,
++        req_id: str = "",
+     ) -> tuple[list[ConversationMessage], Sequence[RequestPrompt],
+                list[TokensPrompt]]:
+         model_config = self.model_config
+@@ -1010,6 +1013,11 @@ class OpenAIServing:
+                 request=request)
+ 
+         if isinstance(request_prompt, str):
++            if omni_logger_trace_enable():
++                omni_logger_add_event_begin(req_id=req_id, event_str="tokenize")
++            if omni_logger_print_enable() and omni_logger_is_prefilling():
++                omni_logger_print_timestamp(req_id, 'Get prefill engine request and start pickle')
++
+             prompt_inputs = await self._tokenize_prompt_input_async(
+                 request,
+                 tokenizer,
+@@ -1027,6 +1035,10 @@ class OpenAIServing:
+ 
+         engine_prompt = TokensPrompt(
+             prompt_token_ids=prompt_inputs["prompt_token_ids"])
++        if omni_logger_trace_enable():
++            omni_logger_add_event_end(req_id=req_id, event_str="tokenize")
++        if omni_logger_print_enable():
++            omni_logger_print_timestamp(req_id, "Finish process request in prefill engine")
+         if mm_data is not None:
+             engine_prompt["multi_modal_data"] = mm_data
+         if request.mm_processor_kwargs is not None:

@@ -1,0 +1,73 @@
+diff --git a/vllm/entrypoints/openai/serving_chat.py b/vllm/entrypoints/openai/serving_chat.py
+index f96233545..f0550b4ec 100644
+--- a/vllm/entrypoints/openai/serving_chat.py
++++ b/vllm/entrypoints/openai/serving_chat.py
+@@ -42,6 +42,8 @@ from vllm.transformers_utils.tokenizer import AnyTokenizer, MistralTokenizer
+ from vllm.transformers_utils.tokenizers import (maybe_serialize_tool_calls,
+                                                 truncate_tool_call_ids,
+                                                 validate_request_params)
++from vllm.omni_logger import (omni_logger_is_prefilling, omni_logger_add_event_end, omni_logger_enable,
++                                omni_logger_print_enable, omni_logger_add_event, omni_logger_print_timestamp)
+ 
+ logger = init_logger(__name__)
+ 
+@@ -175,6 +177,14 @@ class OpenAIServingChat(OpenAIServing):
+                 tool.model_dump() for tool in request.tools
+             ]
+ 
++            request_id = "chatcmpl-" \
++                     f"{self._base_request_id(raw_request, request.request_id)}"
++            if omni_logger_enable():
++                if omni_logger_is_prefilling():
++                    omni_logger_print_timestamp(request_id, 'PD api server get request')
++                else:
++                    omni_logger_print_timestamp(request_id, 'Enter decode to generate')
++                    omni_logger_add_event_end(req_id=request_id, event_str="prefill to decoder")
+             (
+                 conversation,
+                 request_prompts,
+@@ -193,14 +203,13 @@ class OpenAIServingChat(OpenAIServing):
+                 tool_parser=tool_parser,
+                 truncate_prompt_tokens=request.truncate_prompt_tokens,
+                 add_special_tokens=request.add_special_tokens,
++                req_id=request_id,
+             )
+         except (ValueError, TypeError, RuntimeError,
+                 jinja2.TemplateError) as e:
+             logger.exception("Error in preprocessing prompt inputs")
+             return self.create_error_response(f"{e} {e.__cause__}")
+ 
+-        request_id = "chatcmpl-" \
+-                     f"{self._base_request_id(raw_request, request.request_id)}"
+ 
+         request_metadata = RequestResponseMetadata(request_id=request_id)
+         if raw_request:
+@@ -749,6 +758,16 @@ class OpenAIServingChat(OpenAIServing):
+                         previous_texts[i] = current_text
+                         all_previous_token_ids[i] = current_token_ids
+ 
++                    if omni_logger_print_enable() and not omni_logger_is_prefilling():
++                        pre_completion_tokens = sum(previous_num_tokens)
++                        cur_completion_tokens = len(output.token_ids)
++                        if pre_completion_tokens < 2 and cur_completion_tokens != 0:
++                            if pre_completion_tokens == 0:
++                                omni_logger_print_timestamp(request_id, 'First decode output token')
++                                if cur_completion_tokens > 1:
++                                    omni_logger_print_timestamp(request_id, 'Scend decode output token')
++                            else:
++                                omni_logger_print_timestamp(request_id, 'Scend decode output token')
+                     # set the previous values for the next iteration
+                     previous_num_tokens[i] += len(output.token_ids)
+ 
+@@ -890,6 +909,11 @@ class OpenAIServingChat(OpenAIServing):
+             yield f"data: {data}\n\n"
+         # Send the final done message after all response.n are finished
+         yield "data: [DONE]\n\n"
++        if omni_logger_enable() and not omni_logger_is_prefilling():
++            omni_logger_add_event(req_id=request_id, event_str="decoder apiserver send to proxy")
++            omni_logger_print_timestamp(request_id, 'Finish decode pickle and start response')
++            omni_logger_print_timestamp(request_id, f'CompletionMetric: {num_completion_tokens=}')
++
+ 
+     async def chat_completion_full_generator(
+         self,

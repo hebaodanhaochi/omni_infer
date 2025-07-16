@@ -1,0 +1,40 @@
+diff --git a/vllm/v1/engine/output_processor.py b/vllm/v1/engine/output_processor.py
+index a7a9b0e4a..1cefcc302 100644
+--- a/vllm/v1/engine/output_processor.py
++++ b/vllm/v1/engine/output_processor.py
+@@ -15,6 +15,7 @@ from vllm.v1.engine.logprobs import LogprobsProcessor
+ from vllm.v1.engine.parallel_sampling import ParentRequest
+ from vllm.v1.metrics.stats import (IterationStats, LoRARequestStates,
+                                    RequestStateStats)
++from vllm.omni_logger import omni_logger_add_event_begin,omni_logger_add_event_end
+ 
+ 
+ class RequestOutputCollector:
+@@ -330,6 +331,7 @@ class OutputProcessor:
+             if req_state is None:
+                 # Ignore output for already-aborted request.
+                 continue
++            omni_logger_add_event_begin(req_id=req_id, event_str="apiserver.process_output")
+ 
+             # 1) Compute stats for this iteration.
+             self._update_stats_from_output(req_state, engine_core_output,
+@@ -344,8 +346,10 @@ class OutputProcessor:
+             req_state.is_prefilling = False
+ 
+             # 2) Detokenize the token ids into text and perform stop checks.
++            omni_logger_add_event_begin(req_id=req_id, event_str="apiserver.process_output.Detokenize")
+             stop_string = req_state.detokenizer.update(
+                 new_token_ids, finish_reason == FinishReason.STOP)
++            omni_logger_add_event_end(req_id=req_id, event_str="apiserver.process_output.Detokenize")
+             if stop_string:
+                 finish_reason = FinishReason.STOP
+                 stop_reason = stop_string
+@@ -379,6 +383,7 @@ class OutputProcessor:
+                 # Track per-request stats
+                 self._update_stats_from_finished(req_state, finish_reason,
+                                                  iteration_stats)
++            omni_logger_add_event_end(req_id=req_id, event_str="apiserver.process_output")
+ 
+         self.lora_states.update_iteration_stats(iteration_stats)
+
+

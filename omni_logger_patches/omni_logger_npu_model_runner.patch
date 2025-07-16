@@ -1,0 +1,64 @@
+diff --git a/omni/adaptors/vllm/worker/npu_model_runner.py b/omni/adaptors/vllm/worker/npu_model_runner.py
+index 0c34531..54ca992 100644
+--- a/omni/adaptors/vllm/worker/npu_model_runner.py
++++ b/omni/adaptors/vllm/worker/npu_model_runner.py
+@@ -73,6 +73,9 @@ from vllm.utils import is_pin_memory_available
+ from contextlib import nullcontext
+ 
+ from abc import abstractmethod, ABCMeta
++from vllm.omni_logger import (omni_logger_trace_enable, omni_logger_print_enable,
++                                omni_logger_add_event_begin, omni_logger_add_event_end,
++                                omni_logger_print, omni_logger_is_prefilling)
+ 
+ omni_use_dsv3 = int(os.getenv("OMNI_USE_DSV3", "0"))
+ 
+@@ -163,6 +166,8 @@ class NPUModelRunner(GPUModelRunner):
+ 
+         self.drafter_mark_static = False
+         self.dummy_drafter_mark_static = False
++        if omni_logger_print_enable():
++            self.model_step_cnt : int = 0
+ 
+     def _init_graph_options(self, additional_config):
+         self.enable_torchair_graph_mode = False
+@@ -560,12 +565,18 @@ class NPUModelRunner(GPUModelRunner):
+         start = time.time()
+         # Update KVConnector with the KVConnector metadata forward().
+         self._update_states(scheduler_output)
++        if omni_logger_trace_enable():
++            for req_id in self.input_batch.req_ids:
++                omni_logger_add_event_begin(req_id=req_id, event_str="step_model_execute._update_states", udf_time=int(start * (10 ** 6)), use_role=True)
++                omni_logger_add_event_end(req_id=req_id, event_str="step_model_execute._update_states", use_role=True)
+         start_1 = time.time()
+         if not scheduler_output.total_num_scheduled_tokens:
+             if not has_kv_transfer_group():
+                 # Return empty ModelRunnerOuptut if there's no work to do.
+                 return EMPTY_MODEL_RUNNER_OUTPUT
+             return self.kv_connector_no_forward(scheduler_output)
++        if omni_logger_print_enable() and not omni_logger_is_prefilling():
++            omni_logger_print(f'profile: worker_step start:{scheduler_output.engine_core_str}|model_step={self.model_step_cnt}')
+         attn_metadata, graph_pad_size, sample_indices, positions, has_spec_tokens = self._prepare_inputs(scheduler_output)
+         hidden_states, raw_hidden_states, input_ids, finished_sending, finished_recving = self._execute_model(scheduler_output,
+                                            attn_metadata, graph_pad_size, sample_indices, positions, intermediate_tensors)
+@@ -669,6 +680,12 @@ class NPUModelRunner(GPUModelRunner):
+         cost_disc = start_6 - start_5
+         cost_output = time.time() - start_6
+         cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_output
++        if omni_logger_print_enable():
++            self.model_step_cnt += 1
++        if omni_logger_trace_enable():
++            for req_id in self.input_batch.req_ids:
++                omni_logger_add_event_begin(req_id=req_id, event_str="step_model_execute.excute_model_done", udf_time=int(start_1 * (10 ** 6)), use_role=True)
++                omni_logger_add_event_end(req_id=req_id, event_str="step_model_execute.excute_model_done", use_role=True)
+         logger.info(f" ***** execute model cost:{cost:.6f}={cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}+{cost_sampler:.6f}+{cost_disc:.6f}+{cost_output:.6f}")
+         return model_runner_output
+ 
+@@ -840,6 +857,8 @@ class NPUModelRunner(GPUModelRunner):
+                             intermediate_tensors=None,
+                             inputs_embeds=None
+                         )
++        if omni_logger_print_enable():
++            self.model_step_cnt += 1
+         return hidden_states
+ 
+ 

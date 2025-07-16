@@ -1,0 +1,34 @@
+diff --git a/omni/accelerators/pd/llmdatadist_connector_v1.py b/omni/accelerators/pd/llmdatadist_connector_v1.py
+index 5454146..baf9b94 100644
+--- a/omni/accelerators/pd/llmdatadist_connector_v1.py
++++ b/omni/accelerators/pd/llmdatadist_connector_v1.py
+@@ -17,6 +17,7 @@ from vllm.distributed.kv_transfer.kv_connector.v1.base import (
+     KVConnectorBase_V1, KVConnectorMetadata, KVConnectorRole)
+ from vllm.distributed.parallel_state import get_tensor_model_parallel_rank
+ from vllm.logger import init_logger
++from vllm.omni_logger import omni_logger_add_event_begin, omni_logger_add_event_end, omni_logger_print_timestamp
+ 
+ from typing import TYPE_CHECKING, Any, Optional
+ from vllm.v1.core.sched.output import SchedulerOutput
+@@ -412,6 +413,7 @@ class DecodeConnectorWorker:
+                 remote_block_ids=meta.remote_block_ids,
+                 remote_host_ip=meta.remote_host,
+             )
++            omni_logger_add_event_begin(req_id=req_id, event_str="start_load_kv")
+             futures.append(future)
+ 
+         def handle_exception(future):
+@@ -429,8 +431,13 @@ class DecodeConnectorWorker:
+         request_id: str,
+         remote_host_ip: str,
+     ):
++        omni_logger_add_event_begin(req_id=request_id, event_str="_read_blocks")
+         start = time.time()
+         self.datadist_manager.pull_kv(remote_block_ids, local_block_ids, dst_cluster_id)
++        pull_kv_cost = time.time() - start
++        omni_logger_print_timestamp(request_id, f"Start pull kv at {start} , cost {pull_kv_cost}, finish pull kv.")
++        omni_logger_add_event_end(req_id=request_id, event_str="_read_blocks")
++        omni_logger_add_event_end(req_id=request_id, event_str="start_load_kv")
+         self._send_pulled_kv_req_list(remote_host_ip, [request_id])
+         with self._transfer_lock:
+             self._recving_transfers.append(request_id)
