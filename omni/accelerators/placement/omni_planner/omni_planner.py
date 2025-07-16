@@ -116,6 +116,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             self.cluster_activation.stop_thread()
             del self.cluster_activation 
             time.sleep(1) 
+            
     def _init_distributed(self, rank: int = None, world_size: int = None, num_devices_per_host: int = 16) -> None:
         """Initialize distributed settings with fallback to provided values.
 
@@ -171,14 +172,12 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
                     same_host_candidates.append(phy)
                 else:
                     distant_candidates.append(phy)
-            
             if same_rank_candidates:
                 expert_mapping_unique[i] = [same_rank_candidates[self.rank % len(same_rank_candidates)]]
             elif same_host_candidates:
                 expert_mapping_unique[i] = [same_host_candidates[self.rank % len(same_host_candidates)]]
             else:
-                expert_mapping_unique[i] = [distant_candidates[self.rank % len(distant_candidates)]]
-        
+                expert_mapping_unique[i] = [distant_candidates[self.rank % len(distant_candidates)]]     
         return expert_mapping_unique
 
     def _init_get_selector(self, expert_mapping_unique):
@@ -244,11 +243,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         """
         if layer_idx_moe > 57:
             return tokens, token_expert_ids, token_expert_scores
-
         token_expert_ids = expert_mapping[token_expert_ids]
-
         return tokens, token_expert_ids, token_expert_scores
-
 
     def _validate_input(
         self,
@@ -283,7 +279,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         self.npu_activation_count[layer_idx_moe] += torch.histc(token_expert_ids,
                                             bins=self.total_deployed_experts, min=0, max=self.total_deployed_experts-1)
 
-
     @staticmethod
     def get_deepseek_v3_moe_layer_idx(prefix: str) -> int:
         """
@@ -314,7 +309,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Parses prefix string like 'model.layers.3.mlp.experts'
         LAYER_ID_IDX = 2               # Position of the layer ID after splitting by '.'
         FIRST_K_DENSE_REPLACE = 3      # From config.json: initial dense layers count
-
         return int(prefix.split(sep='.')[LAYER_ID_IDX]) - FIRST_K_DENSE_REPLACE
 
     def get_num_of_redundant_experts(self, moe_layer_idx: int, num_expert_per_device_origin=16, rank_device=0) -> int:
@@ -361,11 +355,9 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             return
         if dump_dir is None:
             raise RuntimeError("dump_dir must not be None, Pls Set dump_dir")
-
         if step==0:
             self.cluster_activation.stopDump()
             if not hasattr(self, "prefill_count"):
-                
                 self.prefill_count  = 0
             if not hasattr(self, "last_npu_activation_count"):
                 self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
@@ -375,21 +367,15 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             prefill_dump_dir = os.path.join(dump_dir, "prefill")
             os.makedirs(prefill_dump_dir, exist_ok=True)
             file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
-            npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
-            
-            with open(file_path, 'w') as f:
-                
-                for row in npu_activation_count:
-                    
-                    row_str = '\t'.join(str(x.item()) for x in row)
-                    
+            npu_activation_count = self.npu_activation_count-self.last_npu_activation_count            
+            with open(file_path, 'w') as f:                
+                for row in npu_activation_count:                   
+                    row_str = '\t'.join(str(x.item()) for x in row)                    
                     f.write(row_str + '\n')
-
         elif step >=32:
             decoder_dump_dir = os.path.join(dump_dir, "decoder")
             os.makedirs(decoder_dump_dir, exist_ok=True)
             self.cluster_activation.setDumpDir(decoder_dump_dir)
-
         self.last_npu_activation_count = self.npu_activation_count.clone() 
 
 
