@@ -610,12 +610,6 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
         }
         ngx_log_error(NGX_LOG_WARN, cf->log, 0,
                       "[PDScoreBalance] upstream[%ui] mode=%d", i, conf->mode);
-
-        if (conf->mode == PD_MODE_DECODE) {
-            ngx_http_pd_score_req_lim_D = conf->n_req_limit;
-            ngx_log_error(NGX_LOG_WARN, cf->log, 0,
-                          "[PDScoreBalance] number of decoding requests limits to %i", conf->n_req_limit);
-        }
     }
     return NGX_OK;
 }
