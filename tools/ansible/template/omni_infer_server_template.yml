@@ -41,6 +41,10 @@
     # Tensor Parallel Size
     DECODE_TENSOR_PARALLEL_SIZE: "1"
 
+    # Configuration for Global Proxy lb_sdk
+    PREFILL_LB_SDK: "pd_score_balance"
+    DECODE_LB_SDK: "pd_score_balance"
+
   vars:
     # Configure the storage path of the ranktable file. 
     ranktable_save_path: "/tmp/ranktable_save_path"
@@ -249,7 +253,7 @@
       cd ${CODE_PATH}/omniinfer/omni/accelerators/sched/global_proxy
       bash build.sh
       cd ${CODE_PATH}/omniinfer/tools/scripts
-      bash global_proxy.sh --listen-port "$PROXY_NODE_PORT" --prefill-servers-list "$prefill_result" --decode-servers-list "$decode_result" &
+      bash global_proxy.sh --listen-port "$PROXY_NODE_PORT" --prefill-servers-list "$prefill_result" --decode-servers-list "$decode_result" --prefill-lb-sdk $PREFILL_LB_SDK --decode-lb-sdk $DECODE_LB_SDK &
 
     kill_python_processes_cmd: |
       #!/bin/bash
