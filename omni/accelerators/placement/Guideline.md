@@ -31,7 +31,7 @@
    同omni_infer配置要求
 
    ### 2.3 Deployment Steps
-   - **Step 1: Build OmniPlacement wheel package** （如果OmniPlacement已随镜像安装好，可跳过此步骤）
+   - **Step 1: Build OmniPlacement wheel package** （如果OmniPlacement已随[OmniInfer部署](https://gitee.com/omniai/omniinfer/blob/master/docs/omni_infer_installation_guide.md)安装好，可跳过此步骤）
       - 登录任意推理节点，例如prefill0
       - 进入docker容器
       ```
@@ -62,7 +62,7 @@
          [root@devserver placement]# ll dist/
          -rw-r--r-- 1 root root 1.3M Jul  8 10:27 omni_placement-0.7.2.2a3-cp311-cp311-linux_aarch64.whl
       ```       
-   - **Step 2: Install wheel package** （如果OmniPlacement已随镜像安装好，可跳过此步骤）
+   - **Step 2: Install wheel package** （如果OmniPlacement已随[OmniInfer部署](https://gitee.com/omniai/omniinfer/blob/master/docs/omni_infer_installation_guide.md)安装好，可跳过此步骤）
       - 修改ansible启动任务，如在omni_infer_server.yml中的docker_update_prefill_code_cmd和docker_update_decode_code_cmd任务项，添加omni_placement wheel的安装:
       
           docker_update_prefill_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c '`pip uninstall omni_placement -y && cd /workspace/omni_infer/omni/accelerators/placement/dist/ && pip install omni_placement-0.7.2.2a3-cp311-cp311-linux_aarch64.whl` && cd /workspace/omni_infer/infer_engines && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . && cd ../../ && pip install -e . '" 
