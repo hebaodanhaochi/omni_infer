@@ -118,16 +118,6 @@ static void *ngx_http_pd_score_create_srv_conf(ngx_conf_t *cf) {
     return conf;
 }
 
-// static char *ngx_http_pd_score_merge_srv_conf(ngx_conf_t *cf, void *parent,
-//                                               void *child) {
-//     ngx_http_pd_score_conf_t *prev = parent;
-//     ngx_http_pd_score_conf_t *conf = child;
-//     if (conf->mode == PD_MODE_NONE) {
-//         conf->mode = prev->mode;
-//     }
-//     return NGX_CONF_OK;
-// }
-
 static ngx_int_t ngx_http_pd_score_init_shm_zone(ngx_shm_zone_t *shm_zone,
                                                  void *data) {
     ngx_slab_pool_t *shpool;
