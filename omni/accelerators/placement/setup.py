@@ -93,7 +93,7 @@ ext_modules = [
 
 setup(
     name='omni_placement',  # 包的名称
-    version='0.6.15.1a3',  # 包的版本
+    version='0.7.15.1a3',  # 包的版本
     description='Package for optimizing MoE layer',  # 简短描述
     packages=find_packages(
         exclude=(
