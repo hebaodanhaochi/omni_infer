@@ -83,10 +83,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
 
         # Initialize placement manager
         self._init_placement_manager()
-
-
         max_moe_layer_num = getattr(self.config, 'max_moe_layer_num', 58)
-        
         self.selector = [0] * max_moe_layer_num
         for layer in range(max_moe_layer_num):
             local_expert_mapping = self.cluster_status.expert_mapping.redundant_expert_mapping[layer]
@@ -96,14 +93,11 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
                 expert_mapping_unique[i] = torch.unique(local_expert_mapping[:,i]).tolist()
             expert_mapping_unique = self._init_update_expert_map(expert_mapping_unique)
             self.selector[layer] = self._init_get_selector(expert_mapping_unique)
-
         self.enable_dump = getattr(self.config, 'enable_dump', False)
 
         # redundant_enable_per_layer, True is redundant layer, False is Origin Layer
         self.redundant_enable_per_layer = self.expert_mapping.get_redundant_enable_per_layer()
         self.num_logits_expert_per_rank = max(self.expert_mapping.get_total_num_expert()//self.world_size, 1)
-
-
         print("OmniPlanner successfully initialized.")
 
     @classmethod
@@ -130,7 +124,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             self.world_size = torch.distributed.get_world_size()
         else:
             self.rank, self.world_size = rank, world_size
-
         self.num_devices_per_host = os.environ.get("ASCEND_RT_VISIBLE_DEVICES")  # omni_planner config file
         self.num_devices_per_host = len(self.num_devices_per_host.split(",")) if self.num_devices_per_host else num_devices_per_host
         # Validate that world_size is consistent with num_devices_per_host
@@ -147,7 +140,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             dtype=torch.int64
         )
         torch.npu.synchronize() 
-
         self.cluster_activation = create_cluster_activation(
             self.rank,
             self.world_size,
@@ -193,7 +185,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
     ) -> Tuple[bool, int]:
         """
         Check if expert is deployed on current rank and get its position.
-
+        
         Args:
             layer_id: ID of the MoE layer
             expert_id: Expert ID within the layer
@@ -361,7 +353,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
                 self.prefill_count  = 0
             if not hasattr(self, "last_npu_activation_count"):
                 self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
-
         if step==0 or step==1:
             self.prefill_count  += 1
             prefill_dump_dir = os.path.join(dump_dir, "prefill")
