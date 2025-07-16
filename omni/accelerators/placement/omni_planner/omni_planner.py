@@ -118,8 +118,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Clean up resources when the object is deleted
         if hasattr(self, 'cluster_activation'):
             self.cluster_activation.stop_thread()
-            del self.cluster_activation 
-            time.sleep(1) 
+            del self.cluster_activation
+            time.sleep(1)
 
     def _init_distributed(self, rank: int = None, world_size: int = None, num_devices_per_host: int = 16) -> None:
         """Initialize distributed settings with fallback to provided values.
@@ -155,7 +155,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             device=self.device,
             dtype=torch.int64
         )
-        torch.npu.synchronize() 
+        torch.npu.synchronize()
 
         # Create cluster activation tracker
         self.cluster_activation = create_cluster_activation(
@@ -414,7 +414,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             os.makedirs(prefill_dump_dir, exist_ok=True)
             file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
             npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
-            
+
             with open(file_path, 'w') as f:
                 for row in npu_activation_count:
                     row_str = '\t'.join(str(x.item()) for x in row)
@@ -425,7 +425,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             os.makedirs(decoder_dump_dir, exist_ok=True)
             self.cluster_activation.setDumpDir(decoder_dump_dir)
 
-        self.last_npu_activation_count = self.npu_activation_count.clone() 
+        self.last_npu_activation_count = self.npu_activation_count.clone()
 
 
 # Example usage
