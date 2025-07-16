@@ -604,9 +604,9 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
             uscfp[i]->peer.init = ngx_http_pd_score_upstream_init;
         }
         if (conf->mode == PD_MODE_DECODE) {
-            ngx_http_pd_score_request_limit_D = conf->n_req_limit;
+            ngx_http_pd_score_req_lim_D = conf->n_req_limit;
             ngx_log_error(NGX_LOG_WARN, cf->log, 0,
-                      "[PDScoreBalance] request limit set to %ui", ngx_http_pd_score_request_limit_D);
+                      "[PDScoreBalance] request limit set to %ui", ngx_http_pd_score_req_lim_D);
         }
         ngx_log_error(NGX_LOG_WARN, cf->log, 0,
                       "[PDScoreBalance] upstream[%ui] mode=%d", i, conf->mode);
