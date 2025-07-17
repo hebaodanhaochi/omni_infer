@@ -19,11 +19,11 @@ static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf);
 static ngx_command_t ngx_http_prefill_commands[] = {
 
     {ngx_string("prefill"),
-        NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
-        ngx_conf_set_str_slot,
-        NGX_HTTP_LOC_CONF_OFFSET,
-        offsetof(ngx_http_prefill_loc_conf_t, prefill_location),
-        NULL},
+     NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
+     ngx_conf_set_str_slot,
+     NGX_HTTP_LOC_CONF_OFFSET,
+     offsetof(ngx_http_prefill_loc_conf_t, prefill_location),
+     NULL},
 
     ngx_null_command};
 
@@ -42,17 +42,17 @@ static ngx_http_module_t ngx_http_prefill_module_ctx = {
 };
 
 ngx_module_t ngx_http_prefill_module = {NGX_MODULE_V1,
-    &ngx_http_prefill_module_ctx, /* module context */
-    ngx_http_prefill_commands,    /* module directives */
-    NGX_HTTP_MODULE,              /* module type */
-    NULL,                         /* init master */
-    NULL,                         /* init module */
-    NULL,                         /* init process */
-    NULL,                         /* init thread */
-    NULL,                         /* exit thread */
-    NULL,                         /* exit process */
-    NULL,                         /* exit master */
-    NGX_MODULE_V1_PADDING};
+                                        &ngx_http_prefill_module_ctx, /* module context */
+                                        ngx_http_prefill_commands,    /* module directives */
+                                        NGX_HTTP_MODULE,              /* module type */
+                                        NULL,                         /* init master */
+                                        NULL,                         /* init module */
+                                        NULL,                         /* init process */
+                                        NULL,                         /* init thread */
+                                        NULL,                         /* exit thread */
+                                        NULL,                         /* exit process */
+                                        NULL,                         /* exit master */
+                                        NGX_MODULE_V1_PADDING};
 
 typedef struct {
     ngx_uint_t done;
@@ -124,11 +124,11 @@ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_pre
     }
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP,
-        r->connection->log,
-        0,
-        "gen decode request: prefill response body: %d %s",
-        ctx->prefill_response_body_size,
-        ctx->prefill_response_body);
+                   r->connection->log,
+                   0,
+                   "gen decode request: prefill response body: %d %s",
+                   ctx->prefill_response_body_size,
+                   ctx->prefill_response_body);
 
     jsmn_init(&parser);
     int prefill_tokens_size =
@@ -175,10 +175,10 @@ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_pre
             r, (char *)(ctx->prefill_response_body), tokens, prefill_tokens_size, prefill_response_json_keys[i]);
         if (key_idx == -1) {
             ngx_log_debug1(NGX_LOG_DEBUG_HTTP,
-                r->connection->log,
-                0,
-                "gen decode request: key not found %s",
-                prefill_response_json_keys[i]);
+                           r->connection->log,
+                           0,
+                           "gen decode request: key not found %s",
+                           prefill_response_json_keys[i]);
             continue;
         }
 
@@ -272,11 +272,11 @@ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_pre
     }
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP,
-        r->connection->log,
-        0,
-        "gen decode request: body for subrequest: %d %s",
-        total_len,
-        json_str);
+                   r->connection->log,
+                   0,
+                   "gen decode request: body for subrequest: %d %s",
+                   total_len,
+                   json_str);
 #endif
 
     // Set content length in header
@@ -433,8 +433,7 @@ void gen_prefill_json_str_jsmn(
                 size_t so_key_start = tokens[stream_options_key_idx].start;
                 size_t so_val_end = tokens[stream_options_val_idx].end;
                 size_t j = so_key_start;
-                while (j > 0 && json[j - 1] != ',')
-                    j--;
+                while (j > 0 && json[j - 1] != ',') j--;
                 if (j > 0 && json[j - 1] == ',')
                     so_key_start = j - 1;
                 region_infos[region_infos_count++] =
@@ -512,8 +511,9 @@ void gen_prefill_json_str_jsmn(
     return;
 }
 
-static ngx_int_t ngx_http_gen_prefill_request_body(
-    ngx_http_request_t *r, ngx_http_request_t *sr, ngx_http_prefill_ctx_t *ctx)
+static ngx_int_t ngx_http_gen_prefill_request_body(ngx_http_request_t *r,
+                                                   ngx_http_request_t *sr,
+                                                   ngx_http_prefill_ctx_t *ctx)
 {
     ngx_chain_t *cl;
     size_t len = 0;
@@ -563,11 +563,11 @@ static ngx_int_t ngx_http_gen_prefill_request_body(
                 ssize_t n = ngx_read_file(buf->file, p, buf_size, buf->file_pos);
                 if (n != (ssize_t)buf_size) {
                     ngx_log_error(NGX_LOG_ERR,
-                        r->connection->log,
-                        0,
-                        "prefill: failed to read body from file, expected %uz, got %z",
-                        buf_size,
-                        n);
+                                  r->connection->log,
+                                  0,
+                                  "prefill: failed to read body from file, expected %uz, got %z",
+                                  buf_size,
+                                  n);
                     return NGX_ERROR;
                 }
                 p += buf_size;
@@ -591,11 +591,11 @@ static ngx_int_t ngx_http_gen_prefill_request_body(
     }
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP,
-        r->connection->log,
-        0,
-        "prefill: modified body for subrequest: %d, %s",
-        str_len,
-        modified_json_str);
+                   r->connection->log,
+                   0,
+                   "prefill: modified body for subrequest: %d, %s",
+                   str_len,
+                   modified_json_str);
 
     b = ngx_pcalloc(r->pool, sizeof(ngx_buf_t));
     if (b == NULL) {
