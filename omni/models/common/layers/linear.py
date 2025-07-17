@@ -40,7 +40,7 @@ from omni.adaptors.vllm.distributed.communication_op import (
     expert_parallel_all_gather,
     expert_parallel_all_reduce,
 )
-from omni.adaptors.vllm.distributed.parallel_state import get_mlp_tp_size, get_mlp_tp_rank
+from omni.adaptors.vllm.distributed.parallel_state import get_mlp_tp_size, get_mlp_tp_rank, GroupCoordinator
 
 class AscendMergedColumnParallelLinear(LinearBase):
     def __init__(self,
@@ -531,7 +531,7 @@ class RowParallelLinearWithReduceScatter(RowParallelLinear):
         if self.bias is not None:
             raise RuntimeError("self.bias is not None")
 
-    def forward(self, input_):
+    def forward(self, input_, comm_group: Optional[GroupCoordinator]=None):
         if self.input_is_parallel:
             input_parallel = input_
         else:
@@ -550,7 +550,7 @@ class RowParallelLinearWithReduceScatter(RowParallelLinear):
                                                   input_parallel,
                                                   bias=bias_)
         if self.reduce_results and self.tp_size > 1:
-            output = tensor_model_parallel_reduce_scatter(output_parallel)
+            output = tensor_model_parallel_reduce_scatter(output_parallel, comm_group=comm_group)
         else:
             output = output_parallel
 

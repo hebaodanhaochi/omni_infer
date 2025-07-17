@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Optional, List
+from typing import Optional, List, Any
 
 import torch
 import torch.distributed
@@ -58,6 +58,9 @@ _CROSS_COMM_LIST = None
 _GLOBAL_COMM_LIST = None
 
 _LOCAL_WORLD: Optional[GroupCoordinator] = None
+_STREAM1_ATTN_GROUP: Optional[GroupCoordinator] = None
+_STREAM1_MLP_GROUP: Optional[GroupCoordinator] = None
+_STREAM1_MOE_GROUP: Optional[GroupCoordinator] = None
 
 
 def initialize_model_parallel(
@@ -80,7 +83,74 @@ def initialize_model_parallel(
     else:
         initialize_world_comm_group_list(backend)
         initialize_local_comm_group_list(backend)
+    if model_extra_config.operator_opt_config.enable_micro_batch:
+        initialize_stream1_attn_group(backend)
+        initialize_stream1_mlp_group(backend)
+        initialize_stream1_moe_group(backend)
 
+def _init_parallel_group_factory(
+        group_type: str,
+        local_size: int,
+        backend: Optional[str] = None,
+        custom_allreduce: bool = False
+) -> Any:
+    assert torch.distributed.is_initialized(), "Distributed package is not initialized"
+    world_size = torch.distributed.get_world_size()
+    assert world_size % local_size == 0, f"world_size[{world_size}] must be divisible by local_size[{local_size}]"
+
+    num_groups = world_size // local_size
+    group_ranks = [
+        list(range(i * local_size, (i + 1) * local_size))
+        for i in range(num_groups)
+    ]
+    return init_model_parallel_group(
+        group_ranks=group_ranks,
+        local_rank=get_world_group().local_rank,
+        backend=backend or torch.distributed.get_backend(),
+        group_name=f'{group_type}'
+    )
+
+def  initialize_stream1_attn_group(backend: Optional[str] = None) -> None:
+    global _STREAM1_ATTN_GROUP
+    assert _STREAM1_ATTN_GROUP is None, "stream1 attn group already initialized"
+    _STREAM1_ATTN_GROUP = _init_parallel_group_factory(
+        group_type="stream1_attn",
+        local_size=torch.distributed.get_world_size(),
+        backend=backend,
+    )
+
+def initialize_stream1_mlp_group(backend: Optional[str] = None) -> None:
+    global _STREAM1_MLP_GROUP
+    assert _STREAM1_MLP_GROUP is None, "stream1 mlp group already initialized"
+    _STREAM1_MLP_GROUP = _init_parallel_group_factory(
+        group_type="stream1_mlp",
+        local_size=16,
+        backend=backend,
+    )
+
+def initialize_stream1_moe_group(backend: Optional[str] = None) -> None:
+    global _STREAM1_MOE_GROUP
+    assert _STREAM1_MOE_GROUP is None, "stream1 moe group already initialized"
+    _STREAM1_MOE_GROUP = _init_parallel_group_factory(
+        group_type="stream1_moe",
+        local_size=get_expert_parallel_world_size(),
+        backend=backend,
+    )
+
+def get_stream1_attn_group() -> Any:
+    global _STREAM1_ATTN_GROUP
+    assert _STREAM1_ATTN_GROUP is not None, "stream1 attn group not initialized"
+    return _STREAM1_ATTN_GROUP
+
+def get_stream1_mlp_group() -> Any:
+    global _STREAM1_MLP_GROUP
+    assert _STREAM1_MLP_GROUP is not None, "stream1 mlp group not initialized"
+    return _STREAM1_MLP_GROUP
+
+def get_stream1_moe_group() -> Any:
+    global _STREAM1_MOE_GROUP
+    assert _STREAM1_MOE_GROUP is not None, "stream1 moe group not initialized"
+    return _STREAM1_MOE_GROUP
 
 def get_mlp_tp_size():
     # Can be enabled
