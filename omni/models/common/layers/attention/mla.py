@@ -712,7 +712,7 @@ class AscendMLAImpl(MLAAttentionImpl):
         hidden_states: torch.Tensor,
         kv_cache: Optional[torch.Tensor],
         attn_metadata: AttentionMetadata,
-
+        quant_symbol: bool,
     ) -> torch.Tensor:
         if not self.is_init:
             self.W_UK = torch.nn.Parameter(self.W_UK.contiguous(), requires_grad=False)
@@ -720,7 +720,7 @@ class AscendMLAImpl(MLAAttentionImpl):
             self.empty_out = torch.empty(1, dtype=torch.bfloat16)
             self.is_init = True
         if attn_metadata is None or attn_metadata.prefill is not None:
-            output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata)
+            output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, quant_symbol)
         else:
             output = self._forward_decode(
                 positions, hidden_states, kv_cache, attn_metadata, use_rmsnorm_rope_cache=model_extra_config.operator_opt_config.enable_kv_rmsnorm_rope_cache
@@ -732,7 +732,8 @@ class AscendMLAImpl(MLAAttentionImpl):
         positions: torch.Tensor,
         hidden_states: torch.Tensor,
         kv_cache: Optional[torch.Tensor],
-        attn_metadata: AttentionMetadata
+        attn_metadata: AttentionMetadata,
+        quant_symbol: bool,
     ) -> torch.Tensor:
         if self.q_lora_rank is not None:
             if self.merge_qkv:
@@ -749,11 +750,14 @@ class AscendMLAImpl(MLAAttentionImpl):
                 latent_cache = tensor_model_parallel_all_gather(latent_cache, dim=0)
 
                 q = self.q_a_layernorm(q)
-                q_quant, q_scale = torch_npu.npu_dynamic_quant(q)
-                # Quantizing before all_gather can reduce communication overhead.
-                q_quant = tensor_model_parallel_all_gather(q_quant, dim=0)
-                q_scale = tensor_model_parallel_all_gather(q_scale, dim=0)
-                q = {'x_int8':q_quant, 'pertoken_scale':q_scale}
+                if quant_symbol:
+                    q_quant, q_scale = torch_npu.npu_dynamic_quant(q)
+                    # Quantizing before all_gather can reduce communication overhead.
+                    q_quant = tensor_model_parallel_all_gather(q_quant, dim=0)
+                    q_scale = tensor_model_parallel_all_gather(q_scale, dim=0)
+                    q = {'x_int8':q_quant, 'pertoken_scale':q_scale}
+                else:
+                    q = tensor_model_parallel_all_gather(q, dim=0)
                 q = self.q_b_proj(q)[0].view(-1, self.num_heads, self.qk_head_dim)
         else:
             q = self.q_proj(hidden_states)[0].view(-1, self.num_heads, self.qk_head_dim)
