@@ -91,8 +91,7 @@ class LLMDataDistConnector(KVConnectorBase_V1):
             raise RuntimeError("vllm_config.kv_transfer_config cannot be None")
         self.datadist_config = LLMDataDistConfig(vllm_config.kv_transfer_config, ignore_load_rank=True)
         self.cluster_id = self.datadist_config.cluster_id_start
-        self.local_info = self.datadist_config.local_info
-        self.host_ip = self.local_info.server.server_ip
+        self.host_ip = self.datadist_config.local_group.host_ip
         self.host_port = VLLM_LLMDATADIST_ZMQ_PORT
         self.is_prefill = vllm_config.kv_transfer_config.kv_role == "kv_producer"
 
@@ -405,8 +404,11 @@ class DecodeConnectorWorker:
         self.ctx = zmq.Context()
         self.zmq_socket_map = {}
 
+        self.sync_groups = {} # cluster_id -> ProcessGroup
+
         self.thread_on_fast_path_req = threading.Thread(target=self.on_fast_path_req)
         self.thread_on_fast_path_req.start()
+
 
     def on_fast_path_req(self):
         context = zmq.Context()
@@ -459,6 +461,10 @@ class DecodeConnectorWorker:
                 if cluster_id not in self.queues:
                     q = queue.Queue()
                     self.queues[cluster_id] = q
+
+                    group = torch.distributed.new_group(ranks=get_tp_group().ranks, backend="gloo")
+                    self.sync_groups[cluster_id] = group
+
                     t = threading.Thread(target=self.worker, args=(cluster_id,), daemon=True)
                     t.start()
                     self.threads[cluster_id] = t
@@ -484,7 +490,10 @@ class DecodeConnectorWorker:
     ):
         start = time.time()
         self.datadist_manager.pull_kv(remote_block_ids, local_block_ids, dst_cluster_id)
-        self._send_pulled_kv_req_list(remote_host_ip, [request_id])
+        torch.distributed.barrier(group=self.sync_groups.get(dst_cluster_id))
+
+        if get_tensor_model_parallel_rank() == 0:
+            self._send_pulled_kv_req_list(remote_host_ip, [request_id])
         with self._transfer_lock:
             self._recving_transfers.append(request_id)
         cost = time.time() - start
