@@ -39,7 +39,7 @@ struct ChangeInstruction {
 
 struct ExpertInformation {
     int layer_idx;       // 层索引
-    int rank_id;         // 设备 rank 标识
+    int rank_id;         // 设备 rank id
     int expert_id;       // 专家标识
     int64_t activations; // 激活值
     int global_position; // 全局位置
@@ -53,6 +53,27 @@ struct BucketBalancedResult {
     std::vector<std::pair<ChangeInstruction, int>> instruction_depths;
 };
 
+// New struct for candidate adjustments, replacing std::tuple<double, int, ChangeInstruction>
+struct CandidateAdjustmentInfo {
+    double new_ratio;
+    int diff_increment;
+    ChangeInstruction instruction;
+};
+
+// New struct for the return type of find_next_candidate
+struct AdjustmentCandidate {
+    int type; // 0: SWAP, 1: REMOVE, 2: ADD
+    int source_rank;
+    int source_pos;
+    int source_expert_id;
+    int target_rank;
+    int target_pos;
+    int target_expert_id;
+    double new_ratio;
+    int diff_increment;
+    ChangeInstruction instruction;
+};
+
 // expert_load_balancer.h
 struct LayerDebugInfo {
     int layer_idx;
@@ -63,8 +84,7 @@ struct LayerDebugInfo {
     std::vector<int> output_placement;
     std::vector<ChangeInstruction> instructions;
     std::vector<ChangeInstruction> adjustment_instructions;
-    std::vector<std::tuple<double, int, ChangeInstruction>>
-        candidate_adjustments;
+    std::vector<CandidateAdjustmentInfo> candidate_adjustments; // MODIFIED
     std::vector<std::pair<ChangeInstruction, int>>
         instruction_depths; // 新增：存储指令和深度
     int total_diff_count;
@@ -309,11 +329,9 @@ class ExpertLoadBalancer {
         int num_ranks, int num_experts_per_rank, int num_redundant_per_rank,
         int expert_redundant_limit, int diff_limit,
         std::vector<ChangeInstruction> &instructions,
-        std::vector<std::tuple<double, int, ChangeInstruction>>
-            &candidate_adjustments);
+        std::vector<CandidateAdjustmentInfo> &candidate_adjustments);
 
-    std::vector<std::tuple<int, int, int, int, int, int, int, double, int,
-                           ChangeInstruction>>
+    std::vector<AdjustmentCandidate>
     find_next_candidate(std::vector<int> &g, int layer_idx,
                         std::vector<double> &rank_loads,
                         std::unordered_map<int, double> &expert_loads,
