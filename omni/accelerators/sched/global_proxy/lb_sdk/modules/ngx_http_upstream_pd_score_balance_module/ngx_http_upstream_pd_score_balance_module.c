@@ -6,8 +6,6 @@
 #include <stdlib.h>
 #include <float.h>
 
-ngx_module_t ngx_http_upstream_pd_score_balance_module;
-
 #define MAX_ACTIVE_REQ_PER_PEER 1024
 #define MAX_TOTAL_ACTIVE_REQS 8192
 #define MAX_PEER_COUNT 512
@@ -75,6 +73,30 @@ static ngx_http_pd_score_shm_block_t *pd_shm = NULL;
 static ngx_uint_t ngx_http_pd_score_shm_size = 0;
 static ngx_uint_t ngx_http_pd_score_req_lim_D = 0;
 static ngx_http_output_body_filter_pt ngx_http_next_body_filter = NULL;
+
+static ngx_http_module_t ngx_http_upstream_pd_score_balance_module_ctx = {
+    NULL,
+    ngx_http_pd_score_postconfig,
+    ngx_http_pd_score_create_main_conf,
+    NULL,
+    ngx_http_pd_score_create_srv_conf,
+    NULL,
+    NULL,
+    NULL};
+
+ngx_module_t ngx_http_upstream_pd_score_balance_module = {
+    NGX_MODULE_V1,
+    &ngx_http_upstream_pd_score_balance_module_ctx,
+    ngx_http_upstream_pd_score_commands,
+    NGX_HTTP_MODULE,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NGX_MODULE_V1_PADDING};
 
 static void *ngx_http_pd_score_create_main_conf(ngx_conf_t *cf) {
     ngx_http_pd_score_main_conf_t *conf = ngx_pcalloc(cf->pool, sizeof(*conf));
@@ -621,26 +643,4 @@ static ngx_command_t ngx_http_upstream_pd_score_commands[] = {
     ngx_null_command
 };
 
-static ngx_http_module_t ngx_http_upstream_pd_score_balance_module_ctx = {
-    NULL,
-    ngx_http_pd_score_postconfig,
-    ngx_http_pd_score_create_main_conf,
-    NULL,
-    ngx_http_pd_score_create_srv_conf,
-    NULL,
-    NULL,
-    NULL};
 
-ngx_module_t ngx_http_upstream_pd_score_balance_module = {
-    NGX_MODULE_V1,
-    &ngx_http_upstream_pd_score_balance_module_ctx,
-    ngx_http_upstream_pd_score_commands,
-    NGX_HTTP_MODULE,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NGX_MODULE_V1_PADDING};
