@@ -82,10 +82,10 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # self.optimizers = _create_optimizers(self.config.Optimizers, self.cluster_status)
         # self.optimizer = self.optimizers[0]
         
-        # Initialize placement manager
-        self._init_placement_manager()
-
         self.enable_dynamic = getattr(self.config, 'enable_dynamic', True)
+
+        # Initialize placement manager
+        self._init_placement_manager()  
 
         # Get selector
         self.selector = self.expert_mapping.get_selector()
@@ -162,11 +162,12 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             self.world_size,
             self.num_devices_per_host,
             self.cluster_activation,
-            self.cluster_status.expert_mapping
+            self.cluster_status.expert_mapping,
+            self.enable_dynamic
         )
 
     def start_dynamic_optimize_expert_loaded_balance(self):
-        if self.enable_dynamic:
+        if self.enable_dynamic or self.enable_dump:
             self.placement_manager.start_thread()
 
     def get_max_num_deployed_expert_per_rank(self)-> int:
@@ -215,6 +216,40 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         """
         if self.enable_dynamic:
             omni_placement.do_placement_optimizer(self.placement_manager)
+
+    def dump(self,step):
+        enable_dump = self.enable_dump
+        dump_dir = getattr(self.config, 'dump_dir', None)
+        if not enable_dump:
+            if dump_dir is not None:
+                print(f"Warning: dump_dir is setting to {dump_dir}, If You Want to Dump Experts Activation Pls set enable_dump to True")
+            return
+        if dump_dir is None:
+            raise RuntimeError("dump_dir must not be None, Pls Set dump_dir")
+
+        if step==0:
+            if not hasattr(self, "prefill_count"):
+                # 属性不存在，初始化为 0
+                self.prefill_count  = 0
+            if not hasattr(self, "last_npu_activation_count"):
+                self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
+
+        if step==0 or step==1:
+            self.prefill_count  += 1
+            prefill_dump_dir = os.path.join(dump_dir, "prefill")
+            os.makedirs(prefill_dump_dir, exist_ok=True)
+            file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
+            npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
+            # 打开文件进行写入
+            with open(file_path, 'w') as f:
+                # 遍历每一行
+                for row in npu_activation_count:
+                    # 将每一行的元素转换为字符串，用 \t 分隔
+                    row_str = '\t'.join(str(x.item()) for x in row)
+                    # 写入一行并添加 \n
+                    f.write(row_str + '\n')
+
+        self.last_npu_activation_count = self.npu_activation_count.clone() # 置到最新的激活值
 
     def plan(
         self,
@@ -303,7 +338,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         return self.expert_mapping.get_num_of_redundant_experts(moe_layer_idx, num_expert_per_device_origin, rank_device)
 
     def init_dram_weights(self, param_dict, first_k_dense_replace=3):
-        if self.enable_dynamic:
+        if self.enable_dynamic or self.enable_dump:
             moe_weights = self.placement_manager.get_moe_weights()
             init_dram_weights(moe_weights, param_dict, first_k_dense_replace,init_shm=False)
 

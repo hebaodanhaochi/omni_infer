@@ -237,9 +237,9 @@ void Distribution::warmup() {
                          ACL_MEM_MALLOC_HUGE_FIRST));
 
     if (rank_ == 0) {
-        HCCLCHECK(HcclSend(data_ptr, length, NAME2DATATYPE.at(dtype), 31,
-                           hcclComm_, stream));
-    } else if (rank_ == 31) {
+        HCCLCHECK(HcclSend(data_ptr, length, NAME2DATATYPE.at(dtype),
+                           (world_size_ - 1), hcclComm_, stream));
+    } else if (rank_ == (world_size_ - 1)) {
         HCCLCHECK(HcclRecv(data_ptr, length, NAME2DATATYPE.at(dtype), 0,
                            hcclComm_, stream));
     }
