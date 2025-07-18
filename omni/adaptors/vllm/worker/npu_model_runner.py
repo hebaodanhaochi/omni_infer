@@ -706,8 +706,10 @@ class NPUModelRunner(GPUModelRunner):
                         sampled_tokens, cached_spec_token[-1], graph_pad_size, accepted_num)
                 hidden_states, raw_hidden_states, input_ids, temp_finished_sending, temp_finished_recving = self._execute_model(scheduler_output,
                                                    attn_metadata, graph_pad_size, sample_indices, positions, intermediate_tensors)
-            finished_sending.update(temp_finished_sending)
-            finished_recving.update(temp_finished_recving)
+            if temp_finished_sending is not None:  
+                finished_sending.update(temp_finished_sending)
+            if temp_finished_recving is not None: 
+                finished_recving.update(temp_finished_recving)
             start_2 = time.time()
             logits = self.model.compute_logits(hidden_states[sample_indices], None)
             start_3 = time.time()
