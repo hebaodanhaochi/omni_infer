@@ -475,9 +475,7 @@ unordered_map<int, double> ExpertLoadBalancer::compute_expert_loads(
     return expert_loads;
 }
 
-std::vector<std::tuple<int, int, int, int, int, int, int, double, int,
-                       ChangeInstruction>>
-ExpertLoadBalancer::find_next_candidate(
+std::vector<AdjustmentCandidate> ExpertLoadBalancer::find_next_candidate(
     std::vector<int> &g, int layer_idx, std::vector<double> &rank_loads,
     std::unordered_map<int, double> &expert_loads,
     std::unordered_map<int, int> &expert_deployments,
@@ -488,9 +486,7 @@ ExpertLoadBalancer::find_next_candidate(
     int expert_redundant_limit, int comm_limit, int total_diff_count,
     int diff_limit) {
     // 存储所有候选调整
-    std::vector<std::tuple<int, int, int, int, int, int, int, double, int,
-                           ChangeInstruction>>
-        selected_adjustments;
+    std::vector<AdjustmentCandidate> selected_adjustments;
     selected_adjustments.reserve(num_ranks); // 最多 k 条指令，k <= num_ranks
 
     // 计算当前负载统计
@@ -543,9 +539,7 @@ ExpertLoadBalancer::find_next_candidate(
 
     // 为每个最热卡生成一条优化指令
     for (int rank_a : hot_ranks) {
-        std::vector<std::tuple<int, int, int, int, int, int, int, double, int,
-                               ChangeInstruction>>
-            adjustments;
+        std::vector<AdjustmentCandidate> adjustments;
         adjustments.reserve(100);
         int rank_a_offset = rank_a * max_slots_per_rank;
 
@@ -621,9 +615,9 @@ ExpertLoadBalancer::find_next_candidate(
                                            rank_a,    expert_a,
                                            pos_a,     rank_a,
                                            -1,        pos_a};
-                adjustments.emplace_back(1, rank_a, pos_a, expert_a, rank_a,
-                                         pos_a, -1, new_ratio, diff_increment,
-                                         instr);
+                adjustments.emplace_back(AdjustmentCandidate{
+                    1, rank_a, pos_a, expert_a, rank_a, pos_a, -1, new_ratio,
+                    diff_increment, instr});
                 if (ENABLE_DEBUG) {
                     std::cout
                         << "Generated REMOVE candidate: ratio=" << new_ratio
@@ -709,9 +703,9 @@ ExpertLoadBalancer::find_next_candidate(
                                 rank_a,    expert_a,
                                 pos_a,     rank_b,
                                 expert_b,  pos_b};
-                            adjustments.emplace_back(
+                            adjustments.emplace_back(AdjustmentCandidate{
                                 0, rank_a, pos_a, expert_a, rank_b, pos_b,
-                                expert_b, new_ratio, diff_increment, instr);
+                                expert_b, new_ratio, diff_increment, instr});
                             if (ENABLE_DEBUG) {
                                 std::cout
                                     << "Generated SWAP candidate: ratio="
@@ -726,7 +720,7 @@ ExpertLoadBalancer::find_next_candidate(
                         }
                     }
                     if (!adjustments.empty() &&
-                        std::get<0>(adjustments.back()) == 0)
+                        adjustments.back().type == 0)
                         break; // 已有 SWAP 指令
                 }
             }
@@ -797,10 +791,10 @@ ExpertLoadBalancer::find_next_candidate(
                                 layer_idx, OperationType::ADD, source_rank,
                                 expert_id, source_pos,         rank_b,
                                 -1,        empty_pos};
-                            adjustments.emplace_back(2, source_rank, source_pos,
-                                                     expert_id, rank_b,
-                                                     empty_pos, -1, new_ratio,
-                                                     diff_increment, instr);
+                            adjustments.emplace_back(AdjustmentCandidate{
+                                2, source_rank, source_pos, expert_id, rank_b,
+                                empty_pos, -1, new_ratio, diff_increment,
+                                instr});
                             if (ENABLE_DEBUG) {
                                 std::cout << "Generated ADD candidate: ratio="
                                           << new_ratio
@@ -815,7 +809,7 @@ ExpertLoadBalancer::find_next_candidate(
                         }
                     }
                     if (!adjustments.empty() &&
-                        std::get<0>(adjustments.back()) == 2)
+                        adjustments.back().type == 2)
                         break; // 已有 ADD 指令
                 }
             }
@@ -920,9 +914,9 @@ ExpertLoadBalancer::find_next_candidate(
                                 rank_a,    expert_a,
                                 pos_a,     rank_b,
                                 -1,        pos_b};
-                            adjustments.emplace_back(
+                            adjustments.emplace_back(AdjustmentCandidate{
                                 2, rank_a, pos_a, expert_a, rank_b, pos_b, -1,
-                                new_ratio, diff_increment, instr);
+                                new_ratio, diff_increment, instr});
                             if (ENABLE_DEBUG) {
                                 std::cout
                                     << "Generated ADD (replace) candidate: "
@@ -937,11 +931,11 @@ ExpertLoadBalancer::find_next_candidate(
                         }
                     }
                     if (!adjustments.empty() &&
-                        std::get<0>(adjustments.back()) == 2)
+                        adjustments.back().type == 2)
                         break; // 已有 ADD 指令
                 }
                 if (!adjustments.empty() &&
-                    std::get<0>(adjustments.back()) == 2)
+                    adjustments.back().type == 2)
                     break; // 已有 ADD 指令
             }
             if (!adjustments.empty())
@@ -956,33 +950,29 @@ ExpertLoadBalancer::find_next_candidate(
             (avg_load_current > 0) ? max_load_current / avg_load_current : 1.0;
 
         double best_ratio = current_ratio;
-        std::tuple<int, int, int, int, int, int, int, double, int,
-                   ChangeInstruction>
-            best_adjustment = {-1, -1, -1, -1,
-                               -1, -1, -1, std::numeric_limits<double>::max(),
-                               0,  {}};
+        AdjustmentCandidate best_adjustment = {
+            -1, -1, -1, -1, -1, -1, -1, std::numeric_limits<double>::max(), 0, {}};
         const double ratio_threshold = 0.01;
         for (const auto &adj : adjustments) {
-            auto &[type, rank_a, pos_a, expert_a, rank_b, pos_b, expert_b,
-                   new_ratio, diff_increment, instr] = adj;
-            if (new_ratio < best_ratio - ratio_threshold) {
-                best_ratio = new_ratio;
+            if (adj.new_ratio < best_ratio - ratio_threshold) {
+                best_ratio = adj.new_ratio;
                 best_adjustment = adj;
-            } else if (std::abs(new_ratio - best_ratio) < ratio_threshold &&
-                       diff_increment < std::get<8>(best_adjustment)) {
-                best_ratio = new_ratio;
+            } else if (std::abs(adj.new_ratio - best_ratio) < ratio_threshold &&
+                       adj.diff_increment < best_adjustment.diff_increment) {
+                best_ratio = adj.new_ratio;
                 best_adjustment = adj;
             }
         }
 
-        if (std::get<0>(best_adjustment) != -1 && best_ratio < current_ratio) {
+        if (best_adjustment.type != -1 && best_ratio < current_ratio) {
             selected_adjustments.push_back(best_adjustment);
             if (ENABLE_DEBUG) {
-                auto [type, rank_a, pos_a, expert_a, rank_b, pos_b, expert_b,
-                      new_ratio, diff_increment, instr] = best_adjustment;
-                std::cout << "Selected adjustment for rank " << rank_a
-                          << ": type=" << type << ", ratio=" << new_ratio
-                          << ", diff_increment=" << diff_increment << std::endl;
+                std::cout << "Selected adjustment for rank "
+                          << best_adjustment.source_rank
+                          << ": type=" << best_adjustment.type
+                          << ", ratio=" << best_adjustment.new_ratio
+                          << ", diff_increment="
+                          << best_adjustment.diff_increment << std::endl;
             }
         }
     }
@@ -999,33 +989,31 @@ ExpertLoadBalancer::find_next_candidate(
         int temp_total_diff_count = total_diff_count;
 
         // 应用所有调整
-        for (const auto &[type, rank_a, pos_a, expert_a, rank_b, pos_b,
-                          expert_b, new_ratio, diff_increment, instr] :
-             selected_adjustments) {
-            if (type == 0) { // SWAP
-                std::swap(temp_g[pos_a], temp_g[pos_b]);
-                temp_rank_comm_counts[rank_a]++;
-                if (rank_a != rank_b) {
-                    temp_rank_comm_counts[rank_b]++;
+        for (const auto &adj : selected_adjustments) {
+            if (adj.type == 0) { // SWAP
+                std::swap(temp_g[adj.source_pos], temp_g[adj.target_pos]);
+                temp_rank_comm_counts[adj.source_rank]++;
+                if (adj.source_rank != adj.target_rank) {
+                    temp_rank_comm_counts[adj.target_rank]++;
                 }
-            } else if (type == 1) { // REMOVE
-                temp_g[pos_a] = -1;
-                temp_expert_counts[expert_a]--;
-                temp_rank_expert_counts[rank_a]--;
-                temp_deployments[expert_a]--;
-                if (temp_deployments[expert_a] > 0) {
-                    temp_expert_loads[expert_a] =
-                        temp_expert_loads.at(expert_a) *
-                        (temp_deployments[expert_a] + 1) /
-                        temp_deployments[expert_a];
+            } else if (adj.type == 1) { // REMOVE
+                temp_g[adj.source_pos] = -1;
+                temp_expert_counts[adj.source_expert_id]--;
+                temp_rank_expert_counts[adj.source_rank]--;
+                temp_deployments[adj.source_expert_id]--;
+                if (temp_deployments[adj.source_expert_id] > 0) {
+                    temp_expert_loads[adj.source_expert_id] =
+                        temp_expert_loads.at(adj.source_expert_id) *
+                        (temp_deployments[adj.source_expert_id] + 1) /
+                        temp_deployments[adj.source_expert_id];
                 } else {
-                    temp_expert_loads.erase(expert_a);
+                    temp_expert_loads.erase(adj.source_expert_id);
                 }
-            } else if (type == 2) { // ADD
-                int old_expert = temp_g[pos_b];
-                temp_g[pos_b] = expert_a;
-                temp_expert_counts[expert_a]++;
-                temp_rank_expert_counts[rank_b]++;
+            } else if (adj.type == 2) { // ADD
+                int old_expert = temp_g[adj.target_pos];
+                temp_g[adj.target_pos] = adj.source_expert_id;
+                temp_expert_counts[adj.source_expert_id]++;
+                temp_rank_expert_counts[adj.target_rank]++;
                 if (old_expert != -1) {
                     temp_expert_counts[old_expert]--;
                     temp_deployments[old_expert]--;
@@ -1038,16 +1026,17 @@ ExpertLoadBalancer::find_next_candidate(
                         temp_expert_loads.erase(old_expert);
                     }
                 }
-                temp_rank_comm_counts[rank_a]++;
-                if (rank_a != rank_b) {
-                    temp_rank_comm_counts[rank_b]++;
+                temp_rank_comm_counts[adj.source_rank]++;
+                if (adj.source_rank != adj.target_rank) {
+                    temp_rank_comm_counts[adj.target_rank]++;
                 }
-                temp_deployments[expert_a]++;
-                temp_expert_loads[expert_a] = temp_expert_loads.at(expert_a) *
-                                              (temp_deployments[expert_a] - 1) /
-                                              temp_deployments[expert_a];
+                temp_deployments[adj.source_expert_id]++;
+                temp_expert_loads[adj.source_expert_id] =
+                    temp_expert_loads.at(adj.source_expert_id) *
+                    (temp_deployments[adj.source_expert_id] - 1) /
+                    temp_deployments[adj.source_expert_id];
             }
-            temp_total_diff_count += diff_increment;
+            temp_total_diff_count += adj.diff_increment;
         }
 
         // 验证应用所有调整后的 placement
@@ -1125,8 +1114,7 @@ std::vector<int> ExpertLoadBalancer::generate_constrained_placement(
     int num_experts_per_rank, int num_redundant_per_rank,
     int expert_redundant_limit, int diff_limit,
     std::vector<ChangeInstruction> &instructions,
-    std::vector<std::tuple<double, int, ChangeInstruction>>
-        &candidate_adjustments) {
+    std::vector<CandidateAdjustmentInfo> &candidate_adjustments) {
     int max_slots_per_rank = num_experts_per_rank + num_redundant_per_rank;
     int num_experts = num_ranks * num_experts_per_rank;
 
@@ -1216,26 +1204,24 @@ std::vector<int> ExpertLoadBalancer::generate_constrained_placement(
         }
 
         // 添加所有调整指令
-        for (const auto &[type, rank_a, pos_a, expert_a, rank_b, pos_b,
-                          expert_b, new_ratio, diff_increment, instr] :
-             adjustments) {
-            adjustment_instructions.push_back(instr);
-            candidate_adjustments.emplace_back(new_ratio, diff_increment,
-                                               instr);
-            total_diff_count += diff_increment;
+        for (const auto &adj : adjustments) {
+            adjustment_instructions.push_back(adj.instruction);
+            candidate_adjustments.emplace_back(CandidateAdjustmentInfo{
+                adj.new_ratio, adj.diff_increment, adj.instruction});
+            total_diff_count += adj.diff_increment;
 
             // 更新 to_remove 和 to_add
-            if (type == 0) { // SWAP
-                to_remove[rank_a].insert(expert_a);
-                to_add[rank_b].insert(expert_a);
-                to_remove[rank_b].insert(expert_b);
-                to_add[rank_a].insert(expert_b);
-            } else if (type == 1) { // REMOVE
-                to_remove[rank_a].insert(expert_a);
-            } else if (type == 2) { // ADD
-                to_add[rank_b].insert(expert_a);
-                if (g[pos_b] != -1) {
-                    to_remove[rank_b].insert(g[pos_b]);
+            if (adj.type == 0) { // SWAP
+                to_remove[adj.source_rank].insert(adj.source_expert_id);
+                to_add[adj.target_rank].insert(adj.source_expert_id);
+                to_remove[adj.target_rank].insert(adj.target_expert_id);
+                to_add[adj.source_rank].insert(adj.target_expert_id);
+            } else if (adj.type == 1) { // REMOVE
+                to_remove[adj.source_rank].insert(adj.source_expert_id);
+            } else if (adj.type == 2) { // ADD
+                to_add[adj.target_rank].insert(adj.source_expert_id);
+                if (g[adj.target_pos] != -1) {
+                    to_remove[adj.target_rank].insert(g[adj.target_pos]);
                 }
             }
         }
@@ -1345,8 +1331,8 @@ std::optional<std::pair<int, int>> ExpertLoadBalancer::find_best_swap(
 }
 
 void ExpertLoadBalancer::buck_balance(
-    std::vector<int> &placement, std::vector<int64_t> &activations, int left,
-    int right, int layer_idx, int max_slots_per_rank, int num_ranks,
+    std::vector<int> &placement, std::vector<int64_t> &activations,
+    int left, int right, int layer_idx, int max_slots_per_rank, int num_ranks,
     std::vector<std::pair<ChangeInstruction, int>> &instruction_depths,
     int depth) {
     // 终止条件：区间长度等于 max_slots_per_rank
@@ -1696,8 +1682,7 @@ ExpertLoadBalancer::optimize_and_generate_instructions(
             }
 
             std::vector<ChangeInstruction> layer_instructions;
-            std::vector<std::tuple<double, int, ChangeInstruction>>
-                candidate_adjustments;
+            std::vector<CandidateAdjustmentInfo> candidate_adjustments;
             std::vector<int> g = generate_constrained_placement(
                 layer_experts, input_placement, input_activations, layer_idx,
                 num_ranks_, num_experts_per_rank_, num_redundant_per_rank_,
@@ -1842,11 +1827,12 @@ void ExpertLoadBalancer::print_debug_info(
         if (info.candidate_adjustments.empty()) {
             std::cout << "  No candidate adjustments generated.\n";
         } else {
-            for (const auto &[ratio, diff, instr] :
-                 info.candidate_adjustments) {
+            for (const auto &candidate : info.candidate_adjustments) {
                 std::cout << "  Ratio: " << std::fixed << std::setprecision(6)
-                          << ratio << ", Diff Increment: " << diff << ", ";
-                print_instruction(instr, -1);
+                          << candidate.new_ratio
+                          << ", Diff Increment: " << candidate.diff_increment
+                          << ", ";
+                print_instruction(candidate.instruction, -1);
             }
         }
 
