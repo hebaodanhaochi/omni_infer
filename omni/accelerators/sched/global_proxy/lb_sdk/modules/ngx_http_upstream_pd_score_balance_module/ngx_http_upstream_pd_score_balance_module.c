@@ -73,6 +73,27 @@ static ngx_http_pd_score_shm_block_t *pd_shm = NULL;
 static ngx_uint_t ngx_http_pd_score_shm_size = 0;
 static ngx_uint_t ngx_http_pd_score_req_lim_D = 0;
 static ngx_http_output_body_filter_pt ngx_http_next_body_filter = NULL;
+static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf);
+static char *ngx_http_pd_score_set_mode(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
+static void *ngx_http_pd_score_create_main_conf(ngx_conf_t *cf);
+static void *ngx_http_pd_score_create_srv_conf(ngx_conf_t *cf);
+
+static ngx_command_t ngx_http_upstream_pd_score_commands[] = {
+    {ngx_string("pd_score_balance_shm_size"),
+     NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1, ngx_conf_set_size_slot,
+     NGX_HTTP_MAIN_CONF_OFFSET, offsetof(ngx_http_pd_score_main_conf_t, shm_size),
+     NULL},
+    {ngx_string("pd_score_balance"),
+     NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
+     ngx_http_pd_score_set_mode, NGX_HTTP_SRV_CONF_OFFSET,
+     offsetof(ngx_http_pd_score_srv_conf_t, mode), NULL},
+    {ngx_string("pd_score_balance_decode_req_limit"),
+     NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
+     ngx_conf_set_num_slot, NGX_HTTP_SRV_CONF_OFFSET,
+     offsetof(ngx_http_pd_score_srv_conf_t, n_req_limit),
+     NULL},
+    ngx_null_command
+};
 
 static ngx_http_module_t ngx_http_upstream_pd_score_balance_module_ctx = {
     NULL,
@@ -625,22 +646,3 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
     }
     return NGX_OK;
 }
-
-static ngx_command_t ngx_http_upstream_pd_score_commands[] = {
-    {ngx_string("pd_score_balance_shm_size"),
-     NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1, ngx_conf_set_size_slot,
-     NGX_HTTP_MAIN_CONF_OFFSET, offsetof(ngx_http_pd_score_main_conf_t, shm_size),
-     NULL},
-    {ngx_string("pd_score_balance"),
-     NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
-     ngx_http_pd_score_set_mode, NGX_HTTP_SRV_CONF_OFFSET,
-     offsetof(ngx_http_pd_score_srv_conf_t, mode), NULL},
-    {ngx_string("pd_score_balance_decode_req_limit"),
-     NGX_HTTP_UPS_CONF | NGX_CONF_TAKE1,
-     ngx_conf_set_num_slot, NGX_HTTP_SRV_CONF_OFFSET,
-     offsetof(ngx_http_pd_score_srv_conf_t, n_req_limit),
-     NULL},
-    ngx_null_command
-};
-
-
