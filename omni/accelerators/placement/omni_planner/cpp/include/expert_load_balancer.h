@@ -37,7 +37,7 @@ struct ChangeInstruction {
 
 struct ExpertInformation {
     int layer_idx;       // 层索引
-    int rank_id;         // 设备 rank ��识
+    int rank_id;         // 设备 rank id
     int expert_id;       // 专家标识
     int64_t activations; // 激活值
     int global_position; // 全局位置
