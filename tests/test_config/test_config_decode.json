@@ -44,7 +44,7 @@
         "gmm_nz": true,
         "moe_dispatch_combine": true,
         "use_omni_placement": true,
-        "omni_placement_config_path": "/workspace/omni_infer/tests/test_config/config_d.yaml",
+        "omni_placement_config_path": "/workspace/omni_infer/omni/accelerators/placement/config_d.yaml",
         "enable_fusion_spec": false,
         "enable_alltoall": false,
         "enable_moe_expert_parallel": true,
