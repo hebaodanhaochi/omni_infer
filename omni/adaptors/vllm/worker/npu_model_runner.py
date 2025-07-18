@@ -808,7 +808,7 @@ class NPUModelRunner(GPUModelRunner):
             cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_output
             logger.info(f" ***** execute model cost:{cost:.6f}={cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}+{cost_sampler:.6f}+{cost_disc:.6f}+{cost_output:.6f}")
         return_spec_token = [None] * (self.total_step - 1)
-        return_spec_token.append(None if cached_spec_token is None else cached_spec_token[-1].tolist())
+        return_spec_token.append(None if cached_spec_token[-1] is None else cached_spec_token[-1].tolist())
         model_runner_output = ModelRunnerOutput(
             req_ids=self.input_batch.req_ids,
             req_id_to_index=self.input_batch.req_id_to_index,
