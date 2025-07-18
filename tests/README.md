@@ -32,6 +32,7 @@ nnal:
 📖 demo用例
 # **三.测试用例**
 1. 参考用例,eg:test_demo.py
+    
     # platform_ascend910b:昇腾910b，level1：全量用例
     from tests.mark_utils import arg_mark
     @arg_mark(['platform_ascend910b'], 'level1')
