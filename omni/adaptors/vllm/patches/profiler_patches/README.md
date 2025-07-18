@@ -4,9 +4,10 @@ This folder provides a **non-intrusive way to apply function-level profiling**.
 
 ### Supported Profilers
 
-1. **Timer** – basic time measurement for target functions.
-2. **VizTracer** – execution trace visualization using VizTracer
-3. **Torch-NPU** – via `torch_npu.profiler`
+1. **Timer** – Basic time measurement for target functions.
+2. **VizTracer** – Execution trace visualization using VizTracer.
+3. **Torch-NPU** – Profiling via `torch_npu.profiler`.
+4. **Marker** - Simply add something before/after target functions.
 
 ### Enable Profiling
 
