@@ -27,7 +27,7 @@ enable_dynamic: True
 max_redundant_per_expert: 10 # 10
 max_redundant_per_rank: 1 # 1
 
-enable_dump: True
+enable_dump: False
 dump_dir: "/data/Omni_Placement/dump_data"
 
 # Optimizers

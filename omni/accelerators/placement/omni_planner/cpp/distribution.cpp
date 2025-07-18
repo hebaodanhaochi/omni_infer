@@ -39,6 +39,7 @@ Distribution::Distribution(size_t rank, size_t world_size, const char *infoStr,
         std::cout << "[DynamicEplb-Error], The world size from rank tables "
                      "does not correspond with input parameters"
                   << std::endl;
+        exit(0);
     }
 
     warmup();
@@ -86,6 +87,7 @@ void *Distribution::get_recv_buff_address() {
         std::cout << "[DynamicEplb-Error], Pls initilization recv_buff_ by "
                      "allocate_recv_buffs"
                   << std::endl;
+        exit(0);
     }
     size_t queue_idx = getCompletedQueueEnqueuePosition();
     size_t offset_idx = queue_idx * expert_size_;
@@ -97,10 +99,12 @@ void Distribution::release_recv_buffs() { ACLCHECK(aclrtFree(recv_buff_)); }
 void Distribution::enqueue(TransDesc *desc, size_t t_rank,
                            bool need_enqueue_recv_buff) {
 
-    if (desc == nullptr)
+    if (desc == nullptr) {
         std::cout
             << "[DynamicEplb-Error], Adding an empty TransDesc ptr to the Queue"
             << std::endl;
+        exit(0);
+    }
     bool send_first = rank_ < t_rank;
     desc->t_rank = t_rank;
     TransDesc *position_recv_desc =
