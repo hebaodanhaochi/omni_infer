@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <float.h>
 
-ngx_module_t ngx_http_upstream_pd_score_balance_module;
+ngx_module_t g_ngx_http_upstream_pd_score_balance_module;
 
 #define MAX_ACTIVE_REQ_PER_PEER 1024
 #define MAX_TOTAL_ACTIVE_REQS 8192
@@ -194,7 +194,7 @@ static ngx_int_t ngx_http_pd_score_body_filter(ngx_http_request_t *r,
     }
 
     uscf = ngx_http_conf_upstream_srv_conf(
-        r->upstream->upstream, ngx_http_upstream_pd_score_balance_module);
+        r->upstream->upstream, g_ngx_http_upstream_pd_score_balance_module);
     if (uscf->mode == PD_MODE_PREFILL) {
         ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                       "prefill mode, ignore filter");
@@ -535,7 +535,7 @@ static ngx_int_t
 ngx_http_pd_score_upstream_init(ngx_http_request_t *r,
                                 ngx_http_upstream_srv_conf_t *uscf) {
     ngx_http_pd_score_srv_conf_t *conf = ngx_http_conf_upstream_srv_conf(
-        uscf, ngx_http_upstream_pd_score_balance_module);
+        uscf, g_ngx_http_upstream_pd_score_balance_module);
 
     switch (conf->mode) {
     case PD_MODE_PREFILL:
@@ -549,7 +549,7 @@ ngx_http_pd_score_upstream_init(ngx_http_request_t *r,
 
 static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
     ngx_http_pd_score_main_conf_t *pmcf = ngx_http_conf_get_module_main_conf(
-        cf, ngx_http_upstream_pd_score_balance_module);
+        cf, g_ngx_http_upstream_pd_score_balance_module);
 
     if (pmcf == NULL) {
         ngx_log_error(NGX_LOG_EMERG, cf->log, 0, "Failed to get main conf");
@@ -571,7 +571,7 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
     shm_name->data = (u_char *)"pd_score_balance";
     ngx_http_pd_score_shm_zone =
         ngx_shared_memory_add(cf, shm_name, ngx_http_pd_score_shm_size,
-                              &ngx_http_upstream_pd_score_balance_module);
+                              &g_ngx_http_upstream_pd_score_balance_module);
     if (ngx_http_pd_score_shm_zone == NULL) {
         return NGX_ERROR;
     }
@@ -589,7 +589,7 @@ static ngx_int_t ngx_http_pd_score_postconfig(ngx_conf_t *cf) {
     uscfp = upcf->upstreams.elts;
     for (i = 0; i < upcf->upstreams.nelts; i++) {
         conf = ngx_http_conf_upstream_srv_conf(
-            uscfp[i], ngx_http_upstream_pd_score_balance_module);
+            uscfp[i], g_ngx_http_upstream_pd_score_balance_module);
         if (conf->mode != PD_MODE_NONE) {
             uscfp[i]->peer.init = ngx_http_pd_score_upstream_init;
         }
@@ -631,7 +631,7 @@ static ngx_http_module_t ngx_http_upstream_pd_score_balance_module_ctx = {
     NULL,
     NULL};
 
-ngx_module_t ngx_http_upstream_pd_score_balance_module = {
+ngx_module_t g_ngx_http_upstream_pd_score_balance_module = {
     NGX_MODULE_V1,
     &ngx_http_upstream_pd_score_balance_module_ctx,
     ngx_http_upstream_pd_score_commands,
