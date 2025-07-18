@@ -19,3 +19,4 @@ git apply --whitespace=nowarn $PATCH_ROOT/mtp.patch
 git apply --whitespace=nowarn $PATCH_ROOT/num_token_for_proxy.patch
 git apply --whitespace=nowarn $PATCH_ROOT/chunked_prefill_disable.patch
 git apply --whitespace=nowarn $PATCH_ROOT/freeze_numpy.patch
+git apply --whitespace=nowarn $PATCH_ROOT/npu_ray_adaptor.patch

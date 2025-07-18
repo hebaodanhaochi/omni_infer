@@ -69,6 +69,19 @@ class ModelOperatorOptConfig:
     opt_w2_scale_cast: bool = False
     decode_gear_list: list[int] = field(default_factory=lambda: [16])
     control_accept_rate: float = -1 # <0 or >1 不控制, >=0 and <=1 控制MTP开启时接受率为该值，几乎必然导致输出结果异常，仅保证只投机1个token时满足这一数值
+    enable_round_pipeline_comm: bool = False
+    enable_pipeline_comm: bool = False
+    enable_shared_expert_tp: bool = False
+    pd_seperate_prefill: bool = False
+    enable_prefetch: bool = True
+    prefill_moe_multi_stream: bool = True
+    prefill_enable_mla_alltoall_local: bool = True
+    prefill_enable_pipeline_comm: bool = True
+    prefill_mla_multi_stream: bool = True
+    jump_decode: bool = False
+    enable_dense_local_tp: int = 1
+    prefill_enable_long_seq: bool = False
+    enable_graph_mode: bool = True
     
     def __post_init__(self):
         # Check the dependencies of use_omni_placement and omni_placement_config_path

@@ -802,11 +802,12 @@ class NPUModelRunner(GPUModelRunner):
                         inputs_embeds=None
                     )
         else:
-            fake_input = torch.zeros(self.max_batch_size,
+            input_ids = torch.zeros(self.max_batch_size,
                                      dtype=input_ids.dtype,
                                      device=input_ids.device)
-            input_ids = fake_input
-            positions = fake_input
+            positions = torch.zeros(self.max_batch_size,
+                                     dtype=input_ids.dtype,
+                                     device=input_ids.device)
             self.attn_mask = None
             self.attn_state = AscendAttentionState.DecodeOnly
 
