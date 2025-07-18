@@ -201,7 +201,7 @@ class GreedyExpertLoadBalancer {
                          const std::vector<int64_t> &activations);
     float getUnbalancedRatio(const std::vector<int> &all_ranks_values);
     std::vector<int> getAllRanksValue(int layer_id);
-    int getBestEPValue(cosnt std::vector<int> &all_ranks_values);
+    int getBestEPValue(const std::vector<int> &all_ranks_values);
     LogitExpertInformation *getLogitExpertInfo(int layer_id, int expert_id) {
         if (expert_id < 0 || expert_id >= num_experts_) {
             throw std::out_of_range("expert_id " + std::to_string(expert_id) +
