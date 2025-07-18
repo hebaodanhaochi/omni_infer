@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
+#include <ngx_atomic.h>
 #include <ngx_config.h>
 #include <ngx_core.h>
 #include <ngx_http.h>
 #include <ngx_http_upstream.h>
-#include <ngx_atomic.h>
 #include <stdlib.h>
 
 typedef struct {
@@ -38,36 +38,42 @@ static void *ngx_http_weighted_least_active_create_srv_conf(ngx_conf_t *cf);
 static char *ngx_http_weighted_least_active_merge_srv_conf(ngx_conf_t *cf, void *parent, void *child);
 
 static ngx_int_t ngx_http_weighted_least_active_postconfig(ngx_conf_t *cf);
-static ngx_int_t ngx_http_weighted_least_active_upstream_init(ngx_http_request_t *r, ngx_http_upstream_srv_conf_t *uscf);
+static ngx_int_t ngx_http_weighted_least_active_upstream_init(ngx_http_request_t *r,
+                                                              ngx_http_upstream_srv_conf_t *uscf);
 static ngx_int_t ngx_http_weighted_least_active_get_peer(ngx_peer_connection_t *pc, void *data);
 static void ngx_http_weighted_least_active_free_peer(ngx_peer_connection_t *pc, void *data, ngx_uint_t state);
 static ngx_int_t ngx_http_weighted_least_active_init_shm_zone(ngx_shm_zone_t *shm_zone, void *data);
 static ngx_int_t ngx_http_weighted_least_active_body_filter(ngx_http_request_t *r, ngx_chain_t *in);
 
-void ngx_http_weighted_least_active_add_decoded_tokens(ngx_http_request_t *r, ngx_uint_t num_tokens) {
+void ngx_http_weighted_least_active_add_decoded_tokens(ngx_http_request_t *r, ngx_uint_t num_tokens)
+{
     ngx_http_weighted_least_active_peer_data_t *pdata = r->upstream ? r->upstream->peer.data : NULL;
     ngx_slab_pool_t *shpool;
     if (wla_shm == NULL || pdata == NULL) {
         return;
     }
-    shpool = (ngx_slab_pool_t *) ngx_http_weighted_least_active_shm_zone->shm.addr;
+    shpool = (ngx_slab_pool_t *)ngx_http_weighted_least_active_shm_zone->shm.addr;
     ngx_shmtx_lock(&shpool->mutex);
 
     ngx_atomic_fetch_add(&wla_shm->peers[pdata->chosen].total_decode_num, (ngx_atomic_int_t)num_tokens);
     ngx_atomic_fetch_add(&pdata->decode_token_count, (ngx_atomic_int_t)num_tokens);
 
-    ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-        "[WeightedLeastActive-Add] peer=%ui request=%p decode_token +%ui, peer_total_decode_token=%uA, request_total_decode_token=%uA",
-        pdata->chosen,
-        r,
-        num_tokens,
-        wla_shm->peers[pdata->chosen].total_decode_num,
-        pdata->decode_token_count);
+    ngx_log_error(NGX_LOG_WARN,
+                  r->connection->log,
+                  0,
+                  "[WeightedLeastActive-Add] peer=%ui request=%p decode_token +%ui, peer_total_decode_token=%uA, "
+                  "request_total_decode_token=%uA",
+                  pdata->chosen,
+                  r,
+                  num_tokens,
+                  wla_shm->peers[pdata->chosen].total_decode_num,
+                  pdata->decode_token_count);
 
     ngx_shmtx_unlock(&shpool->mutex);
 }
 
-static char *ngx_http_weighted_least_active_set_flag(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
+static char *ngx_http_weighted_least_active_set_flag(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
+{
     ngx_str_t *value = cf->args->elts;
     ngx_flag_t *fp = (ngx_flag_t *)((char *)conf + cmd->offset);
     *fp = ngx_atoi(value[1].data, value[1].len);
@@ -75,43 +81,45 @@ static char *ngx_http_weighted_least_active_set_flag(ngx_conf_t *cf, ngx_command
 }
 
 static ngx_command_t ngx_http_weighted_least_active_commands[] = {
-    { ngx_string("weighted_least_active"),
-      NGX_HTTP_UPS_CONF|NGX_CONF_FLAG,
-      ngx_http_weighted_least_active_set_flag,
-      NGX_HTTP_SRV_CONF_OFFSET,
-      offsetof(ngx_http_weighted_least_active_conf_t, enable),
-      NULL },
+    {ngx_string("weighted_least_active"),
+     NGX_HTTP_UPS_CONF | NGX_CONF_FLAG,
+     ngx_http_weighted_least_active_set_flag,
+     NGX_HTTP_SRV_CONF_OFFSET,
+     offsetof(ngx_http_weighted_least_active_conf_t, enable),
+     NULL},
 
-    { ngx_string("weighted_least_active_shm_size"),
-      NGX_HTTP_MAIN_CONF|NGX_CONF_TAKE1,
-      ngx_conf_set_size_slot,
-      0,
-      0,
-      &ngx_http_weighted_least_active_shm_size },
+    {ngx_string("weighted_least_active_shm_size"),
+     NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1,
+     ngx_conf_set_size_slot,
+     0,
+     0,
+     &ngx_http_weighted_least_active_shm_size},
 
-    ngx_null_command
-};
+    ngx_null_command};
 
-static ngx_http_module_t ngx_http_weighted_least_active_module_ctx = {
-    NULL,
-    ngx_http_weighted_least_active_postconfig,
-    NULL, NULL,
-    ngx_http_weighted_least_active_create_srv_conf,
-    ngx_http_weighted_least_active_merge_srv_conf,
-    NULL, NULL
-};
+static ngx_http_module_t ngx_http_weighted_least_active_module_ctx = {NULL,
+                                                                      ngx_http_weighted_least_active_postconfig,
+                                                                      NULL,
+                                                                      NULL,
+                                                                      ngx_http_weighted_least_active_create_srv_conf,
+                                                                      ngx_http_weighted_least_active_merge_srv_conf,
+                                                                      NULL,
+                                                                      NULL};
 
-ngx_module_t ngx_http_upstream_weighted_least_active_module = {
-    NGX_MODULE_V1,
-    &ngx_http_weighted_least_active_module_ctx,
-    ngx_http_weighted_least_active_commands,
-    NGX_HTTP_MODULE,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NGX_MODULE_V1_PADDING
-};
+ngx_module_t ngx_http_upstream_weighted_least_active_module = {NGX_MODULE_V1,
+                                                               &ngx_http_weighted_least_active_module_ctx,
+                                                               ngx_http_weighted_least_active_commands,
+                                                               NGX_HTTP_MODULE,
+                                                               NULL,
+                                                               NULL,
+                                                               NULL,
+                                                               NULL,
+                                                               NULL,
+                                                               NULL,
+                                                               NULL,
+                                                               NGX_MODULE_V1_PADDING};
 
-static void *
-ngx_http_weighted_least_active_create_srv_conf(ngx_conf_t *cf)
+static void *ngx_http_weighted_least_active_create_srv_conf(ngx_conf_t *cf)
 {
     ngx_http_weighted_least_active_conf_t *conf = ngx_pcalloc(cf->pool, sizeof(*conf));
     if (conf == NULL) {
@@ -121,8 +129,7 @@ ngx_http_weighted_least_active_create_srv_conf(ngx_conf_t *cf)
     return conf;
 }
 
-static char *
-ngx_http_weighted_least_active_merge_srv_conf(ngx_conf_t *cf, void *parent, void *child)
+static char *ngx_http_weighted_least_active_merge_srv_conf(ngx_conf_t *cf, void *parent, void *child)
 {
     ngx_http_weighted_least_active_conf_t *prev = parent;
     ngx_http_weighted_least_active_conf_t *conf = child;
@@ -130,12 +137,11 @@ ngx_http_weighted_least_active_merge_srv_conf(ngx_conf_t *cf, void *parent, void
     return NGX_CONF_OK;
 }
 
-static ngx_int_t
-ngx_http_weighted_least_active_init_shm_zone(ngx_shm_zone_t *shm_zone, void *data)
+static ngx_int_t ngx_http_weighted_least_active_init_shm_zone(ngx_shm_zone_t *shm_zone, void *data)
 {
     ngx_slab_pool_t *shpool;
     ngx_http_weighted_least_active_shm_block_t *shm_block;
-    ngx_uint_t i; 
+    ngx_uint_t i;
     ngx_uint_t n;
 
     if (data) {
@@ -144,10 +150,11 @@ ngx_http_weighted_least_active_init_shm_zone(ngx_shm_zone_t *shm_zone, void *dat
         return NGX_OK;
     }
 
-    shpool = (ngx_slab_pool_t *) shm_zone->shm.addr;
+    shpool = (ngx_slab_pool_t *)shm_zone->shm.addr;
 
     n = 512;
-    size_t sz = sizeof(ngx_http_weighted_least_active_shm_block_t) + (n - 1) * sizeof(ngx_http_weighted_least_active_shm_peer_t);
+    size_t sz = sizeof(ngx_http_weighted_least_active_shm_block_t) +
+                (n - 1) * sizeof(ngx_http_weighted_least_active_shm_peer_t);
     shm_block = ngx_slab_alloc(shpool, sz);
     if (!shm_block) {
         return NGX_ERROR;
@@ -163,8 +170,7 @@ ngx_http_weighted_least_active_init_shm_zone(ngx_shm_zone_t *shm_zone, void *dat
     return NGX_OK;
 }
 
-static ngx_int_t
-ngx_http_weighted_least_active_body_filter(ngx_http_request_t *r, ngx_chain_t *in)
+static ngx_int_t ngx_http_weighted_least_active_body_filter(ngx_http_request_t *r, ngx_chain_t *in)
 {
     ngx_chain_t *cl;
     ngx_uint_t num_tokens = 0;
@@ -232,17 +238,21 @@ ngx_http_weighted_least_active_body_filter(ngx_http_request_t *r, ngx_chain_t *i
     }
 
     if (num_tokens > 0) {
-        ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-            "[WeightedLeastActive-Filter] chunk tokens: %ui (prompt=%ui, output=%ui, first=%d)",
-            num_tokens, prompt_tokens, output_tokens, is_first);
+        ngx_log_error(NGX_LOG_WARN,
+                      r->connection->log,
+                      0,
+                      "[WeightedLeastActive-Filter] chunk tokens: %ui (prompt=%ui, output=%ui, first=%d)",
+                      num_tokens,
+                      prompt_tokens,
+                      output_tokens,
+                      is_first);
         ngx_http_weighted_least_active_add_decoded_tokens(r, num_tokens);
     }
 
     return ngx_http_next_body_filter(r, in);
 }
 
-static ngx_int_t
-ngx_http_weighted_least_active_postconfig(ngx_conf_t *cf)
+static ngx_int_t ngx_http_weighted_least_active_postconfig(ngx_conf_t *cf)
 {
     ngx_http_upstream_main_conf_t *upcf;
     ngx_http_upstream_srv_conf_t **uscfp;
@@ -257,8 +267,7 @@ ngx_http_weighted_least_active_postconfig(ngx_conf_t *cf)
     uscfp = upcf->upstreams.elts;
 
     for (i = 0; i < upcf->upstreams.nelts; i++) {
-        conf = ngx_http_conf_upstream_srv_conf(uscfp[i],
-                                               ngx_http_upstream_weighted_least_active_module);
+        conf = ngx_http_conf_upstream_srv_conf(uscfp[i], ngx_http_upstream_weighted_least_active_module);
         if (!conf->enable) {
             continue;
         }
@@ -273,8 +282,7 @@ ngx_http_weighted_least_active_postconfig(ngx_conf_t *cf)
 
             ngx_str_t name = ngx_string("weighted_least_active");
             ngx_http_weighted_least_active_shm_zone = ngx_shared_memory_add(
-                cf, &name, ngx_http_weighted_least_active_shm_size,
-                &ngx_http_upstream_weighted_least_active_module);
+                cf, &name, ngx_http_weighted_least_active_shm_size, &ngx_http_upstream_weighted_least_active_module);
             if (ngx_http_weighted_least_active_shm_zone == NULL) {
                 return NGX_ERROR;
             }
@@ -282,16 +290,13 @@ ngx_http_weighted_least_active_postconfig(ngx_conf_t *cf)
         }
 
         uscfp[i]->peer.init = ngx_http_weighted_least_active_upstream_init;
-        ngx_log_error(NGX_LOG_WARN, cf->log, 0,
-                      "[WeightedLeastActive] enabled on upstream[%ui]", i);
+        ngx_log_error(NGX_LOG_WARN, cf->log, 0, "[WeightedLeastActive] enabled on upstream[%ui]", i);
     }
 
     return NGX_OK;
 }
 
-static ngx_int_t
-ngx_http_weighted_least_active_upstream_init(ngx_http_request_t *r,
-    ngx_http_upstream_srv_conf_t *uscf)
+static ngx_int_t ngx_http_weighted_least_active_upstream_init(ngx_http_request_t *r, ngx_http_upstream_srv_conf_t *uscf)
 {
     ngx_http_upstream_t *u = r->upstream;
     ngx_http_upstream_rr_peer_data_t *rrp;
@@ -311,7 +316,7 @@ ngx_http_weighted_least_active_upstream_init(ngx_http_request_t *r,
         wla_shm = ngx_http_weighted_least_active_shm_zone->data;
     }
 
-    shpool = (ngx_slab_pool_t *) ngx_http_weighted_least_active_shm_zone->shm.addr;
+    shpool = (ngx_slab_pool_t *)ngx_http_weighted_least_active_shm_zone->shm.addr;
     n = rrp->peers->number;
     if (n > wla_shm->peer_count) {
         n = wla_shm->peer_count;
@@ -358,14 +363,13 @@ ngx_http_weighted_least_active_upstream_init(ngx_http_request_t *r,
     u->peer.get = ngx_http_weighted_least_active_get_peer;
     u->peer.free = ngx_http_weighted_least_active_free_peer;
 
-    ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-        "[WeightedLeastActive] assign request to peer #%ui", pdata->chosen);
+    ngx_log_error(
+        NGX_LOG_WARN, r->connection->log, 0, "[WeightedLeastActive] assign request to peer #%ui", pdata->chosen);
 
     return NGX_OK;
 }
 
-static ngx_int_t
-ngx_http_weighted_least_active_get_peer(ngx_peer_connection_t *pc, void *data)
+static ngx_int_t ngx_http_weighted_least_active_get_peer(ngx_peer_connection_t *pc, void *data)
 {
     ngx_http_weighted_least_active_peer_data_t *pdata = data;
     ngx_http_upstream_rr_peer_data_t *rrp = pdata->rrp;
@@ -387,18 +391,18 @@ ngx_http_weighted_least_active_get_peer(ngx_peer_connection_t *pc, void *data)
     return NGX_OK;
 }
 
-static void
-ngx_http_weighted_least_active_free_peer(ngx_peer_connection_t *pc, void *data, ngx_uint_t state)
+static void ngx_http_weighted_least_active_free_peer(ngx_peer_connection_t *pc, void *data, ngx_uint_t state)
 {
     ngx_http_weighted_least_active_peer_data_t *pdata = data;
     ngx_slab_pool_t *shpool;
     if (wla_shm == NULL) {
         return;
     }
-    shpool = (ngx_slab_pool_t *) ngx_http_weighted_least_active_shm_zone->shm.addr;
+    shpool = (ngx_slab_pool_t *)ngx_http_weighted_least_active_shm_zone->shm.addr;
     ngx_shmtx_lock(&shpool->mutex);
     ngx_atomic_fetch_add(&wla_shm->peers[pdata->chosen].active_requests, (ngx_atomic_int_t)-1);
-    ngx_atomic_fetch_add(&wla_shm->peers[pdata->chosen].total_decode_num, (ngx_atomic_int_t)-(pdata->decode_token_count));
+    ngx_atomic_fetch_add(&wla_shm->peers[pdata->chosen].total_decode_num,
+                         (ngx_atomic_int_t) - (pdata->decode_token_count));
     ngx_shmtx_unlock(&shpool->mutex);
 
     ngx_http_upstream_rr_peer_data_t *rrp = pdata->rrp;

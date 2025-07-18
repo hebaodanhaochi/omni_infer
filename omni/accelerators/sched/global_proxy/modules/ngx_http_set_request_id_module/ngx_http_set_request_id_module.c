@@ -120,14 +120,14 @@ static ngx_http_module_t ngx_http_set_request_id_module_ctx = {
 };
 
 ngx_module_t ngx_http_set_request_id_module = {NGX_MODULE_V1,
-    &ngx_http_set_request_id_module_ctx,  // Module context
-    NULL,                                 // Module instructions
-    NGX_HTTP_MODULE,                      // Module type
-    NULL,                                 // init master
-    NULL,                                 // init module
-    NULL,                                 // init process
-    NULL,                                 // init thread
-    NULL,                                 // exit thread
-    NULL,                                 // exit process
-    NULL,                                 // exit master
-    NGX_MODULE_V1_PADDING};
+                                               &ngx_http_set_request_id_module_ctx,  // Module context
+                                               NULL,                                 // Module instructions
+                                               NGX_HTTP_MODULE,                      // Module type
+                                               NULL,                                 // init master
+                                               NULL,                                 // init module
+                                               NULL,                                 // init process
+                                               NULL,                                 // init thread
+                                               NULL,                                 // exit thread
+                                               NULL,                                 // exit process
+                                               NULL,                                 // exit master
+                                               NGX_MODULE_V1_PADDING};
