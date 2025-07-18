@@ -35,7 +35,7 @@ index 000000000..43383d10b
 +            flags = os.O_CREAT | os.O_WRONLY
 +            mode = stat.S_IWUSR
 +            thread_id = threading.current_thread().ident
-+            trace_file = os.path.join(self.trace_path, self.name + "_trace_NODE_" + g_node_number + "_" + str(self.pid) + "_" + str(thread_id) + ".json")
++            trace_file = os.path.join(self.trace_path, self.name + "_trace_NODE_" + g_node_number + "_" + str(os.getpid()) + "_" + str(thread_id) + ".json")
 +            new_file = self.create_unique_file(trace_file)
 +            try:
 +                self._local.trace_json_file = os.fdopen(os.open(new_file, flags, mode), "w")
@@ -47,7 +47,7 @@ index 000000000..43383d10b
 +            flags = os.O_CREAT | os.O_WRONLY
 +            mode = stat.S_IWUSR
 +            thread_id = threading.current_thread().ident
-+            trace_file = os.path.join(self.trace_path, self.name + "_print_NODE_" + g_node_number + "_" + str(self.pid) + "_" + str(thread_id) + ".json")
++            trace_file = os.path.join(self.trace_path, self.name + "_print_NODE_" + g_node_number + "_" + str(os.getpid()) + "_" + str(thread_id) + ".json")
 +            new_file = self.create_unique_file(trace_file)
 +            try:
 +                self._local.trace_print_file = os.fdopen(os.open(new_file, flags, mode), "w")
