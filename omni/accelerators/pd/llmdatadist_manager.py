@@ -66,7 +66,7 @@ class LLMDataDistConfig:
 
 
         kv_role_tmp = self.kv_transfer_config.kv_role
-        server_role_tmp = self.global_rank_table.get_server_role()
+        server_role_tmp = self.global_rank_table.get_server_role(self.local_group.group_id)
 
         if (kv_role_tmp == "kv_producer" and server_role_tmp == "prefill"):
             logger.info(f"Engine {server_role_tmp} role: {server_role_tmp}")
@@ -75,7 +75,7 @@ class LLMDataDistConfig:
         else:
             raise ValueError
 
-        self.cluster_id_start = self.global_rank_table.get_cluster_id(self.local_group.server)
+        self.cluster_id_start = self.local_group.device_list[0].cluster_id
 
         if ignore_load_rank:
             self.rank = -1
@@ -209,7 +209,7 @@ class LLMDataDistManager:
         p_dp = 0
         link_num = 0
 
-        for pprefill_server_group in prefill_server_groups:
+        for prefill_server_group in prefill_server_groups:
             for decode_id, decode_server_group in enumerate(decode_server_groups):
                 for decode_device in decode_server_group.device_list:
                     d_rank = decode_device.rank_id
@@ -219,13 +219,13 @@ class LLMDataDistManager:
                     p_rank = get_p_start_rank_v2(prefill_tp_size, prefill_dp_size,
                                                     decode_tp_size, decode_dp_size,
                                                     decode_num, decode_id, d_rank)
-                    p_ranktables, d_ranktables = prepare_ranktables(pprefill_server_group, decode_server_group, p_rank,
+                    p_ranktables, d_ranktables = prepare_ranktables(prefill_server_group, decode_server_group, p_rank,
                                                                     d_rank)
 
-                    prefill_cluster_id = prefill_server_groups.device_list[0].cluster_id
+                    prefill_cluster_id = prefill_server_group.device_list[0].cluster_id
                     decode_cluster_id = decode_device.cluster_id
 
-                    p_ser_ip = pprefill_server_group.host_ip
+                    p_ser_ip = prefill_server_group.host_ip
                     p_clu_id = prefill_cluster_id
                     d_ser_ip = decode_server_group.host_ip
                     d_clu_id = decode_cluster_id
@@ -233,13 +233,13 @@ class LLMDataDistManager:
                         cluster_rank_infos = {
                             p_rank: {prefill_cluster_id: 0, decode_cluster_id: 1}}
                         comm_names = {p_rank:
-                            f"{p_ser_ip}-{p_clu_id}-{d_ser_ip}-{d_clu_id}-p{p_dp}-d{d_rank}"}
+                            f"{p_ser_ip}-{p_clu_id}-{d_ser_ip}-{d_clu_id}-p{p_rank}-d{d_rank}"}
                         ranktables = p_ranktables
                     else:
                         cluster_rank_infos = {
                             d_rank: {prefill_cluster_id: 0, decode_cluster_id: 1}}
                         comm_names = {d_rank:
-                            f"{p_ser_ip}-{p_clu_id}-{d_ser_ip}-{d_clu_id}-p{p_dp}-d{d_rank}"}
+                            f"{p_ser_ip}-{p_clu_id}-{d_ser_ip}-{d_clu_id}-p{p_rank}-d{d_rank}"}
 
                         ranktables = d_ranktables
 
