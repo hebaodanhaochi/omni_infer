@@ -185,7 +185,7 @@ class NPUWorker(WorkerBase):
             clear_var()
             # Only For Prefill Stage
             if model_extra_config.operator_opt_config.use_omni_placement:
-                self.model_runner.planner.start_dynamic_optimize_expert_loaded_balance()
+                self.model_runner.planner.start_dynamic_optimize_expert_load_balance()
             return cur_npu_kv_cache_bytes
 
         last_use_kv_cache_bytes = cur_npu_kv_cache_bytes

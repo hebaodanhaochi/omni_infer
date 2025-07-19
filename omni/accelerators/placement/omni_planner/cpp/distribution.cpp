@@ -42,6 +42,12 @@ Distribution::Distribution(size_t rank, size_t world_size, const char *infoStr,
         exit(0);
     }
 
+    if (world_size == 0) {
+        std::cout << "[DynamicEplb-Error], Invalid world_size_, which is 0"
+                  << std::endl;
+        exit(0);
+    }
+
     warmup();
 
     void *data_ptr;
