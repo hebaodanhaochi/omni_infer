@@ -2,6 +2,7 @@
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
 import math
+import os
 
 from omni.accelerators.pd.ranktable.device import ServerGroup
 
@@ -143,3 +144,21 @@ def prepare_ranktables(prefill_group: ServerGroup, decode_group: ServerGroup, p_
     p_ranktables[p_ranks] = rank_table_dict
     d_ranktables[d_ranks] = rank_table_dict
     return p_ranktables, d_ranktables
+
+def get_config_from_dict_or_env(config, config_var_name, env_var_name, default_value, value_type):
+    env_value = os.environ.get(env_var_name, None)
+    if isinstance(config, dict):
+        args_value = config.get(config_var_name, None)
+    else:
+        args_value = getattr(config, config_var_name, None)
+    if env_value is None and args_value is None:
+        if default_value is None:
+            raise ValueError(f"ENV {env_var_name} or args {config_var_name} should not be None.")
+        else:
+            value = default_value
+    # ENV first
+    elif env_value is not None:
+        value = env_value
+    else:
+        value = args_value
+    return value_type(value)

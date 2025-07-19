@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
-
+import dataclasses
 import enum
 import json
 import os
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import datetime
+from typing import get_type_hints
+
 import pytz
 
 from omni.accelerators.pd.ranktable.device import ServerGroup, Server, Device
+from omni.accelerators.pd.utils import get_config_from_dict_or_env
 
 GLOBAL_RANK_TABLE_ENV = "GLOBAL_RANK_TABLE_FILE_PATH"
 
@@ -28,33 +32,52 @@ GROUP_TYPE_TO_ROLE = {
     GroupType.DECODE: "decode"
 }
 
+ARGS_TO_ENV = {
+    "global_rank_table_path": "GLOBAL_RANK_TABLE_FILE_PATH",
+    "local_rank_table_path": "RANK_TABLE_FILE_PATH",
+    "prefill_pod_num": "PREFILL_POD_NUM",
+    "decode_pod_num": "DECODE_POD_NUM",
+}
+
+ARGS_TO_DEFAULT = {
+    "global_rank_table_path": None,
+    "local_rank_table_path": None,
+    "prefill_pod_num": 1,
+    "decode_pod_num": 1,
+}
+
+
+@dataclass
+class RankTableConfig:
+    global_rank_table_path: str
+    local_rank_table_path: str
+    prefill_pod_num: int = 1
+    decode_pod_num: int = 1
+
+    @classmethod
+    def from_dict_or_env(cls, data: dict):
+        fields = {f.name for f in dataclasses.fields(cls)}
+        fields_type = get_type_hints(cls)
+
+        filtered_args_data = {k: v for k, v in data.items() if k in fields}
+
+        args_data = {field: get_config_from_dict_or_env(filtered_args_data, field, ARGS_TO_ENV[field], 
+                                                        ARGS_TO_DEFAULT[field], fields_type[field]) for field in fields}
+        return cls(**args_data)
 
 class GlobalRankTable:
-    def __init__(self):
-        self.prefill_pod_num = int(os.getenv("PREFILL_POD_NUM", "1"))
-        self.decode_pod_num = int(os.getenv("DECODE_POD_NUM", "1"))
+    def __init__(self, config: RankTableConfig):
+        self.config = config
 
         self._rank_table_info = self.get_ranktable_dict()
         self.group_dict = self.init_server_groups()
 
-    @staticmethod
-    def get_ranktable_dict():
-        env_path = os.getenv(GLOBAL_RANK_TABLE_ENV, None)
-        if env_path is None:
-            raise ValueError(
-                f"Env `{GLOBAL_RANK_TABLE_ENV}` is required for pd separate.")
+    def get_ranktable_dict(self):
+        env_path = self.config.global_rank_table_path
         with open(env_path, 'r', encoding='utf-8') as f:
             rank_table = json.load(f)
 
         return rank_table
-
-    @staticmethod
-    def get_ranktable_dir():
-        env_path = os.getenv(GLOBAL_RANK_TABLE_ENV, None)
-        if env_path is None:
-            raise ValueError(
-                f"Env `{GLOBAL_RANK_TABLE_ENV}` is required for pd separate.")
-        return os.path.dirname(env_path)
 
     def init_server_groups(self):
         # Obtain the original server_group_list information, merge device, and the sub-node not carries the IP.
@@ -82,9 +105,9 @@ class GlobalRankTable:
         raise ValueError(f"Server ip {server.server_ip} is not in the groups.")
 
     def get_server_role(self, group_id):
-        if group_id < self.prefill_pod_num:
+        if group_id < self.config.prefill_pod_num:
             return GROUP_TYPE_TO_ROLE[GroupType.PREFILL]
-        if self.prefill_pod_num <= group_id < self.prefill_pod_num + self.decode_pod_num:
+        if self.config.prefill_pod_num <= group_id < self.config.prefill_pod_num + self.config.decode_pod_num:
             return GROUP_TYPE_TO_ROLE[GroupType.DECODE]
         return None
 
@@ -97,13 +120,13 @@ class GlobalRankTable:
     @property
     def prefill_group(self):
         group_id_start = 0
-        group_id_end = self.prefill_pod_num
+        group_id_end = self.config.prefill_pod_num
         prefill_group_list = [self.group_dict.get(i, None) for i in range(group_id_start, group_id_end)]
         return prefill_group_list
 
     @property
     def decode_group(self):
-        group_id_start = self.prefill_pod_num
-        group_id_end = self.prefill_pod_num + self.decode_pod_num
+        group_id_start = self.config.prefill_pod_num
+        group_id_end = self.config.prefill_pod_num + self.config.decode_pod_num
         decode_group_list = [self.group_dict.get(i, None) for i in range(group_id_start, group_id_end)]
         return decode_group_list

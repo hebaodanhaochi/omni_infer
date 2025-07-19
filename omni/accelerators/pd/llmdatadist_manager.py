@@ -16,7 +16,7 @@ from vllm.distributed import get_world_group
 from vllm.logger import init_logger
 from vllm.model_executor.models.utils import extract_layer_index
 from omni.accelerators.pd.ranktable.local_info import LocalInfo
-from omni.accelerators.pd.ranktable.rank_table import GlobalRankTable
+from omni.accelerators.pd.ranktable.rank_table import GlobalRankTable, RankTableConfig
 from omni.accelerators.pd.utils import get_p_start_rank_v2, prepare_ranktables
 
 logger = init_logger(__name__)
@@ -60,9 +60,9 @@ class LLMDataDistConfig:
 
     def __init__(self, kv_transfer_config: KVTransferConfig, ignore_load_rank=False) -> None:
         self.kv_transfer_config = kv_transfer_config
-
-        self.global_rank_table = GlobalRankTable()
-        self.local_group = self.global_rank_table.find_group_by_local_info(LocalInfo())
+        ranktable_config = RankTableConfig.from_dict_or_env(kv_transfer_config.kv_connector_extra_config)
+        self.global_rank_table = GlobalRankTable(ranktable_config)
+        self.local_group = self.global_rank_table.find_group_by_local_info(LocalInfo(ranktable_config))
 
 
         kv_role_tmp = self.kv_transfer_config.kv_role
