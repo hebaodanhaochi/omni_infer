@@ -23,8 +23,8 @@ pattern_path: "../../omni/accelerators/placement/patterns/base_patterns/DSV3_bas
 max_moe_layer_num: 58
 
 enable_dynamic: True
-max_redundant_per_expert: 10 # 10
-max_redundant_per_rank: 1 # 1
+max_redundant_per_expert: 1 # 10
+max_redundant_per_rank: 0 # 1
 
 enable_dump: False
 dump_dir: "../dump_data"
