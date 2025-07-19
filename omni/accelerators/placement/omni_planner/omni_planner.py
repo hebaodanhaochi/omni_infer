@@ -217,40 +217,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         if self.enable_dynamic:
             omni_placement.do_placement_optimizer(self.placement_manager)
 
-    def dump(self,step):
-        enable_dump = self.enable_dump
-        dump_dir = getattr(self.config, 'dump_dir', None)
-        if not enable_dump:
-            if dump_dir is not None:
-                print(f"Warning: dump_dir is setting to {dump_dir}, If You Want to Dump Experts Activation Pls set enable_dump to True")
-            return
-        if dump_dir is None:
-            raise RuntimeError("dump_dir must not be None, Pls Set dump_dir")
-
-        if step==0:
-            if not hasattr(self, "prefill_count"):
-                # 属性不存在，初始化为 0
-                self.prefill_count  = 0
-            if not hasattr(self, "last_npu_activation_count"):
-                self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
-
-        if step==0 or step==1:
-            self.prefill_count  += 1
-            prefill_dump_dir = os.path.join(dump_dir, "prefill")
-            os.makedirs(prefill_dump_dir, exist_ok=True)
-            file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
-            npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
-            # 打开文件进行写入
-            with open(file_path, 'w') as f:
-                # 遍历每一行
-                for row in npu_activation_count:
-                    # 将每一行的元素转换为字符串，用 \t 分隔
-                    row_str = '\t'.join(str(x.item()) for x in row)
-                    # 写入一行并添加 \n
-                    f.write(row_str + '\n')
-
-        self.last_npu_activation_count = self.npu_activation_count.clone() # 置到最新的激活值
-
     def plan(
         self,
         layer_idx_moe: Optional[int] = None,
