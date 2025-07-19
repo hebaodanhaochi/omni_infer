@@ -17,7 +17,7 @@
 #     rather, experts may be replicated across multiple devices to enable parallelism or redundancy.
 
 #     Defaults to None.
-pattern_path: "/workspace/omni_infer/omni/accelerators/placement/patterns/base_patterns/DSV3_baseline_64_devices_58_MoE_Layers.npy"
+pattern_path: "../../omni/accelerators/placement/patterns/base_patterns/DSV3_baseline_64_devices_58_MoE_Layers.npy"
 
 #define max_layer_num as a constant 58 (for deepseek moe layer num 58)
 max_moe_layer_num: 58
@@ -26,7 +26,7 @@ enable_dynamic: True
 max_redundant_per_expert: 10 # 10
 max_redundant_per_rank: 1 # 1
 
-enable_dump: True
+enable_dump: False
 dump_dir: "../dump_data"
 
 # Optimizers
