@@ -275,8 +275,7 @@ void Placement::placement_manager(aclrtContext currentContext) {
         activations_->dump_and_collect(dist_ptr, stream, dump_count);
 
         if (!enable_dynamic_) {
-            std::this_thread::sleep_for(
-                std::chrono::seconds(collect_times)); // wait other ranks
+            std::this_thread::sleep_for(std::chrono::seconds(collect_times));
             continue;
         }
 
@@ -484,8 +483,7 @@ void Placement::placement_manager(aclrtContext currentContext) {
 
         activations_->collect(dist_ptr,
                               stream); // Clear the old placement activations
-        std::this_thread::sleep_for(
-            std::chrono::seconds(collect_times)); // wait other ranks
+        std::this_thread::sleep_for(std::chrono::seconds(collect_times));
     }
 
     dist_ptr->release_recv_buffs();
