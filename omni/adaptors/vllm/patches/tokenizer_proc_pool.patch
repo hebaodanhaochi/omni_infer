@@ -411,7 +411,7 @@ index f9eebde37..c7a00cb3c 100644
 -            add_special_tokens=add_special_tokens,
 -        )
 +        if self.enable_tokenizer_proc_pool and \
-+                len(request_prompt) >= self.process_pool_threshold:
++                len(input_or_inputs) >= self.process_pool_threshold:
 +            ## Use process pool tokenizer to process long requests
 +            request_prompts = await self._tokenize_prompt_input_or_inputs_async_proc_pool(
 +                request,
