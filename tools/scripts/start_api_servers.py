@@ -80,7 +80,7 @@ def start_single_node_api_servers(
     extra_args=None,
     additional_config=None,
     enable_mtp=False,
-    no_enable_prefix_caching=False
+    no_enable_prefix_caching=False,
     num_speculative_tokens=1,
 ):
     """Start multiple VLLM API servers with specified configurations."""
