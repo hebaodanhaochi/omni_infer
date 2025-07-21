@@ -42,6 +42,9 @@ class ModelPrecisionDiffConfig:
     pass
  
 @dataclass
+class ModelDeviceBackendConfig:
+    use_ascend_type: str = "ascend_a3"
+@dataclass
 class ModelOperatorOptConfig:
     enable_kv_rmsnorm_rope_cache: bool = True
     prefill_dispatch_combine: bool = True
@@ -82,6 +85,8 @@ class ModelExtraConfig:
     parall_config: ModelParallelConfig = field(default_factory=ModelParallelConfig)
     profiling_config: ModelProfilingConfig = field(default_factory=ModelProfilingConfig)
     precision_diff_config: ModelPrecisionDiffConfig = field(default_factory=ModelPrecisionDiffConfig)
+
+    device_backend_config: ModelDeviceBackendConfig = field(default_factory=ModelDeviceBackendConfig)
     operator_opt_config: ModelOperatorOptConfig = field(default_factory=ModelOperatorOptConfig)
     model_extra_cfg_path: str = ""
     
@@ -95,9 +100,11 @@ def init_model_extra_config() -> ModelExtraConfig:
             config_data = json.load(f)
         # Recursively create nested objects
         parall_config = ModelParallelConfig(**config_data['model_parallel_config'])
+        device_backend_config = ModelDeviceBackendConfig(**config_data['device_backend_config'])
         operator_opt_configonfig = ModelOperatorOptConfig(**config_data['operator_optimizition_config'])
         model_config = ModelExtraConfig(
                 parall_config=parall_config,
+                device_backend_config=device_backend_config,
                 operator_opt_config=operator_opt_configonfig,
                 model_extra_cfg_path=model_extra_cfg_path)
     except FileNotFoundError:
