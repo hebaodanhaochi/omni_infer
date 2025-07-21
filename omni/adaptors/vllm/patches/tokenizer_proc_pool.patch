@@ -102,7 +102,7 @@ index f9eebde37..8ac782769 100644
 +
 +        logger.info(f"Tokenizer worker num is {self.tokenizer_worker_num}.")
 +        logger.info(f"Process pool threshold is {self.process_pool_threshold}.")
-+        logger.available_cores = list(map(int, affinity_str.split(",")))
++        self.available_cores = list(map(int, affinity_str.split(",")))
 +        self.do_lower_case = False
 +        if model_config and model_config.encoder_config:
 +            self.do_lower_case = model_config.encoder_config.do_lower_case
