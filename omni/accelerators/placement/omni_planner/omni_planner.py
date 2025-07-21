@@ -77,7 +77,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Load and validate placement pattern
         self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.world_size, self.num_devices_per_host, self.enable_dynamic, num_experts)
         if (self.expert_mapping.get_world_size() != self.world_size):
-            print(f"Pattern world_size should be {self.world_size}.")
+            print(f"[Placement-Error]-Pattern world_size is {self.expert_mapping.get_world_size()} should be {self.world_size}.")
+            exit(1)
         
         # TODO: 无效代码
         """Initialize cluster status and optimizers."""
