@@ -16,9 +16,10 @@ class ExpertMapping:
         self.rank = rank
         self.wolrd_size = world_size 
         self.num_devices_per_host = num_devices_per_host
-        self.placement_pattern = self._load_placement_pattern_with_validation()
         self.max_moe_layer_num = config.max_moe_layer_num
         self.num_experts = num_experts
+
+        self.placement_pattern = self._load_placement_pattern_with_validation()
 
         self.enable_dynamic = enable_dynamic
         self.max_redundant_per_expert = getattr(config, 'max_redundant_per_expert', None) if self.enable_dynamic else None
