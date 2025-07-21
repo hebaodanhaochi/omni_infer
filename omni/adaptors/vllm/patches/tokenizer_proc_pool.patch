@@ -47,7 +47,7 @@ index 0b3bdf7d4..cc549d47e 100644
                  final_res_batch_checked,
                  request,
 diff --git a/vllm/entrypoints/openai/serving_engine.py b/vllm/entrypoints/openai/serving_engine.py
-index f9eebde37..8b3857fad 100644
+index f9eebde37..8ac782769 100644
 --- a/vllm/entrypoints/openai/serving_engine.py
 +++ b/vllm/entrypoints/openai/serving_engine.py
 @@ -4,8 +4,10 @@ import json
@@ -84,39 +84,53 @@ index f9eebde37..8b3857fad 100644
  
  logger = init_logger(__name__)
  
-@@ -196,14 +201,226 @@ class OpenAIServing:
-         self.request_logger = request_logger
+@@ -197,13 +202,233 @@ class OpenAIServing:
          self.return_tokens_as_token_ids = return_tokens_as_token_ids
  
--        self._tokenizer_executor = ThreadPoolExecutor(max_workers=1)
-+        self.tokenizer_worker_num = max(1, int(os.getenv("TOKENIZER_WORKER_NUM", default=5)))
-+        self.process_pool_threshold = max(1, int(os.getenv("TOKENIZER_PROC_POOL_THRES", 512)))
-+
-+        logger.info(f"Tokenizer worker num is {self.tokenizer_worker_num}.")
-+        logger.info(f"Process pool threshold is {self.process_pool_threshold}.")
-+        self.do_lower_case = False
-+        if model_config and model_config.encoder_config:
-+            self.do_lower_case = model_config.encoder_config.do_lower_case
- 
-+        ## Use thread pool tokenizer to process short requests
-+        self._tokenizer_executor = ThreadPoolExecutor(max_workers=1)
+         self._tokenizer_executor = ThreadPoolExecutor(max_workers=1)
+-
          self._tokenize_prompt_input_async = make_async(
              self._tokenize_prompt_input, executor=self._tokenizer_executor)
          self._tokenize_prompt_input_or_inputs_async = make_async(
              self._tokenize_prompt_input_or_inputs,
              executor=self._tokenizer_executor)
  
-+        ## Use process pool tokenizer to process long requests
-+        self._tokenizer_proc_pool_executor = ProcessPoolExecutor(max_workers=self.tokenizer_worker_num,
-+            initializer=self._init_proc_tokenizer,
-+            initargs=(model_config.tokenizer, model_config.tokenizer_mode, model_config.trust_remote_code,
-+                model_config.tokenizer_revision, model_config.truncation_side, model_config.max_model_len,
-+                self.do_lower_case,))
-+        self._tokenize_prompt_input_or_inputs_async_proc_pool = make_async(
-+            self._tokenize_prompt_input_or_inputs_proc_pool,
-+            executor=self._tokenizer_proc_pool_executor
-+        )
-+        self._initialize_process_pool()
++        self.enable_tokenizer_proc_pool = os.getenv("ENABLE_TOKENIZER_PROC_POOL", "0") == "1" 
++        self.tokenizer_worker_num = max(1, int(os.getenv("TOKENIZER_WORKER_NUM", default=5)))
++        self.process_pool_threshold = max(1, int(os.getenv("TOKENIZER_PROC_POOL_THRES", 512)))
++        affinity_str = os.getenv("TOKENIZER_AFFINITY_CORES", "11,12,13,14,15,20,21,31,32,33,34,35,36,37,38,39,40")
++
++        logger.info(f"Tokenizer worker num is {self.tokenizer_worker_num}.")
++        logger.info(f"Process pool threshold is {self.process_pool_threshold}.")
++        logger.available_cores = list(map(int, affinity_str.split(",")))
++        self.do_lower_case = False
++        if model_config and model_config.encoder_config:
++            self.do_lower_case = model_config.encoder_config.do_lower_case
++        if self.enable_tokenizer_proc_pool:
++            logger.info("Using process pool tokenizer for long requests.")
++            if self.tokenizer_worker_num > len(self.available_cores):
++                raise ValueError(
++                    f"Number of tokenizer workers ({self.tokenizer_worker_num}) "
++                    f"exceeds available cores ({len(self.available_cores)}). "
++                    "Please adjust the TOKENIZER_WORKER_NUM environment variable."
++                )
++        
++            manager = Manager()
++            core_queue = manager.Queue()
++            for core in self.available_cores:
++                core_queue.put(core)
++
++
++            self._tokenizer_proc_pool_executor = ProcessPoolExecutor(max_workers=self.tokenizer_worker_num,
++                initializer=self._init_proc_tokenizer,
++                initargs=(model_config.tokenizer, model_config.tokenizer_mode, model_config.trust_remote_code,
++                    model_config.tokenizer_revision, model_config.truncation_side, model_config.max_model_len,
++                    self.do_lower_case,core_queue))
++            self._tokenize_prompt_input_or_inputs_async_proc_pool = make_async(
++                self._tokenize_prompt_input_or_inputs_proc_pool,
++                executor=self._tokenizer_proc_pool_executor
++            )
++            self._initialize_process_pool()
 +
 +    def _initialize_process_pool(self):
 +        """
@@ -155,33 +169,26 @@ index f9eebde37..8b3857fad 100644
 +        tokenizer_revision: str,
 +        truncation_side: str,
 +        max_model_len: int,
-+        do_lower_case: bool
++        do_lower_case: bool,
++        cpu_core_queue,
 +    ) -> None:
-+        """
-+        Initializes a tokenizer in a subprocess for tokenization tasks.
-+
-+        Sets global configuration variables and loads a tokenizer instance for use in
-+        process pool-based tokenization. Must be called in each subprocess before tokenization.
-+
-+        Args:
-+            tokenizer (str): Name or path of the tokenizer.
-+            tokenizer_mode (str): Tokenizer mode.
-+            trust_remote_code (bool): Whether to allow loading remote code for the tokenizer.
-+            tokenizer_revision (str): Revision of the tokenizer.
-+            truncation_side (str): Side to truncate tokens.
-+            max_model_len (int): Maximum model input length.
-+            do_lower_case (bool): Whether to lowercase input text during tokenization.
-+
-+        Returns:
-+            None
-+
-+        Raises:
-+            ValueError: If input parameters are invalid or tokenizer initialization fails.
-+        """
++        
 +        global _process_tokenizer, _process_tokenizer_name, _process_tokenizer_mode
 +        global _process_trust_remote_code, _process_tokenizer_revision
 +        global _process_truncation_side, _process_max_model_len, _process_do_lower_case
 +
++        try:
++            cpu_core_id = cpu_core_queue.get()
++            if cpu_core_id >= 0:
++                os.sched_setaffinity(0, [cpu_core_id])
++                logger.info(f"Set process affinity to CPU core {cpu_core_id}.")
++            else:
++                logger.warning(f"Invalid CPU core ID {cpu_core_id} for process affinity. "
++                               "Using default affinity settings.")
++        except Exception as e:
++            logger.error(f"Failed to set process affinity: {e}")
++            raise OSError(f"Failed to set process affinity: {e}")
++    
 +        # Validate inputs
 +        if not tokenizer:
 +            raise ValueError("Tokenizer name or path cannot be empty")
@@ -312,7 +319,7 @@ index f9eebde37..8b3857fad 100644
      async def _preprocess(
          self,
          ctx: ServeContext,
-@@ -441,9 +658,7 @@ class OpenAIServing:
+@@ -441,9 +666,7 @@ class OpenAIServing:
          truncate_prompt_tokens: Optional[Annotated[int, Field(ge=-1)]],
          add_special_tokens: bool,
      ) -> TextTokensPrompt:
@@ -323,7 +330,7 @@ index f9eebde37..8b3857fad 100644
              prompt = prompt.lower()
  
          if truncate_prompt_tokens is None:
-@@ -627,6 +842,67 @@ class OpenAIServing:
+@@ -627,6 +850,67 @@ class OpenAIServing:
              for prompt_input in parse_and_batch_prompt(input_or_inputs)
          ]
  
@@ -391,7 +398,7 @@ index f9eebde37..8b3857fad 100644
      async def _preprocess_completion(
          self,
          request: CompletionLikeRequest,
-@@ -635,13 +911,23 @@ class OpenAIServing:
+@@ -635,13 +919,23 @@ class OpenAIServing:
          truncate_prompt_tokens: Optional[Annotated[int, Field(ge=-1)]] = None,
          add_special_tokens: bool = True,
      ) -> tuple[list[TextTokensPrompt], list[TokensPrompt]]:
@@ -422,3 +429,35 @@ index f9eebde37..8b3857fad 100644
  
          engine_prompts = [
              TokensPrompt(prompt_token_ids=request_prompt["prompt_token_ids"])
+@@ -724,13 +1018,24 @@ class OpenAIServing:
+                 request=request)
+ 
+         if isinstance(request_prompt, str):
+-            prompt_inputs = await self._tokenize_prompt_input_async(
+-                request,
+-                tokenizer,
+-                request_prompt,
+-                truncate_prompt_tokens=truncate_prompt_tokens,
+-                add_special_tokens=add_special_tokens,
+-            )
++            if self.enable_tokenizer_proc_pool and \
++                len(request_prompt) >= self.process_pool_threshold:
++                # Use process pool tokenizer to process long requests
++                request_prompt = await self._tokenize_prompt_input_or_inputs_async_proc_pool(
++                    request,
++                    request_prompt,
++                    truncate_prompt_tokens=truncate_prompt_tokens,
++                    add_special_tokens=add_special_tokens,
++                )
++                prompt_inputs = request_prompt[0]
++            else:
++                prompt_inputs = await self._tokenize_prompt_input_async(
++                    request,
++                    tokenizer,
++                    request_prompt,
++                    truncate_prompt_tokens=truncate_prompt_tokens,
++                    add_special_tokens=add_special_tokens,
++                )
+         else:
+             # For MistralTokenizer
+             assert is_list_of(request_prompt, int), (
