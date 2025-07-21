@@ -115,7 +115,7 @@ index f9eebde37..8ac782769 100644
 +                    "Please adjust the TOKENIZER_WORKER_NUM environment variable."
 +                )
 +        
-+            manager = Manager()
++            from multiprocessing import Manager;manager = Manager()
 +            core_queue = manager.Queue()
 +            for core in self.available_cores:
 +                core_queue.put(core)
