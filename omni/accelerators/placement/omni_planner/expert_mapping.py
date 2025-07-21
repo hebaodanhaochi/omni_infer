@@ -78,7 +78,7 @@ class ExpertMapping:
             else:
                 pattern = np.load(self.pattern_path).astype(np.int32)
             if pattern.shape != (self.world_size, self.max_moe_layer_num, self.num_experts):
-                raise ValueError(f"[Placement-Error]: pattern.shape[{pattern.shape}] is not equals to (world_size[{self.world_size}], layers[{self.max_moe_layer_num}], num_experts[{self.num_experts}]), BasePattern will be Used!")
+                raise ValueError(f"[Placement-Error]: pattern.shape[{pattern.shape}] is not equals to (world_size[{self.world_size}], layers[{self.max_moe_layer_num}], num_experts[{self.num_experts}])")
 
         pattern = torch.tensor(
             pattern,
