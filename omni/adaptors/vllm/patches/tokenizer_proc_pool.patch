@@ -95,7 +95,7 @@ index f9eebde37..8ac782769 100644
              self._tokenize_prompt_input_or_inputs,
              executor=self._tokenizer_executor)
  
-+        self.enable_tokenizer_proc_pool = os.getenv("ENABLE_TOKENIZER_PROC_POOL", "0") == "1" 
++        self.enable_tokenizer_proc_pool = os.getenv("TOKENIZER_PROC_POOL", "0") == "1" 
 +        self.tokenizer_worker_num = max(1, int(os.getenv("TOKENIZER_WORKER_NUM", default=5)))
 +        self.process_pool_threshold = max(1, int(os.getenv("TOKENIZER_PROC_POOL_THRES", 512)))
 +        affinity_str = os.getenv("TOKENIZER_AFFINITY_CORES", "11,12,13,14,15,20,21,31,32,33,34,35,36,37,38,39,40")
