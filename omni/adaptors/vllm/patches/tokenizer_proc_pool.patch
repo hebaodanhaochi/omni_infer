@@ -47,7 +47,7 @@ index 0b3bdf7d4..cc549d47e 100644
                  final_res_batch_checked,
                  request,
 diff --git a/vllm/entrypoints/openai/serving_engine.py b/vllm/entrypoints/openai/serving_engine.py
-index f9eebde37..de42b3200 100644
+index f9eebde37..c7a00cb3c 100644
 --- a/vllm/entrypoints/openai/serving_engine.py
 +++ b/vllm/entrypoints/openai/serving_engine.py
 @@ -4,8 +4,10 @@ import json
@@ -399,7 +399,7 @@ index f9eebde37..de42b3200 100644
      async def _preprocess_completion(
          self,
          request: CompletionLikeRequest,
-@@ -635,13 +920,23 @@ class OpenAIServing:
+@@ -635,13 +920,24 @@ class OpenAIServing:
          truncate_prompt_tokens: Optional[Annotated[int, Field(ge=-1)]] = None,
          add_special_tokens: bool = True,
      ) -> tuple[list[TextTokensPrompt], list[TokensPrompt]]:
@@ -410,7 +410,16 @@ index f9eebde37..de42b3200 100644
 -            truncate_prompt_tokens=truncate_prompt_tokens,
 -            add_special_tokens=add_special_tokens,
 -        )
-+        if len(input_or_inputs) < self.process_pool_threshold:
++        if self.enable_tokenizer_proc_pool and \
++                len(request_prompt) >= self.process_pool_threshold:
++            ## Use process pool tokenizer to process long requests
++            request_prompts = await self._tokenize_prompt_input_or_inputs_async_proc_pool(
++                request,
++                input_or_inputs,
++                truncate_prompt_tokens=truncate_prompt_tokens,
++                add_special_tokens=add_special_tokens,
++            )
++        else:
 +            ## Use thread pool tokenizer to process short requests
 +            request_prompts = await self._tokenize_prompt_input_or_inputs_async(
 +                request,
@@ -419,18 +428,10 @@ index f9eebde37..de42b3200 100644
 +                truncate_prompt_tokens=truncate_prompt_tokens,
 +                add_special_tokens=add_special_tokens,
 +            )
-+        else:
-+            ## Use process pool tokenizer to process long requests
-+            request_prompts = await self._tokenize_prompt_input_or_inputs_async_proc_pool(
-+                request,
-+                input_or_inputs,
-+                truncate_prompt_tokens=truncate_prompt_tokens,
-+                add_special_tokens=add_special_tokens,
-+            )
  
          engine_prompts = [
              TokensPrompt(prompt_token_ids=request_prompt["prompt_token_ids"])
-@@ -724,13 +1019,24 @@ class OpenAIServing:
+@@ -724,13 +1020,24 @@ class OpenAIServing:
                  request=request)
  
          if isinstance(request_prompt, str):
