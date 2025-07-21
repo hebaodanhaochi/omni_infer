@@ -10,20 +10,24 @@ from omni_planner import omni_placement
 from omni_planner.config import Config
 
 class ExpertMapping:
-    def __init__(self, config: Config, device: str = "npu", rank: int = 0, num_devices_per_host: int = 8, enable_dynamic: bool = False):
+    def __init__(self, config: Config, device: str = "npu", rank: int = 0, world_size: int = 1, num_devices_per_host: int = 8, enable_dynamic: bool = False, num_experts: int = 256):
         self.pattern_path = config.pattern_path
         self.device = device
         self.rank = rank
+        self.wolrd_size = world_size 
         self.num_devices_per_host = num_devices_per_host
         self.placement_pattern = self._load_placement_pattern_with_validation()
+        self.max_moe_layer_num = config.max_moe_layer_num
+        self.num_experts = num_experts
 
         self.enable_dynamic = enable_dynamic
         self.max_redundant_per_expert = getattr(config, 'max_redundant_per_expert', None) if self.enable_dynamic else None
         self.max_redundant_per_rank = getattr(config, 'max_redundant_per_rank', None) if self.enable_dynamic else None
-        
+
         if self.placement_pattern is None:
             print("[Placement-Error]-placement_pattern is None")
             exit(0)
+
         self._init_expert_mapping()
         self.local_expert_offsets = self._calc_expert_offset_each_layer()
         self.max_num_deployed_expert_per_rank = max(max(self.get_deployed_experts_per_layer()) // self.get_world_size(), 1)
@@ -52,14 +56,40 @@ class ExpertMapping:
 
     def _load_placement_pattern_with_validation(self) -> Optional[torch.Tensor]:
         """Load and validate placement pattern from config."""
+
+        def build_basepattern(world_size, layers, num_experts):
+            # Calculate num_experts_per_rank
+            num_experts_per_rank = num_experts // world_size
+            
+            # Initialize a 3D matrix with zeros
+            matrix = np.zeros((world_size, layers, num_experts)).astype(np.int32)
+            
+            # Set specific slices to 1 based on rank
+            for rank in range(world_size):
+                start_idx = rank * num_experts_per_rank
+                end_idx = (rank + 1) * num_experts_per_rank
+                matrix[rank, :, start_idx:end_idx] = 1
+            
+            return matrix
         
-        if not self.pattern_path:
-            return None
-        if not os.path.exists(self.pattern_path):
-            raise FileNotFoundError(f"Placement pattern file not found: {self.pattern_path}")
+        def try_load_or_init(pattern_path, world_size, layers, num_experts):
+
+            if not pattern_path or not os.path.exists(pattern_path):
+                print(f"[Placement-Warning]- pattern_path[{pattern_path}] is invalied")
+                pattern = build_basepattern(world_size,layers,num_experts)
+            else:
+                pattern = np.load(pattern_path).astype(np.int32)
+            
+            if pattern.shape != (world_size, layers, num_experts):
+                print(f"[Placement-Warning]- pattern.shape[{pattern.shape}] is not equals to [{(world_size, layers, num_experts)}]")
+                pattern = build_basepattern(world_size,layers,num_experts)
+            
+            return pattern
+            
         try:
+            pattern = try_load_or_init(self.pattern_path, self.wolrd_size, self.max_moe_layer_num, self.num_experts)
             pattern = torch.tensor(
-                np.load(self.pattern_path).astype(np.int32),
+                pattern,
                 dtype=torch.int32,
                 device=self.device
             )

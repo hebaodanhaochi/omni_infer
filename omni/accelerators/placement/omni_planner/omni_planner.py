@@ -54,7 +54,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         expert_mapping: Expert deployment pattern mapping
     """
     def __init__(self, config_file: str = "/etc/omni/config.yaml", device: str = "npu",
-                 rank: int = None, world_size: int = None, num_devices_per_host: int = 16):
+                 rank: int = None, world_size: int = None, num_devices_per_host: int = 16,
+                 num_experts = 256):
         """Initialize OmniPlanner with configuration and distributed settings.
 
         Args:
@@ -74,7 +75,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         self.enable_dynamic = getattr(self.config, 'enable_dynamic', True)
 
         # Load and validate placement pattern
-        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.num_devices_per_host, self.enable_dynamic)
+        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.world_size, self.num_devices_per_host, self.enable_dynamic, num_experts)
         if (self.expert_mapping.get_world_size() != self.world_size):
             print(f"Pattern world_size should be {self.world_size}.")
         
