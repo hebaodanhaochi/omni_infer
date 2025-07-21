@@ -47,7 +47,7 @@ index 0b3bdf7d4..cc549d47e 100644
                  final_res_batch_checked,
                  request,
 diff --git a/vllm/entrypoints/openai/serving_engine.py b/vllm/entrypoints/openai/serving_engine.py
-index f9eebde37..8ac782769 100644
+index f9eebde37..de42b3200 100644
 --- a/vllm/entrypoints/openai/serving_engine.py
 +++ b/vllm/entrypoints/openai/serving_engine.py
 @@ -4,8 +4,10 @@ import json
@@ -62,17 +62,18 @@ index f9eebde37..8ac782769 100644
  from http import HTTPStatus
  from typing import (Annotated, Any, Callable, ClassVar, Generic, Optional,
                      TypeVar, Union)
-@@ -13,6 +15,9 @@ from typing import (Annotated, Any, Callable, ClassVar, Generic, Optional,
+@@ -13,6 +15,10 @@ from typing import (Annotated, Any, Callable, ClassVar, Generic, Optional,
  from fastapi import Request
  from pydantic import BaseModel, ConfigDict, Field
  from starlette.datastructures import Headers
 +import asyncio
 +from functools import partial
 +import os
++from multiprocessing import Manager
  
  if sys.version_info >= (3, 12):
      from typing import TypedDict
-@@ -66,9 +71,9 @@ from vllm.sampling_params import BeamSearchParams, SamplingParams
+@@ -66,9 +72,9 @@ from vllm.sampling_params import BeamSearchParams, SamplingParams
  from vllm.sequence import Logprob, PromptLogprobs
  from vllm.tracing import (contains_trace_headers, extract_trace_headers,
                            log_tracing_disabled_warning)
@@ -84,7 +85,7 @@ index f9eebde37..8ac782769 100644
  
  logger = init_logger(__name__)
  
-@@ -197,13 +202,233 @@ class OpenAIServing:
+@@ -197,13 +203,233 @@ class OpenAIServing:
          self.return_tokens_as_token_ids = return_tokens_as_token_ids
  
          self._tokenizer_executor = ThreadPoolExecutor(max_workers=1)
@@ -115,7 +116,7 @@ index f9eebde37..8ac782769 100644
 +                    "Please adjust the TOKENIZER_WORKER_NUM environment variable."
 +                )
 +        
-+            from multiprocessing import Manager;manager = Manager()
++            manager = Manager()
 +            core_queue = manager.Queue()
 +            for core in self.available_cores:
 +                core_queue.put(core)
@@ -319,7 +320,7 @@ index f9eebde37..8ac782769 100644
      async def _preprocess(
          self,
          ctx: ServeContext,
-@@ -441,9 +666,7 @@ class OpenAIServing:
+@@ -441,9 +667,7 @@ class OpenAIServing:
          truncate_prompt_tokens: Optional[Annotated[int, Field(ge=-1)]],
          add_special_tokens: bool,
      ) -> TextTokensPrompt:
@@ -330,7 +331,7 @@ index f9eebde37..8ac782769 100644
              prompt = prompt.lower()
  
          if truncate_prompt_tokens is None:
-@@ -627,6 +850,67 @@ class OpenAIServing:
+@@ -627,6 +851,67 @@ class OpenAIServing:
              for prompt_input in parse_and_batch_prompt(input_or_inputs)
          ]
  
@@ -398,7 +399,7 @@ index f9eebde37..8ac782769 100644
      async def _preprocess_completion(
          self,
          request: CompletionLikeRequest,
-@@ -635,13 +919,23 @@ class OpenAIServing:
+@@ -635,13 +920,23 @@ class OpenAIServing:
          truncate_prompt_tokens: Optional[Annotated[int, Field(ge=-1)]] = None,
          add_special_tokens: bool = True,
      ) -> tuple[list[TextTokensPrompt], list[TokensPrompt]]:
@@ -429,7 +430,7 @@ index f9eebde37..8ac782769 100644
  
          engine_prompts = [
              TokensPrompt(prompt_token_ids=request_prompt["prompt_token_ids"])
-@@ -724,13 +1018,24 @@ class OpenAIServing:
+@@ -724,13 +1019,24 @@ class OpenAIServing:
                  request=request)
  
          if isinstance(request_prompt, str):
