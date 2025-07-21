@@ -14,7 +14,7 @@ class ExpertMapping:
         self.pattern_path = config.pattern_path
         self.device = device
         self.rank = rank
-        self.wolrd_size = world_size 
+        self.world_size = world_size 
         self.num_devices_per_host = num_devices_per_host
         self.max_moe_layer_num = config.max_moe_layer_num
         self.num_experts = num_experts
@@ -88,7 +88,7 @@ class ExpertMapping:
             return pattern
             
         try:
-            pattern = try_load_or_init(self.pattern_path, self.wolrd_size, self.max_moe_layer_num, self.num_experts)
+            pattern = try_load_or_init(self.pattern_path, self.world_size, self.max_moe_layer_num, self.num_experts)
             pattern = torch.tensor(
                 pattern,
                 dtype=torch.int32,
