@@ -75,13 +75,13 @@ class ExpertMapping:
         def try_load_or_init(pattern_path, world_size, layers, num_experts):
 
             if not pattern_path or not os.path.exists(pattern_path):
-                print(f"[Placement-Warning]- pattern_path[{pattern_path}] is invalied")
+                print(f"[Placement-Warning]- pattern_path[{pattern_path}] is invalied, BasePattern will be Used!")
                 pattern = build_basepattern(world_size,layers,num_experts)
             else:
                 pattern = np.load(pattern_path).astype(np.int32)
             
             if pattern.shape != (world_size, layers, num_experts):
-                print(f"[Placement-Warning]- pattern.shape[{pattern.shape}] is not equals to [{(world_size, layers, num_experts)}]")
+                print(f"[Placement-Warning]- pattern.shape[{pattern.shape}] is not equals to (world_size[{world_size}], layers[{layers}], num_experts[{num_experts}]), BasePattern will be Used!")
                 pattern = build_basepattern(world_size,layers,num_experts)
             
             return pattern
