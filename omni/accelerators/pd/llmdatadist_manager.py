@@ -210,7 +210,9 @@ class LLMDataDistManager:
         link_num = 0
 
         for prefill_server_group in prefill_server_groups:
-            for decode_id, decode_server_group in enumerate(decode_server_groups):
+            for decode_server_group in decode_server_groups:
+                # todo: use the group index replace of zero.
+                decode_id = 0
                 for decode_device in decode_server_group.device_list:
                     d_rank = decode_device.rank_id
 
