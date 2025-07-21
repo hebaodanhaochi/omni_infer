@@ -27,7 +27,7 @@ class ExpertMapping:
 
         if self.placement_pattern is None:
             print("[Placement-Error]-placement_pattern is None")
-            exit(0)
+            exit(1)
 
         self._init_expert_mapping()
         self.local_expert_offsets = self._calc_expert_offset_each_layer()
@@ -127,7 +127,7 @@ class ExpertMapping:
 
         if self.placement_pattern is None:
             print("[Placement-Error]-placement_pattern is None")
-            exit(0)
+            exit(1)
 
         layer_mapping = self.placement_pattern[current_rank, layer_idx_moe]
         exists = layer_mapping[expert_id] > 0.5
@@ -169,7 +169,7 @@ class ExpertMapping:
 
         if self.placement_pattern is None:
             print("[Placement-Error]-placement_pattern is None")
-            exit(0)
+            exit(1)
 
         # static redundant num from parttern
         experts_here = self.placement_pattern[rank_device][moe_layer_idx]
@@ -231,7 +231,7 @@ class ExpertMapping:
 
         if self.placement_pattern is None:
             print("[Placement-Error]-placement_pattern is None")
-            exit(0)
+            exit(1)
 
         return self.local_expert_offsets[current_rank, layer_idx_moe].item()
 
@@ -242,7 +242,7 @@ class ExpertMapping:
 
         if self.placement_pattern is None:
             print("[Placement-Error]-placement_pattern is None")
-            exit(0)
+            exit(1)
 
         pattern = self.placement_pattern.to(dtype=torch.int64)
         redundant_expert_num = pattern.sum(dim=0)
