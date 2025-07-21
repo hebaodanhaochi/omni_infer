@@ -322,7 +322,7 @@ class FusedMoE(torch.nn.Module):
                     # topk_weights, topk_ids, _ = torch.ops.npu_inference.npu_moe_gating_top_k(
                     # Support single operator + graph mode
                     topk_weights, topk_ids, _ = torch_npu.npu_moe_gating_top_k(
-                        router_logits,
+                        router_logits.float(),
                         k=top_k,  # topk is currently 8
                         bias=e_score_correction_bias,  # float32
                         k_group=topk_group,  # fix: 4
