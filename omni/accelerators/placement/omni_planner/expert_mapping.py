@@ -22,11 +22,11 @@ class ExpertMapping:
         self.placement_pattern = self._load_placement_pattern_with_validation()
 
         self.enable_dynamic = enable_dynamic
-        self.max_redundant_per_expert = getattr(config, 'max_redundant_per_expert', None) if self.enable_dynamic else None
-        self.max_redundant_per_rank = getattr(config, 'max_redundant_per_rank', None) if self.enable_dynamic else None
+        self.max_redundant_per_expert = config.getattr('max_redundant_per_expert', None) if self.enable_dynamic else None
+        self.max_redundant_per_rank = config.getattr('max_redundant_per_rank', None) if self.enable_dynamic else None
 
         if self.placement_pattern is None:
-            print("[Placement-Error]-placement_pattern is None")
+            print("[Placement-Error]-placement_pattern is None, this is caused by ExpertMapping.__init__()._load_placement_pattern_with_validation() failed.")
             exit(1)
 
         self._init_expert_mapping()
@@ -75,16 +75,19 @@ class ExpertMapping:
         
         def try_load_or_init(pattern_path, world_size, layers, num_experts):
 
-            if not pattern_path or not os.path.exists(pattern_path):
-                print(f"[Placement-Warning]- pattern_path[{pattern_path}] is invalied, BasePattern will be Used!")
+            if pattern_path is None:
+                print(f"[Placement-Warning]: pattern_path is None, BasePattern will be Used!")
                 pattern = build_basepattern(world_size,layers,num_experts)
+                return pattern
+
+            if not os.path.exists(pattern_path):
+                raise FileNotFoundError(f"[Placement-Error]: Placement pattern file not found: {self.pattern_path}")
             else:
                 pattern = np.load(pattern_path).astype(np.int32)
             
             if pattern.shape != (world_size, layers, num_experts):
-                print(f"[Placement-Warning]- pattern.shape[{pattern.shape}] is not equals to (world_size[{world_size}], layers[{layers}], num_experts[{num_experts}]), BasePattern will be Used!")
-                pattern = build_basepattern(world_size,layers,num_experts)
-            
+                raise ValueError(f"[Placement-Error]: pattern.shape[{pattern.shape}] is not equals to (world_size[{world_size}], layers[{layers}], num_experts[{num_experts}]), BasePattern will be Used!")
+    
             return pattern
             
         try:
@@ -126,7 +129,7 @@ class ExpertMapping:
             return self._default_deployment_check(expert_id, current_rank, experts_per_rank)
 
         if self.placement_pattern is None:
-            print("[Placement-Error]-placement_pattern is None")
+            print("[Placement-Error]-placement_pattern is None, this is caused by ExpertMapping.__init__()._load_placement_pattern_with_validation() failed.")
             exit(1)
 
         layer_mapping = self.placement_pattern[current_rank, layer_idx_moe]
@@ -168,7 +171,7 @@ class ExpertMapping:
             return self.max_redundant_per_rank
 
         if self.placement_pattern is None:
-            print("[Placement-Error]-placement_pattern is None")
+            print("[Placement-Error]-placement_pattern is None, this is caused by ExpertMapping.__init__()._load_placement_pattern_with_validation() failed.")
             exit(1)
 
         # static redundant num from parttern
@@ -230,7 +233,7 @@ class ExpertMapping:
             return self.rank * self.max_num_deployed_expert_per_rank
 
         if self.placement_pattern is None:
-            print("[Placement-Error]-placement_pattern is None")
+            print("[Placement-Error]-placement_pattern is None, this is caused by ExpertMapping.__init__()._load_placement_pattern_with_validation() failed.")
             exit(1)
 
         return self.local_expert_offsets[current_rank, layer_idx_moe].item()
@@ -241,7 +244,7 @@ class ExpertMapping:
             return self.max_redundant_per_expert
 
         if self.placement_pattern is None:
-            print("[Placement-Error]-placement_pattern is None")
+            print("[Placement-Error]-placement_pattern is None, this is caused by ExpertMapping.__init__()._load_placement_pattern_with_validation() failed.")
             exit(1)
 
         pattern = self.placement_pattern.to(dtype=torch.int64)

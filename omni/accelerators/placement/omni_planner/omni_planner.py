@@ -114,6 +114,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         if hasattr(self, 'cluster_activation'):
             self.cluster_activation.stop_thread()
             del self.cluster_activation
+            time.sleep(1)
+        if hasattr(self, 'placement_manager'):
             del self.placement_manager
             time.sleep(1)
 
