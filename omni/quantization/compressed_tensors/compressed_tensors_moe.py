@@ -2,11 +2,10 @@
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
 import math
-from typing import Callable, List, Optional, Dict, Any
+from typing import Dict, Any
 import os
 
 import torch, torch_npu
-#from mindspeed.ops import quant_gmm
 
 from vllm.attention import AttentionMetadata
 from vllm.platforms import current_platform
@@ -23,11 +22,7 @@ from omni.models.common.layers.fused_moe.fused_moe import (
     fused_experts_w8a8_allgather_ep,
     fused_experts_w8a8_allgather_ep_a2
 )
-# OMNI_PLANNER: import omni planner instance, all layers share the same instance(singleton instance)
-if model_extra_config.operator_opt_config.use_omni_placement:
-    from omni_planner import OmniPlanner
 
-SUPPORTED_BITS = 8
 SEQ_SPLIT_LENGTH = 4096
 torch.npu.config.allow_internal_format = True
 

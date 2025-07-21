@@ -43,17 +43,6 @@ class AttentionMaskBuilder:
         if self.attn_mask_cache.device != device:
             self.attn_mask_cache = self.attn_mask_cache.to(device)
 
-    def get_decode_attn_mask(
-        self,
-        input_lengths: torch.tensor,
-        max_s: int,
-        dtype: torch.dtype,
-        device: torch.device,
-    ):
-        self.update_attn_cache(max_s, dtype, device)
-        return (self.attn_mask_cache.index_select(
-            0, input_lengths)[:, :max_s].view(-1, 1, max_s).contiguous())
-
     def get_attn_mask(self, max_seq_len: int, dtype: torch.dtype,
                       device: torch.device):
         self.update_attn_cache(max_seq_len, dtype, device)
