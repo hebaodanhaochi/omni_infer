@@ -10,18 +10,20 @@ from omni_planner import omni_placement
 from omni_planner.config import Config
 
 class ExpertMapping:
-    def __init__(self, config: Config, device: str = "npu", rank: int = 0, num_devices_per_host: int = 8):
+    def __init__(self, config: Config, device: str = "npu", rank: int = 0, num_devices_per_host: int = 8, enable_dynamic: bool = False):
         self.pattern_path = config.pattern_path
         self.device = device
         self.rank = rank
         self.num_devices_per_host = num_devices_per_host
         self.placement_pattern = self._load_placement_pattern_with_validation()
 
-        self.max_redundant_per_expert = getattr(config, 'max_redundant_per_expert', None)
-        self.max_redundant_per_rank = getattr(config, 'max_redundant_per_rank', None)
+        self.enable_dynamic = enable_dynamic
+        self.max_redundant_per_expert = getattr(config, 'max_redundant_per_expert', None) if self.enable_dynamic else None
+        self.max_redundant_per_rank = getattr(config, 'max_redundant_per_rank', None) if self.enable_dynamic else None
+        
         if self.placement_pattern is None:
-            print("placement pattern is empty.")
-            return
+            print("[Placement-Error]-placement_pattern is None")
+            exit(0)
         self._init_expert_mapping()
         self.local_expert_offsets = self._calc_expert_offset_each_layer()
         self.max_num_deployed_expert_per_rank = max(max(self.get_deployed_experts_per_layer()) // self.get_world_size(), 1)
@@ -93,7 +95,8 @@ class ExpertMapping:
             return self._default_deployment_check(expert_id, current_rank, experts_per_rank)
 
         if self.placement_pattern is None:
-            return self._default_deployment_check(expert_id, current_rank, experts_per_rank)
+            print("[Placement-Error]-placement_pattern is None")
+            exit(0)
 
         layer_mapping = self.placement_pattern[current_rank, layer_idx_moe]
         exists = layer_mapping[expert_id] > 0.5
@@ -134,7 +137,8 @@ class ExpertMapping:
             return self.max_redundant_per_rank
 
         if self.placement_pattern is None:
-            return 0
+            print("[Placement-Error]-placement_pattern is None")
+            exit(0)
 
         # static redundant num from parttern
         experts_here = self.placement_pattern[rank_device][moe_layer_idx]
@@ -195,7 +199,8 @@ class ExpertMapping:
             return self.rank * self.max_num_deployed_expert_per_rank
 
         if self.placement_pattern is None:
-            return current_rank * default_experts_per_rank
+            print("[Placement-Error]-placement_pattern is None")
+            exit(0)
 
         return self.local_expert_offsets[current_rank, layer_idx_moe].item()
 
@@ -205,7 +210,8 @@ class ExpertMapping:
             return self.max_redundant_per_expert
 
         if self.placement_pattern is None:
-            return 1 #only one deployment each expert
+            print("[Placement-Error]-placement_pattern is None")
+            exit(0)
 
         pattern = self.placement_pattern.to(dtype=torch.int64)
         redundant_expert_num = pattern.sum(dim=0)

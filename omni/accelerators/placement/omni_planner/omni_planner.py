@@ -71,8 +71,10 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Initialize distributed settings with fallback
         self._init_distributed(rank, world_size, num_devices_per_host)
 
+        self.enable_dynamic = getattr(self.config, 'enable_dynamic', True)
+
         # Load and validate placement pattern
-        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.num_devices_per_host)
+        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.num_devices_per_host, self.enable_dynamic)
         if (self.expert_mapping.get_world_size() != self.world_size):
             print(f"Pattern world_size should be {self.world_size}.")
         
@@ -82,7 +84,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # self.optimizers = _create_optimizers(self.config.Optimizers, self.cluster_status)
         # self.optimizer = self.optimizers[0]
         
-        self.enable_dynamic = getattr(self.config, 'enable_dynamic', True)
 
         # Initialize placement manager
         self._init_placement_manager()  
