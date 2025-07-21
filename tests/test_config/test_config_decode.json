@@ -54,7 +54,7 @@
         "use_mlaprolog": false,
         "opt_w2_scale_cast": true,
         "decode_gear_list": [
-            64
+            72
         ]
     }
 }

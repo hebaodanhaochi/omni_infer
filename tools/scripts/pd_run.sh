@@ -53,6 +53,7 @@ ADDITIONAL_CONFIG=""
 VLLM_ENABLE_MC2=0
 HCCL_BUFFSIZE=0
 HCCL_OP_EXPANSION_MODE=""
+NUM_SPECULATIVE_TOKENS=2
 
 # Help information
 print_help() {
@@ -393,6 +394,7 @@ common_operations() {
     --gpu-util "$GPU_UTIL" \
     --additional-config "$ADDITIONAL_CONFIG" \
     --enable-mtp \
+    --num-speculative-tokens "$NUM_SPECULATIVE_TOKENS" \
     --extra-args "$EXTRA_ARGS"
 }
 
