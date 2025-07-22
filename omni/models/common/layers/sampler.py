@@ -19,7 +19,6 @@ from vllm.model_executor.sampling_metadata import SamplingTensors
 from vllm.model_executor.layers.rejection_sampler import RejectionSampler as RejectionSamplerGPU
 from vllm.v1.sample.rejection_sampler import RejectionSampler as RejectionSamplerV1
 from vllm.v1.sample.ops.topk_topp_sampler import TopKTopPSampler as TopKTopPSampler
-from vllm.v1.outputs import LogprobsTensors
 from vllm.v1.outputs import SamplerOutput as SamplerOutputV1
 
 from vllm.sampling_params import SamplingType

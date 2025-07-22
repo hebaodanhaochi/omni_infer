@@ -36,7 +36,6 @@ __all__ = ['_prune_hidden_states']
 if model_extra_config.operator_opt_config.use_omni_placement:
     from omni_planner import OmniPlanner
 
-_MAX_NUM_TOKEN=100000
 UNQUANT_MODE = 0
 STATIC_QUANT_MODE = 1
 DYNAMIC_QUANT_MODE = 2

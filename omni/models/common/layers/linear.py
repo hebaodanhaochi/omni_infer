@@ -9,7 +9,6 @@ import torch
 import torch_npu
 import torch.distributed as dist
 from torch.nn.parameter import Parameter, UninitializedParameter
-# from omni.models.common.utils import is_ray_multi_servers_devices
 from omni.adaptors.vllm.distributed.communication_op import tensor_model_parallel_reduce_scatter
 
 
@@ -672,7 +671,7 @@ class RowParallelLinear(RowParallelLinearGPU):
         local_rank = get_world_group().local_rank
         torch_npu.npu.set_device(local_rank)
         default_pg = get_tp_group().device_group
-        if False: #is_ray_multi_servers_devices(self.tp_size):
+        if False:
             self.hcom_info = None
         else:
             self.hcom_info = default_pg._get_backend(torch.device(current_platform.device_type)).get_hccl_comm_name(tp_rank)

@@ -4,6 +4,7 @@
 from dataclasses import dataclass, field
 import json
 from vllm.logger import logger
+from vllm.config import get_current_vllm_config
 import omni.adaptors.vllm.envs as envs
 
 @dataclass
@@ -33,15 +34,7 @@ class ModelParallelConfig:
     
     redundancy_expert_num: int = 0
     redundancy_shared_expert_num: int = 0
-    
-@dataclass    
-class ModelProfilingConfig:
-    pass
- 
-@dataclass
-class ModelPrecisionDiffConfig:
-    pass
- 
+
 @dataclass
 class ModelOperatorOptConfig:
     enable_kv_rmsnorm_rope_cache: bool = True
@@ -69,7 +62,7 @@ class ModelOperatorOptConfig:
     use_mlaprolog: bool = False
     opt_w2_scale_cast: bool = False
     enable_mc2_v2: bool = False
-    decode_gear_list: list[int] = field(default_factory=lambda: [16])
+    decode_gear_list: list[int] = field(default_factory=lambda: [1])
     control_accept_rate: float = -1 # <0 or >1 不控制, >=0 and <=1 控制MTP开启时接受率为该值，几乎必然导致输出结果异常，仅保证只投机1个token时满足这一数值
 
     enable_round_pipeline_comm: bool = False
@@ -89,12 +82,14 @@ class ModelOperatorOptConfig:
             raise ValueError(
                 "When use_omni_placement=True, omni_placement_config_path must be provided!"
             )
+        additional_config = get_current_vllm_config().additional_config
+        if additional_config:
+            self.decode_gear_list = additional_config.get(
+                "decode_gear_list", [1])
  
 @dataclass      
 class ModelExtraConfig:
     parall_config: ModelParallelConfig = field(default_factory=ModelParallelConfig)
-    profiling_config: ModelProfilingConfig = field(default_factory=ModelProfilingConfig)
-    precision_diff_config: ModelPrecisionDiffConfig = field(default_factory=ModelPrecisionDiffConfig)
     operator_opt_config: ModelOperatorOptConfig = field(default_factory=ModelOperatorOptConfig)
     model_extra_cfg_path: str = ""
     

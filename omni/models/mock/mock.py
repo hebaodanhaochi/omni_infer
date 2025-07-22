@@ -28,13 +28,11 @@ Features:
   is enabled. In particular, no sleep can be performed in torch.compile.
 """
 
-from vllm import ModelRegistry
 import inspect
 
-from typing import Any, Dict, Optional, Union, List
+from typing import Optional, Union, List
 from filelock import FileLock
 import json
-import io
 import base64
 import os
 import numpy
@@ -45,14 +43,11 @@ import torch
 from torch import nn
 from vllm.attention import AttentionMetadata
 from vllm.distributed import (
-    get_dp_group,
     get_pp_group,
-    get_tensor_model_parallel_world_size,
     get_tp_group,
-    tensor_model_parallel_all_reduce,
 )
 from vllm.sequence import IntermediateTensors
-from vllm.forward_context import ForwardContext, get_forward_context
+from vllm.forward_context import get_forward_context
 
 from vllm.logger import logger
 

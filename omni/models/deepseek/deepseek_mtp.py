@@ -3,37 +3,30 @@
 
 from typing import Iterable, List, Optional, Tuple, Set
 
-import os
-import numpy as np
 import torch
 import torch.nn as nn
-from torch import Tensor
- 
-from vllm.config import CacheConfig, QuantizationConfig, VllmConfig
+
+from vllm.config import CacheConfig, QuantizationConfig
 from vllm.attention.backends.abstract import AttentionMetadata
 from vllm.distributed.communication_op import tensor_model_parallel_all_gather
- 
-from vllm.model_executor.models.utils import (
-    PPMissingLayer, 
-    is_pp_missing_parameter, 
-    make_layers, 
-    make_empty_intermediate_tensors_factory,
-)
+
+from vllm.model_executor.models.utils import is_pp_missing_parameter
 from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.sequence import IntermediateTensors
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.model_executor.layers.sampler import Sampler
-from .deepseek_v3 import DeepseekDecoderLayer
+if os.getenv("ASCEND_PLATFORM", "A3")=="A2":
+    from .deepseek_v3_a2 import DeepseekDecoderLayer
+else:
+    from .deepseek_v3 import DeepseekDecoderLayer
  
 from vllm.distributed.parallel_state import (
     get_tensor_model_parallel_rank,
     get_tensor_model_parallel_world_size,
 )
- 
- 
- 
+
 from transformers import PretrainedConfig
- 
+
 from omni.models.common.layers.layernorm import RMSNorm #zxp: not use
 from omni.models.common.layers.vocab_parallel_embedding import (
     ParallelLMHead, 
@@ -44,7 +37,7 @@ from omni.models.common.layers.logits_processor import _prune_hidden_states
 from omni.models.common.layers.logits_processor import LogitsProcessor
 from omni.models.common.config.model_config import model_extra_config
 from omni.adaptors.vllm.worker.npu_model_runner import GraphCompileConfiguration 
- 
+
 class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
     def __init__(self,
                  config: PretrainedConfig,
@@ -126,11 +119,11 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
             attn_metadata=attn_metadata,
             residual=None
         )
- 
+
         hidden_states, _ = self.shared_head["norm"](encoded_states, residual)
- 
+
         hidden_states = tensor_model_parallel_all_gather(hidden_states, dim=0)
- 
+
         if attn_metadata is None:
             logits = self.compute_lmhead(self.shared_head['head'], hidden_states[-1:, ...], None)
         else:
@@ -140,7 +133,7 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
             return logits, hidden_states
         else:
             return logits
- 
+
     def compute_lmhead(
             self,
             lm_head: VocabParallelEmbedding,
@@ -150,18 +143,18 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
     ) -> Optional[torch.Tensor]:
         if prefill_padding_or_selected_indices is not None:
             hidden_states = _prune_hidden_states(hidden_states, prefill_padding_or_selected_indices)
- 
+
         # Get the logits for the next tokens.
         if model_extra_config.parall_config.dp_size > 1:
             logits = self.logits_processor._get_logits_decode(hidden_states, lm_head, embedding_bias)
         else:
             logits = self.logits_processor._get_logits(hidden_states, lm_head, embedding_bias)
         return logits
- 
+
     @property
     def sampler(self):
         return self.greedy_sampler
- 
+
     def compute_logits(
             self,
             hidden_states: torch.Tensor,
@@ -169,16 +162,16 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
     ) -> torch.Tensor:
         logits = self.logits_processor(self.shared_head["head"], hidden_states, sampling_metadata)
         return logits
- 
+
     def load_weights(self, weights: Iterable[Tuple[str,
                                                    torch.Tensor]], layer_idx: int = 61) -> Set[str]:
- 
+
         stacked_params_mapping = [
             # 字段说明: (param_name, shard_name, shard_id)
             ("gate_up_proj", "gate_proj", 0),
             ("gate_up_proj", "up_proj", 1),
         ]
- 
+
         # Params for weights, fp8 weight scales, fp8 activation scales
         # 字段说明: (param_name, weight_name, expert_id, shard_id)
         expert_params_mapping = FusedMoE.make_expert_params_mapping(
@@ -186,7 +179,7 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
             ckpt_down_proj_name="down_proj",
             ckpt_up_proj_name="up_proj",
             num_experts=self.config.n_routed_experts)
- 
+
         params_dict = dict(self.named_parameters())
         loaded_params: Set[str] = set()
         for name, loaded_weight in weights:
@@ -204,7 +197,7 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
                     name = "decoderlayer." + name
             else:
                 continue
- 
+
             for (param_name, weight_name, shard_id) in stacked_params_mapping:
                 # Skip non-stacked layers and experts (experts handled below).
                 if weight_name not in name:
@@ -221,7 +214,7 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
                 # Skip loading extra bias for GPTQ models.
                 if name.endswith(".bias") and name not in params_dict:
                     continue
- 
+
                 if is_pp_missing_parameter(name, self):
                     continue
  
@@ -237,10 +230,10 @@ class DeepseekV3MTP(nn.Module, GraphCompileConfiguration):
                     if weight_name not in name:
                         continue
                     name = name.replace(weight_name, param_name)
- 
+
                     if is_pp_missing_parameter(name, self):
                         continue
- 
+
                     if name not in params_dict:
                         continue
                     param = params_dict[name]
@@ -281,7 +274,7 @@ class DeepseekV3MTPDuo(DeepseekV3MTP):
                         quant_config=quant_config,
                         prefix=prefix,
                         layer_index=layer_index)
-    
+
     def load_weights(self, weights: Iterable[Tuple[str,
                                                    torch.Tensor]], layer_idx: int = 62) -> Set[str]:
         super().load_weights(weights=weights, layer_idx=layer_idx)
@@ -299,7 +292,7 @@ class DeepseekV3MTPTres(DeepseekV3MTP):
                         quant_config=quant_config,
                         prefix=prefix,
                         layer_index=layer_index)
-    
+
     def load_weights(self, weights: Iterable[Tuple[str,
                                                    torch.Tensor]], layer_idx: int = 63) -> Set[str]:
         super().load_weights(weights=weights, layer_idx=layer_idx)

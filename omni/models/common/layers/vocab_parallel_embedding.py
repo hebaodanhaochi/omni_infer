@@ -12,8 +12,6 @@ from vllm.model_executor.layers.vocab_parallel_embedding import (
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig, QuantizeMethodBase, method_has_implemented_embedding)
 
-
-
 from vllm.model_executor.utils import set_weight_attrs
 
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,
