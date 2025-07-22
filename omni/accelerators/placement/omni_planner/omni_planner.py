@@ -68,7 +68,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Load configuration
         self.config = Config(config_file)
         self.device = torch.device(device)
-        self.max_moe_layer_num = self.config.get("max_moe_layer_num",None)
+        self.max_moe_layer_num = self.config.getattr("max_moe_layer_num",None)
         if self.max_moe_layer_num is None:
             print(f"[Placement-Error]-max_moe_layer_num is not defined in config.yaml")
             exit(1)
