@@ -92,7 +92,9 @@ class ClusterActivation {
     void init_activation_hbm();
     void free_activation_hbm();
     bool is_enbale_dump() const { return enable_dump_; }
-
+    void dumpActivationCounts(size_t dump_count, int64_t* total_count_ptr, int64_t* last_count_ptr);
+    void collect_wrapper();
+    
   public:
     ClusterActivation(Tensor npu_count, int64_t max_activation_count,
                       size_t num_layers, size_t num_deploy_experts_per_rank,
