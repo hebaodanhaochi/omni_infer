@@ -316,7 +316,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             init_dram_weights(moe_weights, param_dict, first_k_dense_replace,init_shm=False)
 
     def record_activation(self, layer_idx_moe, expert_token_num, is_prefill):
-        if self.enable_dump and layer_idx_moe < 58:
+        if  layer_idx_moe < 58:
             if is_prefill:
                 self.npu_activation_count[layer_idx_moe:layer_idx_moe+1] = (self.npu_activation_count[layer_idx_moe:layer_idx_moe+1]+expert_token_num[None]) % self.max_activation_count
             else:
