@@ -4,7 +4,6 @@
 from dataclasses import dataclass, field
 import json
 from vllm.logger import logger
-from vllm.config import get_current_vllm_config
 import omni.adaptors.vllm.envs as envs
 
 @dataclass
@@ -62,7 +61,7 @@ class ModelOperatorOptConfig:
     use_mlaprolog: bool = False
     opt_w2_scale_cast: bool = False
     enable_mc2_v2: bool = False
-    decode_gear_list: list[int] = field(default_factory=lambda: [1])
+    decode_gear_list: list[int] = field(default_factory=lambda: [16])
     control_accept_rate: float = -1 # <0 or >1 不控制, >=0 and <=1 控制MTP开启时接受率为该值，几乎必然导致输出结果异常，仅保证只投机1个token时满足这一数值
 
     enable_round_pipeline_comm: bool = False
@@ -82,10 +81,6 @@ class ModelOperatorOptConfig:
             raise ValueError(
                 "When use_omni_placement=True, omni_placement_config_path must be provided!"
             )
-        additional_config = get_current_vllm_config().additional_config
-        if additional_config:
-            self.decode_gear_list = additional_config.get(
-                "decode_gear_list", [1])
  
 @dataclass      
 class ModelExtraConfig:
