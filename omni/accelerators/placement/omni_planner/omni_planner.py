@@ -167,7 +167,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         )
 
     def start_dynamic_optimize_expert_load_balance(self):
-        is_thread_required = self.enable_dynamic or self.enable_dump
+        is_thread_required = self.enable_dynamic
         if is_thread_required:
             self.placement_manager.start_thread()
 
@@ -203,7 +203,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         return self.selector[layer_idx_moe]
 
     # @calculate_time
-    def place_experts(self, layer_idx_moe: Optional[int] = None) :
+    def place_experts(self, step, layer_idx_moe: Optional[int] = None) :
         """Dynamically places expert weights across ranks based on activation status.
 
         Args:
@@ -217,6 +217,8 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         """
         if self.enable_dynamic:
             omni_placement.do_placement_optimizer(self.placement_manager)
+        else:
+           self.dump(step)
 
     def plan(
         self,
@@ -305,7 +307,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         return self.expert_mapping.get_num_of_redundant_experts(moe_layer_idx, num_expert_per_device_origin, rank_device)
 
     def init_dram_weights(self, param_dict, first_k_dense_replace=3):
-        is_thread_required = self.enable_dynamic or self.enable_dump
+        is_thread_required = self.enable_dynamic
         if is_thread_required:
             moe_weights = self.placement_manager.get_moe_weights()
             init_dram_weights(moe_weights, param_dict, first_k_dense_replace,init_shm=False)
@@ -317,6 +319,46 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             else:
                 with tng.scope.npu_stream_switch('21'):
                     self.npu_activation_count[layer_idx_moe:layer_idx_moe+1] = (self.npu_activation_count[layer_idx_moe:layer_idx_moe+1]+expert_token_num[None]) % self.max_activation_count
+
+    def dump(self, step):
+        enable_dump = self.enable_dump
+        dump_dir = getattr(self.config, 'dump_dir', None)
+        if not enable_dump:
+            if dump_dir is not None:
+                print(f"Warning: dump_dir is setting to {dump_dir}, If You Want to Dump Experts Activation Pls set enable_dump to True")
+            return
+        if dump_dir is None:
+            raise RuntimeError("dump_dir must not be None, Pls Set dump_dir")
+
+        if step==0:
+            self.cluster_activation.stopDump()
+            if not hasattr(self, "prefill_count"):
+                # 属性不存在，初始化为 0
+                self.prefill_count  = 0
+            if not hasattr(self, "last_npu_activation_count"):
+                self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
+
+        if step==0 or step==1:
+            self.prefill_count  += 1
+            prefill_dump_dir = os.path.join(dump_dir, "prefill")
+            os.makedirs(prefill_dump_dir, exist_ok=True)
+            file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
+            npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
+            # 打开文件进行写入
+            with open(file_path, 'w') as f:
+                # 遍历每一行
+                for row in npu_activation_count:
+                    # 将每一行的元素转换为字符串，用 \t 分隔
+                    row_str = '\t'.join(str(x.item()) for x in row)
+                    # 写入一行并添加 \n
+                    f.write(row_str + '\n')
+
+        elif step >=32:
+            decoder_dump_dir = os.path.join(dump_dir, "decoder")
+            os.makedirs(decoder_dump_dir, exist_ok=True)
+            self.cluster_activation.setDumpDir(decoder_dump_dir)
+
+        self.last_npu_activation_count = self.npu_activation_count.clone() # 置到最新的激活值
 
 # Example usage
 if __name__ == "__main__":

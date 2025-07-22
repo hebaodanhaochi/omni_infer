@@ -74,6 +74,7 @@ class ClusterActivation {
     void *last_count_ptr_;
     void *delta_experts_counts_;
     std::vector<ExpertActivation> all_logit_experts_activation_;
+    bool enable_dynamic_ = false;
 
     enum ThreadState {
         INIT,
@@ -120,7 +121,7 @@ class ClusterActivation {
     }
     size_t get_rank() const { return rank_; }
     size_t get_world_size() const { return world_size_; }
-    void set_params(size_t num_experts);
+    void set_params(size_t num_experts, bool enable_dynamic);
     int64_t getLogitExpertShiftActivateion(int32_t layer_id, int32_t expert_id,
                                            int this_expert_deployed_num);
     void updateShiftWindows(PlacementMapping *placement_mapping);

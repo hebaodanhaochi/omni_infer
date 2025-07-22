@@ -82,14 +82,17 @@ ClusterActivation::ClusterActivation(Tensor npu_count,
     total_count_ptr_ = malloc(total_size);
     memset(total_count_ptr_, 0, total_size);
 
+    last_count_ptr_ = malloc(total_size);
+    memset(last_count_ptr_, 0, total_size);
+
     thread_state_ = ThreadState::INIT;
 
     // 启动线程监听并更新专家激活信息
-    // start_thread();  //合并到placement_manager
+    start_thread();
 }
 
 ClusterActivation::~ClusterActivation() {
-    // stop_thread(); // 析构时安全关闭线程
+    stop_thread(); // 析构时安全关闭线程
     if (act_shm_ptr_) {
         munmap(act_shm_ptr_, act_shm_size_);
         shm_unlink(act_shm_name_.c_str());
@@ -104,8 +107,9 @@ ClusterActivation::~ClusterActivation() {
     free(delta_experts_counts_);
 }
 
-void ClusterActivation::set_params(size_t num_experts) {
+void ClusterActivation::set_params(size_t num_experts, bool enable_dynamic) {
     num_experts_ = num_experts;
+    enable_dynamic_ = enable_dynamic;
     all_logit_experts_activation_.resize(num_layers_ * num_experts_);
 }
 
@@ -155,6 +159,10 @@ void ClusterActivation::start_thread() {
     // TODO: 两个版本后废弃
     assert(thread_state_ == ThreadState::INIT);
     thread_state_ = ThreadState::RUNNING;
+    if (!enable_dynamic_)
+    {
+        thread_ = std::thread(&ClusterActivation::collect_wrapper, this);
+    }    
 }
 
 void ClusterActivation::stop_thread() {
@@ -162,6 +170,71 @@ void ClusterActivation::stop_thread() {
     if (thread_.joinable()) {
         thread_.join();
     }
+}
+
+void ClusterActivation::dumpActivationCounts(size_t dump_count, int64_t* total_count_ptr, int64_t* last_count_ptr) {
+    if (dump_dir_.empty()) {
+        std::cerr << "Dump directory not set. Use setDumpDir first." << std::endl;
+        return;
+    }
+
+    std::string filename = dump_dir_ + "/activation_counts_recordstep_" + std::to_string(dump_count) + "_rank_"+std::to_string(get_rank())+".txt";
+    std::ofstream outFile(filename);
+    if (!outFile.is_open()) {
+        std::cerr << "Failed to open file for writing: " << filename << std::endl;
+        return;
+    }
+
+    std::ostringstream oss;
+    for (size_t i = 0; i < num_layers_; ++i) {
+        for (size_t j = 0; j < num_deploy_experts_; ++j) {
+            size_t index = i * num_deploy_experts_ + j;
+            int64_t countDiff = total_count_ptr[index] - last_count_ptr[index];
+            oss << countDiff << "\t";
+        }
+        oss << std::endl;
+    }
+
+    outFile << oss.str();
+    outFile.close();
+}
+
+void ClusterActivation::collect_wrapper() {
+    aclInit(NULL); // 初始化 ACL
+    aclrtContext context;
+    aclrtCreateContext(&context, 0);
+    aclrtSetCurrentContext(context);
+
+    size_t dump_count = 0;
+    while(thread_state_ == ThreadState::RUNNING) {
+        aclError ret = npu_count_.to_host(total_count_ptr_);
+        if (ret != ACL_ERROR_NONE) {
+            throw std::runtime_error("aclrtMemcpy failed, error code: " + std::to_string(ret));
+        }
+        int64_t* total_count_ptr = static_cast<int64_t*>(total_count_ptr_);
+        int64_t* last_count_ptr = static_cast<int64_t*>(last_count_ptr_);
+
+        if (is_enbale_dump()){
+            dump_count += 1;
+            dumpActivationCounts(dump_count,total_count_ptr,last_count_ptr);
+        }
+
+        for (size_t layer = 0; layer < get_num_layers(); ++layer) {
+            for (size_t expert = 0; expert < get_num_deploy_experts(); ++expert){
+                size_t idx = layer*get_num_deploy_experts()+expert;
+                int64_t count =total_count_ptr[idx] - last_count_ptr[idx];
+                if (count>0){
+                    // collect_activation(layer,expert,count); 
+                    last_count_ptr[idx] = total_count_ptr[idx];
+                }
+                else if (count<0){
+                    throw std::runtime_error("npu count value is less than last time value: "+std::to_string(total_count_ptr[idx])+"/ "+ std::to_string(last_count_ptr[idx]) + " on layer: "+std::to_string(layer)+"/"+std::to_string(get_num_layers())+" local_deploy expert idx: "+ std::to_string(expert)+"/"+std::to_string(get_num_deploy_experts())+" global index is: "+ std::to_string(idx)+" rank: "+ std::to_string(rank_));
+                }
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(config.activation_quiesce)); // Run every 5s
+    }
+    thread_state_ = ThreadState::STOPPED;
 }
 
 void ClusterActivation::dumpActivationCountsPerRank(size_t dump_count,

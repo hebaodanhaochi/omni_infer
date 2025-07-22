@@ -115,8 +115,12 @@ Placement::Placement(int rank, int world_size, int num_devices_per_host,
       mapping_(placement_mapping), enable_dynamic_(enable_dynamic) {
 
     // Initialize components immediately
-    initialize_components(root_info);
-    activations_->set_params(num_experts_);
+    if (enable_dynamic)
+    {
+        initialize_components(root_info);
+    }
+    
+    activations_->set_params(num_experts_, enable_dynamic);
     is_layer_update.resize(num_layers_, false);
 
     // Start a separate thread to check shared memory weights
