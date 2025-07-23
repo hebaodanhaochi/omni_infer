@@ -8,9 +8,9 @@ class CodeartsConfig:
     IAM_USER_NAME = "Campaign_Mgmt_2012"
     PROJECT_ID = "089220b53fa540198192cad8383cc5ab"  # 持续集成管理系统项目id
     if os.getenv("pipeline_id"):
-        PIPELINE_ID = os.getenv("pipeline_id")
+        PIPELINE_ID = os.getenv("pipeline_id")    # Omni-Infer-Gate流水线id
     else:
-        PIPELINE_ID = "2030fd35805646e88c059c3371eb003e"  # Omni-Infer-Gate流水线id
+        PIPELINE_ID = "2030fd35805646e88c059c3371eb003e"
 
 
 class GiteeConfig:

@@ -39,7 +39,7 @@ def pre_ci_process(merge_id):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument("--pipeline_run_id", type=str,
-                        default="854b2a3a172f4547af13782cc8ba8c17")
+                        default="b56c4975eeef414e86bdb8e988920704")
     parser.add_argument("--merge_id", type=str,
                         help="MR Id or PR id", default="1")
     args, _ = parser.parse_known_args()

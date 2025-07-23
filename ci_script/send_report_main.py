@@ -8,12 +8,14 @@ import urllib3
 import ast
 
 from utils.configs import CodeartsConfig, GiteeConfig, NEED_REPORT_CI_JOBS
-from utils.obs_tool import upload, get_download_url
+from utils.obs_tool import ObsTool
 from check_runs2 import create_check, update_check
 from web_request_process.gitee_process import GiteePrLabelProcess, GiteePrCommentProcess, GiteePrPiplineLabel, GiteePrInfoProcess
 from web_request_process.jenkins_process import JenkinsJobProcess
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+SMOKE_JOB_NAME = "SMOKE"
 
 
 def get_token():
@@ -53,16 +55,30 @@ def get_log(job_name, job_number, params):
     """
     获取Jenkins log转存到执行机；上传log到obs；获取分享下载链接
     """
+    print(f"获取{job_name}的Jenkins log...")
     local_log_save_path = os.path.join(params.project_dir, params.pipeline_number, "logs", job_name)
-    #TODO
-    obs_log_save_path = os.path.join("", params.pipeline_number, "logs", job_name)
+    local_jenkins_log_path = os.path.join(local_log_save_path, f"{job_name}_{job_number}_console.log")
     jenkins_job = JenkinsJobProcess(job_name, job_number)
-    jenkins_job.save_log(local_log_save_path)
-    upload(local_log_save_path, obs_log_save_path)
-    return get_download_url(obs_log_save_path)
+    jenkins_job.save_log(local_jenkins_log_path)
+
+    # 冒烟有多个log，打包成zip
+    log_zip_path = f"{local_log_save_path}.zip"
+    os.system(f"zip -r {log_zip_path} {local_log_save_path}/")
+    
+    obs_log_save_path = os.path.join(params.pipeline_number, "logs", job_name)
+    obs_tool = ObsTool(job_name, params.pipeline_number)
+    obs_tool.upload(local_log_save_path, obs_log_save_path)
+    return obs_tool.get_download_url(obs_log_save_path)
 
 
-
+def get_job_number(params, jenkins_job_name):
+    """
+    读取机器上指定路径的文件，获取流水线执行号对应的Jenkins任务id
+    """
+    data_info_file_path = os.path.join(params.project_dir, params.pipeline_number, "json_info", f"{jenkins_job_name}.json")
+    with open(data_info_file_path, "r") as f:
+        data_info = json.load(f)
+    return data_info.get("number")
 
 
 def get_ci_report_process(pipeline_status_response, merge_id, current_stage_name, params):
@@ -125,7 +141,8 @@ def get_ci_report_process(pipeline_status_response, merge_id, current_stage_name
     table_str = "<table><tr><th>阶段</th><th>结果</th><th>日志链接</th></tr>"
     for _, v in result_dict.items():
         # TODO
-        table_str += f"<tr><td>{v[0].report_name}</td><td>{map_dict.get(v[-1])}</td><td>{get_log(v[0].jenkins_job_name, get_job_number(), params)}</td></tr>"
+        log_url = get_log(v[0].jenkins_job_name, get_job_number(params, v[0].jenkins_job_name), params)
+        table_str += f"<tr><td>{v[0].report_name}</td><td>{map_dict.get(v[-1])}</td><td>{log_url}</td></tr>"
 
     # 如果上报report时，不处于最后一个stage，需要把后面的stage的门禁状态改成跳过/未执行
     not_run_stages = list(NEED_REPORT_CI_JOBS.keys())[(stage_index + 1):]
@@ -242,12 +259,12 @@ def send_gitee_comment_and_change_label(merge_id, pipeline_run_id, status, statu
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument("--pipeline_run_id", type=str,
-                        default="854b2a3a172f4547af13782cc8ba8c17")
+                        default="b56c4975eeef414e86bdb8e988920704")
     parser.add_argument("--merge_id", type=str,
                         help="MR Id or PR id", default="1")
     # 可以传入列表形态字符串，传入时需要按执行顺序传，添加门禁检查项只添加最后一个stage，也就是当前所在的stage。输出report时输出所有的
-    parser.add_argument("--stage_name", type=str, default="LLT")
-    parser.add_argument("--pipeline_number", type=str, default="")
+    parser.add_argument("--stage_name", type=str, default="SMOKE")
+    parser.add_argument("--pipeline_number", type=str, default="206")
     parser.add_argument("--project_dir", type=str, default="/data/CI/Code")
     args, _ = parser.parse_known_args()
     print("开始添加标签扫描任务状态过程...")
