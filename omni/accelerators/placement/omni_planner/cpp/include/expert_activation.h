@@ -72,6 +72,7 @@ class ClusterActivation {
     Tensor *expert_activation_counts_ = nullptr; // activation all rank reduced
     void *deployed_experts_counts_host_;
     void *last_count_ptr_;
+    void *last_count_ptr_this_rank_;
     void *delta_experts_counts_;
     std::vector<ExpertActivation> all_logit_experts_activation_;
 

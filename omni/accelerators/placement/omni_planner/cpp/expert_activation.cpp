@@ -82,8 +82,8 @@ ClusterActivation::ClusterActivation(Tensor npu_count,
     total_count_ptr_ = malloc(total_size);
     memset(total_count_ptr_, 0, total_size);
 
-    last_count_ptr_ = malloc(total_size);
-    memset(last_count_ptr_, 0, total_size);
+    last_count_ptr_this_rank_ = malloc(total_size);
+    memset(last_count_ptr_this_rank_, 0, total_size);
 
     thread_state_ = ThreadState::INIT;
 }
@@ -100,6 +100,7 @@ ClusterActivation::~ClusterActivation() {
     }
     free(total_count_ptr_);
     free(last_count_ptr_);
+    free(last_count_ptr_this_rank_);
     free(deployed_experts_counts_host_);
     free(delta_experts_counts_);
 }
@@ -204,7 +205,7 @@ void ClusterActivation::collect_wrapper() {
             throw std::runtime_error("aclrtMemcpy failed, error code: " + std::to_string(ret));
         }
         int64_t* total_count_ptr = static_cast<int64_t*>(total_count_ptr_);
-        int64_t* last_count_ptr = static_cast<int64_t*>(last_count_ptr_);
+        int64_t* last_count_ptr = static_cast<int64_t*>(last_count_ptr_this_rank_);
 
         if (is_enbale_dump()){
             dump_count += 1;

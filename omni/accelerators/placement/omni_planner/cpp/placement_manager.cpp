@@ -114,15 +114,15 @@ Placement::Placement(int rank, int world_size, int num_devices_per_host,
       num_devices_per_host_(num_devices_per_host), activations_(activations),
       mapping_(placement_mapping), enable_dynamic_(enable_dynamic) {
 
+    num_layers_ = mapping_->get_num_layers();
+    num_experts_ = mapping_->get_num_experts();
+    num_deploy_experts_ = mapping_->get_num_deploy_experts();
+    num_deploy_experts_per_rank_ = num_deploy_experts_ / world_size_;        
     // Initialize components immediately
     if (enable_dynamic)
     {
         initialize_components(root_info);
     }
-    num_layers_ = mapping_->get_num_layers();
-    num_experts_ = mapping_->get_num_experts();
-    num_deploy_experts_ = mapping_->get_num_deploy_experts();
-    num_deploy_experts_per_rank_ = num_deploy_experts_ / world_size_;
 
     activations_->set_params(num_experts_);
     is_layer_update.resize(num_layers_, false);
