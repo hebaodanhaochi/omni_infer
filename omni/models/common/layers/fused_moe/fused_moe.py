@@ -640,7 +640,7 @@ def moe_infer_fusion(layer, x, topk_ids, topk_weight, w1, w2, w1_scale, w2_scale
         per_token_scales=gathered_pertoken_scale
     )
     group_list = tokens_per_local_expert.to(torch.int64)
-    if model_extra_config.operator_opt_config.use_omni_placement and layer.planner.enable_dump and layer.moe_layer_idx < 58:
+    if model_extra_config.operator_opt_config.use_omni_placement:
         layer.planner.record_activation(layer.moe_layer_idx, group_list, is_prefill)
         
     hidden_states_ordered_by_experts = gmm_expert(hidden_states_sorted_by_experts, tokens_per_local_expert.to(torch.int64), w1, w2, w1_scale, w2_scale, gathered_pertoken_scale, None, warm_up)
@@ -728,14 +728,14 @@ def fused_experts_w8a8_moe_dispatch_combine(layer: torch.nn.Module,
         })
 
         if model_extra_config.operator_opt_config.enable_mc2_v2:
-            output = torch_npu.npu_moe_distribute_dispatc_v2(**kwargs)
+            output = torch_npu.npu_moe_distribute_dispatch_v2(**kwargs)
         else:
             output = torch_npu.npu_moe_distribute_dispatch(**kwargs)
         expand_x, dynamic_scale, expand_idx, expert_token_nums, ep_recv_counts = output[0:5]
 
         group_list = expert_token_nums.to(torch.int64)
 
-        if model_extra_config.operator_opt_config.use_omni_placement and is_route_expert and layer.planner.enable_dump and layer.moe_layer_idx < 58:
+        if model_extra_config.operator_opt_config.use_omni_placement and is_route_expert:
             layer.planner.record_activation(layer.moe_layer_idx, group_list, is_prefill)
 
         if shared_expert_rank_num > 0 and global_rank // experts_tp_size < shared_expert_rank_num:
@@ -774,6 +774,8 @@ def fused_experts_w8a8_moe_dispatch_combine(layer: torch.nn.Module,
         kwargs.update(stage3_kwargs)
 
         if model_extra_config.operator_opt_config.enable_mc2_v2:
+            expand_idx = kwargs.pop('expand_idx', None)
+            kwargs['assist_info_for_combine'] = expand_idx
             hidden_states_route = torch_npu.npu_moe_distribute_combine_v2(**kwargs)
         else:
             hidden_states_route = torch_npu.npu_moe_distribute_combine(**kwargs)
