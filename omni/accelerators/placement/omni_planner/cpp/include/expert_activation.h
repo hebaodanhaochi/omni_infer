@@ -74,7 +74,6 @@ class ClusterActivation {
     void *last_count_ptr_;
     void *delta_experts_counts_;
     std::vector<ExpertActivation> all_logit_experts_activation_;
-    bool enable_dynamic_ = false;
 
     enum ThreadState {
         INIT,
@@ -94,7 +93,7 @@ class ClusterActivation {
     bool is_enbale_dump() const { return enable_dump_; }
     void dumpActivationCounts(size_t dump_count, int64_t* total_count_ptr, int64_t* last_count_ptr);
     void collect_wrapper();
-    
+
   public:
     ClusterActivation(Tensor npu_count, int64_t max_activation_count,
                       size_t num_layers, size_t num_deploy_experts_per_rank,
@@ -123,7 +122,7 @@ class ClusterActivation {
     }
     size_t get_rank() const { return rank_; }
     size_t get_world_size() const { return world_size_; }
-    void set_params(size_t num_experts, bool enable_dynamic);
+    void set_params(size_t num_experts);
     int64_t getLogitExpertShiftActivateion(int32_t layer_id, int32_t expert_id,
                                            int this_expert_deployed_num);
     void updateShiftWindows(PlacementMapping *placement_mapping);

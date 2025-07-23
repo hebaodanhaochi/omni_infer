@@ -107,9 +107,8 @@ ClusterActivation::~ClusterActivation() {
     free(delta_experts_counts_);
 }
 
-void ClusterActivation::set_params(size_t num_experts, bool enable_dynamic) {
+void ClusterActivation::set_params(size_t num_experts) {
     num_experts_ = num_experts;
-    enable_dynamic_ = enable_dynamic;
     all_logit_experts_activation_.resize(num_layers_ * num_experts_);
 }
 
@@ -159,7 +158,7 @@ void ClusterActivation::start_thread() {
     // TODO: 两个版本后废弃
     assert(thread_state_ == ThreadState::INIT);
     thread_state_ = ThreadState::RUNNING;
-    if (!enable_dynamic_)
+    if (is_enbale_dump())
     {
         thread_ = std::thread(&ClusterActivation::collect_wrapper, this);
     }    
@@ -220,8 +219,8 @@ void ClusterActivation::collect_wrapper() {
         }
 
         for (size_t layer = 0; layer < get_num_layers(); ++layer) {
-            for (size_t expert = 0; expert < get_num_deploy_experts(); ++expert) {
-                size_t idx = layer * get_num_deploy_experts() + expert;
+            for (size_t expert = 0; expert < get_num_deploy_experts_per_rank(); ++expert) {
+                size_t idx = layer * get_num_deploy_experts_per_rank() + expert;
                 int64_t count = total_count_ptr[idx] - last_count_ptr[idx];
                 if (count > 0) {
                     last_count_ptr[idx] = total_count_ptr[idx];
@@ -232,7 +231,7 @@ void ClusterActivation::collect_wrapper() {
                         std::to_string(layer) + "/" +
                         std::to_string(get_num_layers()) + " local_deploy expert idx: " + 
                         std::to_string(expert) + "/" +
-                        std::to_string(get_num_deploy_experts()) + " global index is: " + 
+                        std::to_string(get_num_deploy_experts_per_rank()) + " global index is: " + 
                         std::to_string(idx) + " rank: " + 
                         std::to_string(rank_));
                 }

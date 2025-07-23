@@ -147,6 +147,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             dtype=torch.int64
         )
         self.max_activation_count = int(1e16)
+        torch.npu.synchronize()
 
         self.cluster_activation = create_cluster_activation(
             self.rank,
@@ -203,7 +204,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         return self.selector[layer_idx_moe]
 
     # @calculate_time
-    def place_experts(self, step, layer_idx_moe: Optional[int] = None) :
+    def place_experts(self, layer_idx_moe: Optional[int] = None) :
         """Dynamically places expert weights across ranks based on activation status.
 
         Args:
@@ -217,8 +218,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         """
         if self.enable_dynamic:
             omni_placement.do_placement_optimizer(self.placement_manager)
-        elif self.enable_dump:
-           self.dump(step)
 
     def plan(
         self,
@@ -321,12 +320,9 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
                     self.npu_activation_count[layer_idx_moe:layer_idx_moe+1] = (self.npu_activation_count[layer_idx_moe:layer_idx_moe+1]+expert_token_num[None]) % self.max_activation_count
 
     def dump(self, step):
-        enable_dump = self.enable_dump
-        dump_dir = getattr(self.config, 'dump_dir', None)
-        if not enable_dump:
-            if dump_dir is not None:
-                print(f"Warning: dump_dir is setting to {dump_dir}, If You Want to Dump Experts Activation Pls set enable_dump to True")
+        if not self.enable_dump:
             return
+        dump_dir = getattr(self.config, 'dump_dir', None)
         if dump_dir is None:
             raise RuntimeError("dump_dir must not be None, Pls Set dump_dir")
 
