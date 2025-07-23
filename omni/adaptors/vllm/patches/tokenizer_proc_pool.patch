@@ -126,7 +126,7 @@ index f9eebde37..c7a00cb3c 100644
 +                initializer=self._init_proc_tokenizer,
 +                initargs=(model_config.tokenizer, model_config.tokenizer_mode, model_config.trust_remote_code,
 +                    model_config.tokenizer_revision, model_config.truncation_side, model_config.max_model_len,
-+                    self.do_lower_case,core_queue))
++                    self.do_lower_case, core_queue))
 +            self._tokenize_prompt_input_or_inputs_async_proc_pool = make_async(
 +                self._tokenize_prompt_input_or_inputs_proc_pool,
 +                executor=self._tokenizer_proc_pool_executor
