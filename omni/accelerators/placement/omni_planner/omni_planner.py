@@ -217,7 +217,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         """
         if self.enable_dynamic:
             omni_placement.do_placement_optimizer(self.placement_manager)
-        else:
+        elif self.enable_dump:
            self.dump(step)
 
     def plan(
@@ -330,14 +330,14 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         if dump_dir is None:
             raise RuntimeError("dump_dir must not be None, Pls Set dump_dir")
 
-        if step==0:
+        if step == 0:
             self.cluster_activation.stopDump()
             if not hasattr(self, "prefill_count"):
                 self.prefill_count  = 0
             if not hasattr(self, "last_npu_activation_count"):
                 self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
 
-        if step==0 or step==1:
+        if step == 0 or step == 1:
             self.prefill_count  += 1
             prefill_dump_dir = os.path.join(dump_dir, "prefill")
             os.makedirs(prefill_dump_dir, exist_ok=True)
@@ -349,7 +349,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
                     row_str = '\t'.join(str(x.item()) for x in row)
                     f.write(row_str + '\n')
 
-        elif step >=32:
+        elif step >= 32:
             decoder_dump_dir = os.path.join(dump_dir, "decoder")
             os.makedirs(decoder_dump_dir, exist_ok=True)
             self.cluster_activation.setDumpDir(decoder_dump_dir)
