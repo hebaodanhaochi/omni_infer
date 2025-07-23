@@ -333,7 +333,6 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         if step==0:
             self.cluster_activation.stopDump()
             if not hasattr(self, "prefill_count"):
-                # 属性不存在，初始化为 0
                 self.prefill_count  = 0
             if not hasattr(self, "last_npu_activation_count"):
                 self.last_npu_activation_count = torch.zeros_like(self.npu_activation_count)
@@ -344,13 +343,10 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             os.makedirs(prefill_dump_dir, exist_ok=True)
             file_path = os.path.join(prefill_dump_dir, f"activation_counts_recordstep_{self.prefill_count}_rank_{self.rank}.txt")
             npu_activation_count = self.npu_activation_count-self.last_npu_activation_count
-            # 打开文件进行写入
+            # write dump file for prefill
             with open(file_path, 'w') as f:
-                # 遍历每一行
                 for row in npu_activation_count:
-                    # 将每一行的元素转换为字符串，用 \t 分隔
                     row_str = '\t'.join(str(x.item()) for x in row)
-                    # 写入一行并添加 \n
                     f.write(row_str + '\n')
 
         elif step >=32:
@@ -358,7 +354,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             os.makedirs(decoder_dump_dir, exist_ok=True)
             self.cluster_activation.setDumpDir(decoder_dump_dir)
 
-        self.last_npu_activation_count = self.npu_activation_count.clone() # 置到最新的激活值
+        self.last_npu_activation_count = self.npu_activation_count.clone()
 
 # Example usage
 if __name__ == "__main__":

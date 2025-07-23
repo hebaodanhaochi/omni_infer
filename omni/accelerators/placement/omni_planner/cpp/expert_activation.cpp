@@ -200,7 +200,7 @@ void ClusterActivation::dumpActivationCounts(size_t dump_count, int64_t* total_c
 }
 
 void ClusterActivation::collect_wrapper() {
-    aclInit(NULL); // 初始化 ACL
+    aclInit(NULL); // init ACL
     aclrtContext context;
     aclrtCreateContext(&context, 0);
     aclrtSetCurrentContext(context);
@@ -216,23 +216,29 @@ void ClusterActivation::collect_wrapper() {
 
         if (is_enbale_dump()){
             dump_count += 1;
-            dumpActivationCounts(dump_count,total_count_ptr,last_count_ptr);
+            dumpActivationCounts(dump_count, total_count_ptr, last_count_ptr);
         }
 
         for (size_t layer = 0; layer < get_num_layers(); ++layer) {
-            for (size_t expert = 0; expert < get_num_deploy_experts(); ++expert){
-                size_t idx = layer*get_num_deploy_experts()+expert;
-                int64_t count =total_count_ptr[idx] - last_count_ptr[idx];
-                if (count>0){
-                    // collect_activation(layer,expert,count); 
+            for (size_t expert = 0; expert < get_num_deploy_experts(); ++expert) {
+                size_t idx = layer * get_num_deploy_experts() + expert;
+                int64_t count = total_count_ptr[idx] - last_count_ptr[idx];
+                if (count > 0) {
                     last_count_ptr[idx] = total_count_ptr[idx];
-                }
-                else if (count<0){
-                    throw std::runtime_error("npu count value is less than last time value: "+std::to_string(total_count_ptr[idx])+"/ "+ std::to_string(last_count_ptr[idx]) + " on layer: "+std::to_string(layer)+"/"+std::to_string(get_num_layers())+" local_deploy expert idx: "+ std::to_string(expert)+"/"+std::to_string(get_num_deploy_experts())+" global index is: "+ std::to_string(idx)+" rank: "+ std::to_string(rank_));
+                } else if (count < 0) {
+                    throw std::runtime_error("npu count value is less than last time value: " +
+                        std::to_string(total_count_ptr[idx]) + "/ " + 
+                        std::to_string(last_count_ptr[idx]) + " on layer: " +
+                        std::to_string(layer) + "/" +
+                        std::to_string(get_num_layers()) + " local_deploy expert idx: " + 
+                        std::to_string(expert) + "/" +
+                        std::to_string(get_num_deploy_experts()) + " global index is: " + 
+                        std::to_string(idx) + " rank: " + 
+                        std::to_string(rank_));
                 }
             }
         }
-        std::this_thread::sleep_for(std::chrono::seconds(config.activation_quiesce)); // Run every 5s
+        std::this_thread::sleep_for(std::chrono::seconds(5)); // Run every 5s
     }
     thread_state_ = ThreadState::STOPPED;
 }
