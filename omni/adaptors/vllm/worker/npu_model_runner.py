@@ -833,7 +833,7 @@ class NPUModelRunner(GPUModelRunner):
             sampled_token_ids=cached_sampled_token_ids,
             spec_token_ids=return_spec_token,
             logprobs=cached_logprobs,
-            prompt_logprobs_dict=cached_prompt_logprobs_dict,
+            prompt_logprobs_dict=cached_prompt_logprobs_dict[0],
             finished_sending=finished_sending,
             finished_recving=finished_recving,
         )
