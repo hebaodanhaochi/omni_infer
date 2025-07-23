@@ -9,7 +9,6 @@ from datetime import datetime
 import inspect
 import time
 import logging
-from viztracer import VizTracer
 import uuid
 from vllm.v1.engine import EngineCoreOutputs
 
@@ -215,6 +214,7 @@ def marker_prof_wrapper(original_method, params):
         return wrapper
 
 def viztracer_prof_wrapper(original_method, params):
+    from viztracer import VizTracer
     # viztracer --combine ./viztracer_output/*.json --output_file ./viztracer_output/combined.json
     save_dir         = params.get("save_dir", "./viztracer_output")
     max_stack_depth  = params.get("max_stack_depth", -1)
