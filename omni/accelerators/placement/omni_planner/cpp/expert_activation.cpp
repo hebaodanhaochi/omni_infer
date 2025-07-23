@@ -159,7 +159,7 @@ void ClusterActivation::start_thread() {
 
 void ClusterActivation::stop_thread() {
     thread_state_ = ThreadState::STOPPED;
-    if (thread_ && thread_.joinable()) {
+    if (thread_.joinable()) {
         thread_.join();
     }
 }
@@ -179,8 +179,8 @@ void ClusterActivation::dumpActivationCounts(size_t dump_count, int64_t* total_c
 
     std::ostringstream oss;
     for (size_t i = 0; i < num_layers_; ++i) {
-        for (size_t j = 0; j < num_deploy_experts_; ++j) {
-            size_t index = i * num_deploy_experts_ + j;
+        for (size_t j = 0; j < get_num_deploy_experts_per_rank(); ++j) {
+            size_t index = i * get_num_deploy_experts_per_rank() + j;
             int64_t countDiff = total_count_ptr[index] - last_count_ptr[index];
             oss << countDiff << "\t";
         }
