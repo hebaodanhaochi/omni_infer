@@ -86,9 +86,6 @@ ClusterActivation::ClusterActivation(Tensor npu_count,
     memset(last_count_ptr_, 0, total_size);
 
     thread_state_ = ThreadState::INIT;
-
-    // 启动线程监听并更新专家激活信息
-    start_thread();
 }
 
 ClusterActivation::~ClusterActivation() {
@@ -155,18 +152,14 @@ void ClusterActivation::init_activation_hbm() {
 }
 
 void ClusterActivation::start_thread() {
-    // TODO: 两个版本后废弃
     assert(thread_state_ == ThreadState::INIT);
     thread_state_ = ThreadState::RUNNING;
-    if (is_enbale_dump())
-    {
-        thread_ = std::thread(&ClusterActivation::collect_wrapper, this);
-    }    
+    thread_ = std::thread(&ClusterActivation::collect_wrapper, this);
 }
 
 void ClusterActivation::stop_thread() {
     thread_state_ = ThreadState::STOPPED;
-    if (thread_.joinable()) {
+    if (thread_ && thread_.joinable()) {
         thread_.join();
     }
 }

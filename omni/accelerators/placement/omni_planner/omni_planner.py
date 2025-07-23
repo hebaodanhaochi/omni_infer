@@ -93,10 +93,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         dump_dir = getattr(self.config, 'dump_dir', None)
         self.enable_dump = getattr(self.config, 'enable_dump', False) if dump_dir else False
         if self.enable_dump:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            dump_dir = os.path.join(dump_dir,timestamp)
-            os.makedirs(dump_dir, exist_ok=True)
-            self.cluster_activation.setDumpDir(dump_dir)
+            self.cluster_activation.start_thread()
 
         # redundant_enable_per_layer, True is redundant layer, False is Origin Layer
         self.redundant_enable_per_layer = self.expert_mapping.get_redundant_enable_per_layer()

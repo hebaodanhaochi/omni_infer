@@ -619,6 +619,7 @@ PYBIND11_MODULE(omni_placement, m) {
         .def("getClusterTotalActivationCount",
              &ClusterActivation::getClusterTotalActivationCount,
              py::arg("layer"), py::arg("expert"), "")
+        .def("start_thread", &ClusterActivation::start_thread, "")
         .def("stop_thread", &ClusterActivation::stop_thread, "")
         .def("stopDump", &ClusterActivation::stopDump, "")
         .def("setDumpDir", &ClusterActivation::setDumpDir, py::arg("dump_dir"),
