@@ -23,9 +23,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Inference-only DeepseekV3 model."""
-import itertools
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
-from contextlib import nullcontext
 import torch, torch_npu
 from torch import nn
 from transformers import PretrainedConfig
@@ -99,7 +97,6 @@ else:
 
 """MLP module activation split length, split by 64G VRAM, need to confirm the optimal split length based on sequence length and performance"""
 SEQ_SPLIT_LENGTH = 4096
-SEQ_SPLIT_LENGTH_BEFORE_ALL_GATHER = 64
 KVCACHE_NZ_DIM = 16
 # Load FFN weights into L1Cache in advance, and add them after debugging is stable.
 
@@ -109,10 +106,6 @@ def yarn_get_mscale(scale: float = 1, mscale: float = 1) -> float:
     if scale <= 1:
         return 1.0
     return 0.1 * mscale * math.log(scale) + 1.0
-
-def condition_context(context, enable=True):
-    return context if (enable and model_extra_config.operator_opt_config.use_super_kernel) else nullcontext()
-
 
 class ReplicatedDeepseekMLP(nn.Module):
     """Replicates the inputs and weights across multiple GPUs. No memory saving."""
@@ -220,25 +213,8 @@ class ParallelDeepseekMLP(nn.Module):
         return self.act_fn_obj(x, quant_symbol)
 
 
-    def forward(self, x, residual, attn_metadata, layerid=None):
-        is_prefill = attn_metadata is None or attn_metadata.prefill
-        if not is_prefill:
-            # P and D are both cut, and are concave at the node
-            x = mlp_all_gather(x, dim=0)
-        else:
-            pad_size = 0
-            # pd mix use
-            if model_extra_config.parall_config.dp_size > 1:
-                local_length = x.shape[0]
-                reduce_length = torch.tensor(x.shape[0], dtype=torch.int64, device=current_platform.device_type)
-                dist.all_reduce(reduce_length, op=dist.ReduceOp.MAX, async_op=False)
-                global_max_length = reduce_length.item()
-                pad_size = global_max_length - x.shape[0]
-
-                x = torch.nn.functional.pad(
-                    x, (0, 0, 0, pad_size)
-                )
-            x = mlp_all_gather(x, dim=0)
+    def forward(self, x, residual):
+        x = mlp_all_gather(x, dim=0)
 
         gate_up, _ = self.gate_up_proj.forward(x)
         x = self.act_fn(gate_up, self.quant_symbol)
@@ -246,8 +222,7 @@ class ParallelDeepseekMLP(nn.Module):
 
         # P and D are both cut, and are concave at the node (16)
         x = mlp_reduce_scatter(x)
-        if is_prefill and pad_size > 0:
-            x = x[:local_length, :]
+
         return x, residual
 
 
@@ -1139,86 +1114,17 @@ class DeepseekDecoderLayer(nn.Module):
         # hidden : tokens * 7168
 
         # Perform full hidden splitting to avoid OOM
-        if model_extra_config.parall_config.dp_size > 1 and (attn_metadata is None or attn_metadata.prefill is not None):
-            reduce_length = torch.tensor(hidden_states.shape[0], dtype=torch.int64, device=current_platform.device_type)
-            local_length = hidden_states.shape[0]
-            # global_max_length = torch.tensor(0, dtype=torch.int64)
-            dist.all_reduce(reduce_length, op=dist.ReduceOp.MAX, async_op=False)
-            global_max_length = reduce_length.item()
-            pad_size = global_max_length - hidden_states.shape[0]
-            hidden_states = torch.nn.functional.pad(
-                hidden_states, (0, 0, 0, pad_size)
-            )
-            residual = torch.nn.functional.pad(
-                residual, (0, 0, 0, pad_size)
-            )
-            hidden_states_list = hidden_states.split(SEQ_SPLIT_LENGTH_BEFORE_ALL_GATHER)
-            residual_list = residual.split(SEQ_SPLIT_LENGTH_BEFORE_ALL_GATHER)
-            hidden_state_out = []
-            residual_out = []
-            for i in range(len(hidden_states_list)):
-                hidden_states, residual = self.mlp(hidden_states_list[i], residual_list[i], attn_metadata, layer_id)
-                hidden_state_out.append(hidden_states)
-                residual_out.append(residual)
-            hidden_states = torch.cat(hidden_state_out)[:local_length]
-            residual = torch.cat(residual_out)[:local_length]
+        if self.is_moe == True:
+            # omni placement do not support super kernel
+            hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
+            if isinstance(hidden_states, (tuple, list)):
+                assert len(hidden_states) == 2
+                # 0 is the shared expert hidden_states, 1 is the routing expert hidden_states, add operation cannot be placed in the super kernel
+                hidden_states = hidden_states[0] + hidden_states[1]
         else:
-            if self.is_moe == True:
-                # omni placement do not support super kernel
-                hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
-                if isinstance(hidden_states, (tuple, list)):
-                    assert len(hidden_states) == 2
-                    # 0 is the shared expert hidden_states, 1 is the routing expert hidden_states, add operation cannot be placed in the super kernel
-                    hidden_states = hidden_states[0] + hidden_states[1]
-            else:
-                hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata)
+            hidden_states, residual = self.mlp(hidden_states, residual)
 
         return hidden_states, residual
-
-    CACHED_GATHERED_BUFFER = None
-
-    def get_cached_gathered_buffer(self, token_nums, dtype):
-        if DeepseekDecoderLayer.CACHED_GATHERED_BUFFER is None \
-                or DeepseekDecoderLayer.CACHED_GATHERED_BUFFER.shape[0] != token_nums \
-                or DeepseekDecoderLayer.CACHED_GATHERED_BUFFER.dtype != dtype:
-            DeepseekDecoderLayer.CACHED_GATHERED_BUFFER = torch.zeros((token_nums, self.hidden_size), dtype=dtype,
-                                                                      device=current_platform.device_type)
-        return DeepseekDecoderLayer.CACHED_GATHERED_BUFFER
-
-    def data_parallel_all_gather(
-            self, input_tensor: torch.Tensor, attn_metadata):
-        if self.dp_size == 1:
-            return input_tensor
-
-        global_num_tokens = attn_metadata.global_num_tokens.tolist()
-        all_lens = global_num_tokens
-        max_len = max(global_num_tokens)
-        need_pad = min(global_num_tokens) != max_len
-
-        gathered_buffer = self.get_cached_gathered_buffer(max_len * self.dp_size, input_tensor.dtype)
-
-        if need_pad:
-            padded_tensor = torch.nn.functional.pad(
-                input_tensor, (0, 0, 0, max_len - input_tensor.shape[0])
-            )
-        else:
-            padded_tensor = input_tensor
-
-        torch.distributed.all_gather_into_tensor(
-            gathered_buffer, padded_tensor, group=self.dp_group
-        )
-
-        if need_pad:
-            select_index = list(
-                itertools.chain(*(range(i * max_len, i * max_len + all_lens[i]) for i in range(self.dp_size))))
-            gathered_tensors = gathered_buffer[select_index, :]
-        else:
-            gathered_tensors = gathered_buffer
-
-        start_index = 0 if self.dp_rank == 0 else sum(all_lens[:self.dp_rank])
-        end_index = start_index + all_lens[self.dp_rank]
-        return gathered_tensors, start_index, end_index
-
 
 # @support_torch_compile
 class DeepseekV3Model(nn.Module):
@@ -1267,10 +1173,6 @@ class DeepseekV3Model(nn.Module):
             self.dp_rank = get_data_parallel_rank()
             self.dp_size = get_data_parallel_world_size()
             self.dp_group = get_dp_group().device_group
-
-    CACHED_LOCAL_NUM_TOKENS = None
-    CACHED_GLOBAL_NUM_TOKENS = None
- 
 
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.embed_tokens(input_ids, reduce=1)

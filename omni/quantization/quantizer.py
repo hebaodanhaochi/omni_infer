@@ -15,12 +15,7 @@
 # limitations under the License.
 #
 
-import importlib
-import sys
-import types
 from typing import Any, Dict, List, Optional
-
-from vllm.logger import logger
 
 from .compressed_tensors.compressed_tensors_linear import AscendCompressedTensorsW8A8Int8LinearMethod
 from .compressed_tensors.compressed_tensors_moe import AscendCompressedTensorsW8A8Int8MoEMethod

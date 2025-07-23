@@ -17,16 +17,12 @@
 #
 # By using quantization case, this file is called before worker patch achieve,
 
-from types import MappingProxyType
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Optional
 
 import torch
-from vllm.distributed import get_tensor_model_parallel_rank
 from vllm.model_executor.layers.fused_moe import (FusedMoEMethodBase,
                                                   FusedMoeWeightScaleSupported)
-from vllm.model_executor.layers.linear import (LinearBase, LinearMethodBase,
-                                               RowParallelLinear,
-                                               UnquantizedLinearMethod)
+from vllm.model_executor.layers.linear import (LinearBase, LinearMethodBase)
 from vllm.model_executor.layers.quantization import \
     register_quantization_config
 from vllm.model_executor.layers.quantization.base_config import (
@@ -35,7 +31,7 @@ from vllm.model_executor.layers.quantization.kv_cache import BaseKVCacheMethod
 from vllm.model_executor.parameter import PerTensorScaleParameter
 from vllm.model_executor.utils import set_weight_attrs
 
-from omni.models.common.layers.fused_moe.layer import (FusedMoE, UnquantizedFusedMoEMethod)
+from omni.models.common.layers.fused_moe.layer import FusedMoE
 from omni.adaptors.vllm.utils import ASCEND_QUATIZATION_METHOD
 
 from .quantizer import AscendQuantizer

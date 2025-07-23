@@ -33,15 +33,7 @@ class ModelParallelConfig:
     
     redundancy_expert_num: int = 0
     redundancy_shared_expert_num: int = 0
-    
-@dataclass    
-class ModelProfilingConfig:
-    pass
- 
-@dataclass
-class ModelPrecisionDiffConfig:
-    pass
- 
+
 @dataclass
 class ModelOperatorOptConfig:
     enable_kv_rmsnorm_rope_cache: bool = True
@@ -93,8 +85,6 @@ class ModelOperatorOptConfig:
 @dataclass      
 class ModelExtraConfig:
     parall_config: ModelParallelConfig = field(default_factory=ModelParallelConfig)
-    profiling_config: ModelProfilingConfig = field(default_factory=ModelProfilingConfig)
-    precision_diff_config: ModelPrecisionDiffConfig = field(default_factory=ModelPrecisionDiffConfig)
     operator_opt_config: ModelOperatorOptConfig = field(default_factory=ModelOperatorOptConfig)
     model_extra_cfg_path: str = ""
     

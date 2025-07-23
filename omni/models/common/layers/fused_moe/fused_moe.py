@@ -783,57 +783,6 @@ def fused_experts_w8a8_moe_dispatch_combine(layer: torch.nn.Module,
         raise ValueError("ep number should be greater than 1.")
     return hidden_states_route
 
-def static_routing(hidden_states: torch.Tensor):
-    batch_size = hidden_states.size(0)
-    indices = np.arange(batch_size, dtype=np.int64)
-    return indices % model_extra_config.parall_config.redundancy_shared_expert_num + get_expert_parallel_world_size() - model_extra_config.parall_config.redundancy_shared_expert_num
-
-
-def shared_expert_alltoall_ep(hidden_states: torch.Tensor, expert: torch.nn.Module, warm_up: bool):
-    if warm_up:
-        return None
-    world_size = get_expert_parallel_world_size()
-    expert_assignments = static_routing(hidden_states)
-    expert_assignments_ = torch.from_numpy(expert_assignments).to(hidden_states.device)
-    send_counts = torch.bincount(expert_assignments_, minlength=world_size).to(hidden_states.device)
-    recv_counts = torch.zeros_like(send_counts)
-    dist.all_to_all_single(recv_counts, send_counts)
-
-    sorted_indices = expert_assignments.argsort()
-    sorted_data = hidden_states[sorted_indices]
-
-    recv_data = torch.empty(
-        recv_counts.sum().item(), *hidden_states.shape[1:],
-        dtype=hidden_states.dtype, device=hidden_states.device
-    )
-    dist.all_to_all_single(
-        recv_data, sorted_data,
-        output_split_sizes=recv_counts.tolist(),
-        input_split_sizes=send_counts.tolist()
-    )
-
-    if recv_data.size(0) > 0:
-        output = expert(recv_data)
-    else:
-        output = torch.empty((0, hidden_states.size(1)), device=hidden_states.device, dtype=hidden_states.dtype)
-
-    send_back_counts = recv_counts.clone()
-    recv_back_counts = torch.zeros_like(send_back_counts)
-
-    dist.all_to_all_single(recv_back_counts, send_back_counts)
-    recv_back_data = torch.empty(
-        recv_back_counts.sum().item(), *output.shape[1:],
-        dtype=output.dtype, device=output.device
-    )
-    dist.all_to_all_single(
-        recv_back_data, output,
-        output_split_sizes=recv_back_counts.tolist(),
-        input_split_sizes=send_back_counts.tolist()
-    )
-
-    inverse_indices = np.argsort(sorted_indices, kind='stable')
-    return recv_back_data[inverse_indices]
-
 def fused_experts_w8a8_allgather_ep_a2(hidden_states: torch.Tensor,
                                     pertoken_scale: torch.Tensor,
                                     w1: torch.Tensor,

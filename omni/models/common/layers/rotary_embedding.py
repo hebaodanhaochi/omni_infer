@@ -26,7 +26,6 @@
 """Rotary Positional Embeddings."""
 from typing import Any, Dict, Optional, Tuple, Union
 import math
-from dataclasses import dataclass
 import torch_npu
 import torch
 import torch.nn as nn
@@ -37,8 +36,7 @@ from vllm.forward_context import ForwardContext, get_forward_context
 from vllm.model_executor.layers.rotary_embedding import RotaryEmbedding as GPURotaryEmbedding
 from vllm.model_executor.layers.rotary_embedding import YaRNScalingRotaryEmbedding as GPUYaRNScalingRotaryEmbedding
 from vllm.model_executor.layers.rotary_embedding import DeepseekScalingRotaryEmbedding as DeepseekScalingRotaryEmbeddingGPU
-from vllm.model_executor.layers.rotary_embedding import (_yarn_find_correction_dim,
-                                            _yarn_find_correction_range,
+from vllm.model_executor.layers.rotary_embedding import (_yarn_find_correction_range,
                                             _yarn_linear_ramp_mask,
                                             _yarn_get_mscale,
                                             _rotate_neox,
@@ -51,8 +49,6 @@ OLD_CONTEXT_LEN = 8192
 ROPE_ROTARY_FACTOR = 64
 
 NEOX_ROTARY_COEFF = 2
-
-
 
 class RotaryEmbeddingTorchNpu(torch.nn.Module):
     _compute_inv_freq = GPURotaryEmbedding._compute_inv_freq

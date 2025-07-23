@@ -9,7 +9,6 @@ import torch
 import torch_npu
 import torch.distributed as dist
 from torch.nn.parameter import Parameter, UninitializedParameter
-# from omni.models.common.utils import is_ray_multi_servers_devices
 from omni.adaptors.vllm.distributed.communication_op import tensor_model_parallel_reduce_scatter
 
 
@@ -20,7 +19,7 @@ from vllm.model_executor.layers.linear import (WEIGHT_LOADER_V2_SUPPORTED,
                                                adjust_marlin_shard,
                                                adjust_scalar_to_fused_array)
 from vllm import logger
-from vllm.model_executor.layers.linear import ColumnParallelLinear, ReplicatedLinear
+from vllm.model_executor.layers.linear import ReplicatedLinear
 from vllm.model_executor.layers.linear import RowParallelLinear as RowParallelLinearGPU
 
 from vllm.model_executor.layers.quantization.base_config import QuantizationConfig
@@ -34,7 +33,6 @@ from vllm.model_executor.utils import set_weight_attrs
 from vllm.distributed import (
     get_tensor_model_parallel_rank,
     tensor_model_parallel_all_reduce,
-    tensor_model_parallel_all_gather,
     get_tp_group,
     get_world_group
 )
@@ -626,31 +624,6 @@ class DP2TPRowParallelLinear(LinearBase):
         s += f", tp_size={self.tp_size}"
         s += f", reduce_results={self.reduce_results}"
         return s
-    
-
-class ColumnParallelLinearQuantGather(ColumnParallelLinear):
-    def __init__(self, input_size, output_size, bias, quant_config, prefix):
-        super().__init__(input_size=input_size,
-                         output_size=output_size,
-                         bias=bias,
-                         quant_config=quant_config,
-                         prefix=prefix)
- 
-    def forward(self, input_):
-        bias = self.bias if not self.skip_bias_add else None
- 
-        # Matrix multiply.
-        if self.quant_method is None:
-            raise RuntimeError("self.quant_method is not None")
-        output_parallel = self.quant_method.apply(self, input_, bias, inner_gather=True)
-        if self.gather_output:
-            # All-gather across the partitions.
-            output = tensor_model_parallel_all_gather(output_parallel)
-        else:
-            output = output_parallel
-        output_bias = self.bias if self.skip_bias_add else None
-        return output, output_bias
-
 
 class RowParallelLinear(RowParallelLinearGPU):
     def __init__(
@@ -672,23 +645,9 @@ class RowParallelLinear(RowParallelLinearGPU):
         local_rank = get_world_group().local_rank
         torch_npu.npu.set_device(local_rank)
         default_pg = get_tp_group().device_group
-        if False: #is_ray_multi_servers_devices(self.tp_size):
-            self.hcom_info = None
-        else:
-            self.hcom_info = default_pg._get_backend(torch.device(current_platform.device_type)).get_hccl_comm_name(tp_rank)
+        self.hcom_info = default_pg._get_backend(torch.device(current_platform.device_type)).get_hccl_comm_name(tp_rank)
         self.quant_config = quant_config
         # Adapt end.
-
-    @staticmethod
-    def _get_token_num(input_parallel):
-        # w8a8_dynamic_quant scenario use dict type
-        if isinstance(input_parallel, Dict):
-            input_parallel_tensor = input_parallel.get("x_int8")
-        else:
-            input_parallel_tensor = input_parallel
-        token_num = input_parallel_tensor.shape[0] if input_parallel_tensor.ndim == 2 else \
-            input_parallel_tensor.shape[0] * input_parallel_tensor.shape[1]
-        return int(token_num)
 
     def forward(self, input_):
         # Set up backprop all-reduce.
@@ -747,8 +706,6 @@ class RowParallelLinearWithReduceScatter(RowParallelLinear):
         output_bias = self.bias if self.skip_bias_add else None
 
         return output, output_bias
-
-
 
 class MergedReplicatedLinear(ReplicatedLinear):
 

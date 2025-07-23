@@ -1019,77 +1019,48 @@ class AscendMLAImpl(MLAAttentionImpl):
 
             bsz, _, q_dim = q_nope.size()
             input_layout = "TND_NTD" if model_extra_config.operator_opt_config.use_a3_high_performance_cann else "TND"
-            # FIA super kernel wait for support
-            if False and model_extra_config.operator_opt_config.use_super_kernel:
-                with tng.scope.super_kernel(self.prefix, 'option_xxx'):
-                    attn_output, _ = tng.ops.npu_fused_infer_attention_score(
-                            q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                            num_heads=self.num_heads,
-                            num_key_value_heads=1, input_layout=input_layout,
-                            scale=self.scale,
-                            antiquant_mode=0, antiquant_scale=None,
-                            block_table=attn_metadata.decode.block_table,
-                            block_size=128,
-                            actual_seq_lengths=torch.arange(1, bsz + 1, dtype=attn_metadata.decode.seq_lens.dtype, device=attn_metadata.decode.seq_lens.device),
-                            actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
-                            )
-
-                    # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
-                    attn_output = attn_output.view(self.num_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
-                    attn_output = (
-                        torch.matmul(attn_output, self.W_UV)
-                        .transpose(1, 0)
-                        .reshape(bsz, q_len, -1)
-                    )
-                    attn_output = attn_output.view(
-                        -1, self.num_heads * self.v_head_dim)
-                    if model_extra_config.parall_config.o_proj_tp_size > 1:
-                        output, _ = self.o_proj.forward(attn_output, bsz, q_len, self.num_heads, self.v_head_dim)
-                    else:
-                        output, _ = self.o_proj.forward(attn_output)
+            if self.enable_graph_mode:
+                attn_output, _ = tng.ops.npu_fused_infer_attention_score(
+                        q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
+                        num_heads=self.num_heads,
+                        num_key_value_heads=1, input_layout=input_layout,
+                        scale=self.scale,
+                        antiquant_mode=0, antiquant_scale=None,
+                        block_table=attn_metadata.decode.block_table,
+                        block_size=128,
+                        actual_seq_lengths=self.actual_seq_lengths[bsz],
+                        actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
+                        )
             else:
-                if self.enable_graph_mode:
-                    attn_output, _ = tng.ops.npu_fused_infer_attention_score(
-                            q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                            num_heads=self.num_heads,
-                            num_key_value_heads=1, input_layout=input_layout,
-                            scale=self.scale,
-                            antiquant_mode=0, antiquant_scale=None,
-                            block_table=attn_metadata.decode.block_table,
-                            block_size=128,
-                            actual_seq_lengths=self.actual_seq_lengths[bsz],
-                            actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
-                            )
-                else:
-                    attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
-                            q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                            num_heads=self.num_heads,
-                            num_key_value_heads=1, input_layout=input_layout,
-                            scale=self.scale,
-                            antiquant_mode=0, antiquant_scale=None,
-                            block_table=attn_metadata.decode.block_table,
-                            block_size=128,
-                            actual_seq_lengths=self.actual_seq_lengths[bsz],
-                            actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
-                            )
+                attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
+                        q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
+                        num_heads=self.num_heads,
+                        num_key_value_heads=1, input_layout=input_layout,
+                        scale=self.scale,
+                        antiquant_mode=0, antiquant_scale=None,
+                        block_table=attn_metadata.decode.block_table,
+                        block_size=128,
+                        actual_seq_lengths=self.actual_seq_lengths[bsz],
+                        actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
+                        )
 
-                # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
-                if model_extra_config.operator_opt_config.use_a3_high_performance_cann:
-                    attn_output = attn_output.view(self.num_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
-                else:
-                    attn_output = attn_output.squeeze(1).transpose(0, 1)
-                # attn_output = pp_matmul(attn_output, self.W_UV, mm_type=4)
-                attn_output = (
-                    torch.matmul(attn_output, self.W_UV)
-                    .transpose(1, 0)
-                    .reshape(bsz, q_len, -1)
-                )
-                attn_output = attn_output.view(
-                    -1, self.num_heads * self.v_head_dim)
-                if model_extra_config.parall_config.o_proj_tp_size > 1:
-                    output, _ = self.o_proj.forward(attn_output, bsz, q_len, self.num_heads, self.v_head_dim)
-                else:
-                    output, _ = self.o_proj.forward(attn_output)
+            # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
+            if model_extra_config.operator_opt_config.use_a3_high_performance_cann:
+                attn_output = attn_output.view(self.num_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
+            else:
+                attn_output = attn_output.squeeze(1).transpose(0, 1)
+            # attn_output = pp_matmul(attn_output, self.W_UV, mm_type=4)
+            attn_output = (
+                torch.matmul(attn_output, self.W_UV)
+                .transpose(1, 0)
+                .reshape(bsz, q_len, -1)
+            )
+            attn_output = attn_output.view(
+                -1, self.num_heads * self.v_head_dim)
+            if model_extra_config.parall_config.o_proj_tp_size > 1:
+                output, _ = self.o_proj.forward(attn_output, bsz, q_len, self.num_heads, self.v_head_dim)
+            else:
+                output, _ = self.o_proj.forward(attn_output)
         else:
             hidden_states = tensor_model_parallel_all_gather(hidden_states, dim=0)
             key_cache, value_cache = kv_cache

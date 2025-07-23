@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
-from typing import Callable, Any, Dict, List, Optional, Union
+from typing import Any, Dict, Optional
 
 import torch
 from torch.nn import Parameter
@@ -13,11 +13,6 @@ from omni.models.common.config.model_config import model_extra_config
 
 BEFORE_INIT = 0
 AFTER_INIT = 1
-WEIGHT_BITS = 8
-ACTIVATION_BITS = 8
-
-ASCEND_ALIGN_BYTES = 512
-INT_8_BYTES = 1
 
 class AscendCompressedTensorsW8A8Int8LinearMethod:
     """Linear method for Ascend W8A8_DYNAMIC.
