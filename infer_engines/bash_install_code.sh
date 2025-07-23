@@ -12,4 +12,4 @@ git apply --whitespace=nowarn $PATCH_ROOT/tokenizer_proc_pool.patch
 git apply --whitespace=nowarn $PATCH_ROOT/mtp.patch
 git apply --whitespace=nowarn $PATCH_ROOT/chunked_prefill_disable.patch
 git apply --whitespace=nowarn $PATCH_ROOT/api_server_keepalive_timeout.patch
-git apply --whitespace=nowarn $PATCH_ROOT/fix_num_step.patch
+git apply --whitespace=nowarn $PATCH_ROOT/async_schedule_multi_step.patch
