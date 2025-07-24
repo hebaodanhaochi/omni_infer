@@ -481,6 +481,71 @@ function nginx_set_location_openai_compatible() {
     mv "${nginx_conf_file}.tmp" "$nginx_conf_file"
 }
 
+function nginx_set_location_openai_compatible_sglang() {
+    local nginx_conf_file="$1"
+    local prefill_servers_list="$2"
+    local decode_servers_list="$3"
+    local prefill_lb_sdk="$4"
+    local decode_lb_sdk="$5"
+
+    local location_block="
+        # match all API of v1
+        location /v1 {
+            proxy_pass http://prefill_servers;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "Keep-Alive";
+        }
+
+        # match /v1/completions and /v1/chat/completions
+        location ~ ^/v1(/chat)?/completions$ {
+            prefill_servers_list $prefill_servers_list;
+            decode_servers_list $decode_servers_list;
+            prefill /prefill_internal;
+            proxy_pass http://decode_servers;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "Keep-Alive";
+        }
+
+        # match /prefill_internal for internal prefill subrequest
+        location /prefill_internal {
+            internal;
+            rewrite /prefill_internal/(.*) /\$1 break;
+            proxy_pass http://prefill_servers;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "Keep-Alive";
+        }"
+    awk -v block="$location_block" '
+    BEGIN { in_server=0; brace_depth=0; inserted=0 }
+    {
+        # Detect entering server block
+        if ($0 ~ /^[[:space:]]*server[[:space:]]*{/) {
+            in_server=1
+            brace_depth=1
+            print
+            next
+        }
+        # Inside server block
+        if (in_server) {
+            # Count braces to track nesting
+            brace_depth += gsub(/{/, "{")
+            brace_depth -= gsub(/}/, "}")
+            # If at top level and see closing }, insert block before it
+            if (brace_depth == 0 && !inserted) {
+                print block
+                inserted=1
+                in_server=0
+            }
+            print
+            next
+        }
+        print
+    }
+    ' "${nginx_conf_file}" > "${nginx_conf_file}.tmp"
+
+    # Move back
+    mv "${nginx_conf_file}.tmp" "$nginx_conf_file"
+}
+
 function nginx_set_load_modules() {
     local nginx_conf_file="$1"
     local prefill_lb_sdk="$2"
@@ -565,6 +630,37 @@ function nginx_configuration() {
     nginx_set_load_modules $nginx_conf_file $prefill_lb_sdk $decode_lb_sdk
 }
 
+function nginx_configuration_sglang() {
+    local nginx_conf_file="$1"
+    local start_core_index="$2"
+    local core_num="$3"
+    local listen_port="$4"
+    local prefill_servers_list="$5"
+    local decode_servers_list="$6"
+    local log_file="$7"
+    local log_level="$8"
+    local prefill_lb_sdk="$9"
+    local decode_lb_sdk="${10}"
+
+    \cp -n $nginx_conf_file "$nginx_conf_file"_bak
+    create_default_nginx_conf $nginx_conf_file
+    nginx_set_worker_processes $nginx_conf_file $core_num
+    nginx_set_worker_cpu_affinity $nginx_conf_file $start_core_index $core_num
+    nginx_set_worker_rlimit_nofile $nginx_conf_file
+    nginx_set_error_log $nginx_conf_file $log_file $log_level
+    nginx_set_events_config $nginx_conf_file
+    nginx_set_http_config $nginx_conf_file
+    nginx_set_listen_port $nginx_conf_file $listen_port
+    nginx_set_reuseport $nginx_conf_file
+    nginx_set_location_openai_compatible_sglang $nginx_conf_file $prefill_servers_list $decode_servers_list "$prefill_lb_sdk" "$decode_lb_sdk"
+
+
+    # nginx_set_upstream $nginx_conf_file $decode_servers_list "decode_servers" true "$decode_lb_sdk"
+    # nginx_set_upstream $nginx_conf_file $prefill_servers_list "prefill_servers" false "$prefill_lb_sdk"
+    # nginx_set_location_openai_compatible $nginx_conf_file
+    # nginx_set_load_modules $nginx_conf_file
+}
+
 function rollback_nginx_config() {
     local nginx_conf_file="$1"
     local backup_file="$nginx_conf_file"_bak
@@ -611,6 +707,7 @@ log_file=""
 log_level=""
 prefill_lb_sdk="pd_score_balance"
 decode_lb_sdk="pd_score_balance"
+engine_type="vllm"
 
 print_help() {
     echo "Usage:"
@@ -628,6 +725,7 @@ print_help() {
     echo "  --log-level <LEVEL>                        Log level (e.g. debug, info, notice, warn, error, crit, alert, emerg)"
     echo "  --prefill-lb-sdk <string>                  Upstream load balance config for prefill_servers. Default: \"pd_score_balance\""
     echo "  --decode-lb-sdk <string>                   Upstream load balance config for decode_servers. Default: \"pd_score_balance\""
+    echo "  --engine-type <string>                     Engine type: vllm or sglang. Default: \"vllm\""
     echo "  --dry-run,             -d                  Generate and display configuration without starting the proxy"
     echo "  --stop,                -S                  Stop global proxy"
     echo "  --rollback,            -R                  Rollback configuration when stopping"
@@ -689,6 +787,10 @@ while [[ $# -gt 0 ]]; do
             decode_lb_sdk="$2"
             shift 2
             ;;
+        --engine-type)
+            engine_type="$2"
+            shift 2
+            ;;
         --client-body-buffer-size)
             client_body_buffer_size="$2"
             shift 2
@@ -738,8 +840,17 @@ if ! [[ "$listen_port" =~ ^[0-9]+$ ]] || [[ "$listen_port" -lt 1024 || "$listen_
     exit 1
 fi
 
+if [[ "$engine_type" != "vllm" && "$engine_type" != "sglang" ]]; then
+    echo "Error: --engine-type must be either 'vllm' or 'sglang'."
+    exit 1
+fi
+
 function do_start() {
-    nginx_configuration "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level" "$prefill_lb_sdk" "$decode_lb_sdk"
+    if [ "$engine_type" = "vllm" ]; then
+        nginx_configuration "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level" "$prefill_lb_sdk" "$decode_lb_sdk"
+    elif [ "$engine_type" = "sglang" ]; then
+        nginx_configuration_sglang "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level"  "$prefill_lb_sdk" "$decode_lb_sdk"
+    fi
     if [ "$dry_run" = true ]; then
         echo "Dry run complete. Configuration generated at $nginx_conf_file."
         exit 0
