@@ -1040,6 +1040,8 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
         super().process_weights_after_loading(layer)
+        weight_data = layer.weight.data.t().contiguous()
+        layer.weight = torch.nn.Parameter(weight_data, requires_grad=False)
         # weight_data = torch_npu.npu_format_cast(layer.weight.data.t().contiguous(), 29)
         # layer.weight = torch.nn.Parameter(weight_data, requires_grad=False)
 
@@ -1055,7 +1057,11 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
         elif x_transform == "A2A":
             # x = module_parallel_x_all_to_all(x, module_name)
             raise NotImplementedError
-        return F.linear(x, layer.weight, bias)
+        if bias is not None:
+            # return F.linear(x, layer.weight, bias)
+            return torch.addmm(bias, x, layer.weight)
+        else:
+            return torch.matmul(x, layer.weight)
 
 class FlashCommLinearBase(torch.nn.Module):
 
