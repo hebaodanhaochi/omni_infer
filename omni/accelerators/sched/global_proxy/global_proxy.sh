@@ -366,11 +366,11 @@ function nginx_set_upstream() {
             fi
             ;;
         "least_total_load")
-            lb_sdk_line="least_total_load on"
+            lb_sdk_line="least_total_load on;"
             lb_sdk_extra="least_total_load_batch_size 16;"
             ;;
         "auto_balance_controller")
-            lb_sdk_line="auto_balance_controller on"
+            lb_sdk_line="auto_balance_controller on;"
             lb_sdk_extra="auto_balance_controller_batch_size 32;"
             ;;
         "length_balance")
