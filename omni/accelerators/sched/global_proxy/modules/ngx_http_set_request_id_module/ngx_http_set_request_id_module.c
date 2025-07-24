@@ -13,6 +13,12 @@ typedef struct {
     ngx_flag_t enable;
 } ngx_http_set_request_id_conf_t;
 
+/* Function declarations */
+static void *ngx_http_set_request_id_create_loc_conf(ngx_conf_t *cf);
+static char *ngx_http_set_request_id_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
+static ngx_int_t ngx_http_set_request_id_post_config(ngx_conf_t *cf);
+static ngx_int_t ngx_http_set_request_id_handler(ngx_http_request_t *r);
+
 
 static ngx_command_t ngx_http_set_request_id_commands[] = {
     {
