@@ -65,9 +65,10 @@ def get_log(job_name, job_number, params):
     log_zip_path = f"{local_log_save_path}.zip"
     os.system(f"zip -r {log_zip_path} {local_log_save_path}/")
     
-    obs_log_save_path = os.path.join(params.pipeline_number, "logs", job_name)
+    # TODO
+    obs_log_save_path = os.path.join("logs", f"{job_name}.zip")
     obs_tool = ObsTool(job_name, params.pipeline_number)
-    obs_tool.upload(local_log_save_path, obs_log_save_path)
+    obs_tool.upload(log_zip_path, obs_log_save_path)
     return obs_tool.get_download_url(obs_log_save_path)
 
 
@@ -142,7 +143,7 @@ def get_ci_report_process(pipeline_status_response, merge_id, current_stage_name
     for _, v in result_dict.items():
         # TODO
         log_url = get_log(v[0].jenkins_job_name, get_job_number(params, v[0].jenkins_job_name), params)
-        table_str += f"<tr><td>{v[0].report_name}</td><td>{map_dict.get(v[-1])}</td><td>{log_url}</td></tr>"
+        table_str += f"<tr><td>{v[0].report_name}</td><td>{map_dict.get(v[-1])}</td><td><a href='{log_url}'>下载</a></td></tr>"
 
     # 如果上报report时，不处于最后一个stage，需要把后面的stage的门禁状态改成跳过/未执行
     not_run_stages = list(NEED_REPORT_CI_JOBS.keys())[(stage_index + 1):]
@@ -264,7 +265,7 @@ if __name__ == '__main__':
                         help="MR Id or PR id", default="1")
     # 可以传入列表形态字符串，传入时需要按执行顺序传，添加门禁检查项只添加最后一个stage，也就是当前所在的stage。输出report时输出所有的
     parser.add_argument("--stage_name", type=str, default="SMOKE")
-    parser.add_argument("--pipeline_number", type=str, default="206")
+    parser.add_argument("--pipeline_number", type=str, default="249")
     parser.add_argument("--project_dir", type=str, default="/data/CI/Code")
     args, _ = parser.parse_known_args()
     print("开始添加标签扫描任务状态过程...")

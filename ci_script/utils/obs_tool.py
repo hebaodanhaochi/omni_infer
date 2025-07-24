@@ -26,6 +26,8 @@ class ObsTool:
             try:
                 object_key = self.object_key_prefix + upload_path
                 resp = obs_client.putFile(bucket_name, object_key, file_path, progressCallback=callback)
+                print(f"upload resp: {resp}")
+                print(f"object_key: {object_key}")
                 if resp.status < 300:
                     print(f"file uploaded success: {object_key}")
                     break
