@@ -365,6 +365,14 @@ function nginx_set_upstream() {
                 lb_sdk_extra="pd_score_balance_decode_req_limit 25;"
             fi
             ;;
+        "least_total_load")
+            lb_sdk_line="least_total_load on"
+            lb_sdk_extra="least_total_load_batch_size 16;"
+            ;;
+        "auto_balance_controller")
+            lb_sdk_line="auto_balance_controller on"
+            lb_sdk_extra="auto_balance_controller_batch_size 32;"
+            ;;
         "length_balance")
             lb_sdk_line="length_balance;"
             ;;
@@ -494,6 +502,12 @@ function nginx_set_load_modules() {
                 ;;
             "pd_score_balance")
                 echo "load_module /usr/local/nginx/modules/ngx_http_upstream_pd_score_balance_module.so;"
+                ;;
+            "least_total_load")
+                echo "load_module /usr/local/nginx/modules/ngx_http_upstream_least_total_load_module.so;"
+                ;;
+            "auto_balance_controller")
+                echo "load_module /usr/local/nginx/modules/ngx_http_upstream_auto_balance_controller_module.so;"
                 ;;
             "greedy_timeout")
                 echo "load_module /usr/local/nginx/modules/ngx_http_upstream_greedy_timeout_module.so;"
