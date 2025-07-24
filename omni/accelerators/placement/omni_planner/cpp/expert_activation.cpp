@@ -167,14 +167,14 @@ void ClusterActivation::stop_thread() {
 
 void ClusterActivation::dumpActivationCounts(size_t dump_count, int64_t* total_count_ptr, int64_t* last_count_ptr) {
     if (dump_dir_.empty()) {
-        std::cerr << "Dump directory not set. Use setDumpDir first." << std::endl;
+        throw std::runtime_error("Dump directory not set, set dump_dir first.");
         return;
     }
 
     std::string filename = dump_dir_ + "/activation_counts_recordstep_" + std::to_string(dump_count) + "_rank_"+std::to_string(get_rank())+".txt";
     std::ofstream outFile(filename);
     if (!outFile.is_open()) {
-        std::cerr << "Failed to open file for writing: " << filename << std::endl;
+        throw std::runtime_error("Failed to open file for writing: " + filename);
         return;
     }
 
