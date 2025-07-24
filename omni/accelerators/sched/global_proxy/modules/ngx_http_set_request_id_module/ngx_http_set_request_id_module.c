@@ -13,6 +13,43 @@ typedef struct {
     ngx_flag_t enable;
 } ngx_http_set_request_id_conf_t;
 
+
+static ngx_command_t ngx_http_set_request_id_commands[] = {
+    {
+        ngx_string("set_request_id"),
+        NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_FLAG,
+        ngx_conf_set_flag_slot,
+        NGX_HTTP_LOC_CONF_OFFSET,
+        offsetof(ngx_http_set_request_id_conf_t, enable),
+        NULL
+    },
+    ngx_null_command
+};
+
+static ngx_http_module_t ngx_http_set_request_id_module_ctx = {
+    NULL,                                      /* preconfiguration */
+    ngx_http_set_request_id_post_config,       /* postconfiguration */
+    NULL,                                      /* create main configuration */
+    NULL,                                      /* init main configuration */
+    NULL,                                      /* create server configuration */
+    NULL,                                      /* merge server configuration */
+    ngx_http_set_request_id_create_loc_conf,   /* create location configuration */
+    ngx_http_set_request_id_merge_loc_conf     /* merge location configuration */
+};
+
+ngx_module_t ngx_http_set_request_id_module = {NGX_MODULE_V1,
+    &ngx_http_set_request_id_module_ctx,  // Module context
+    ngx_http_set_request_id_commands,     // Module commands
+    NGX_HTTP_MODULE,                      // Module type
+    NULL,                                 // init master
+    NULL,                                 // init module
+    NULL,                                 // init process
+    NULL,                                 // init thread
+    NULL,                                 // exit thread
+    NULL,                                 // exit process
+    NULL,                                 // exit master
+    NGX_MODULE_V1_PADDING};
+
 static void gen_uuid(unsigned char out[UUID_STR_LEN])
 {
     uuid_t uuid_data;
@@ -142,39 +179,3 @@ static ngx_int_t ngx_http_set_request_id_post_config(ngx_conf_t *cf)
 
     return NGX_OK;
 }
-
-static ngx_command_t ngx_http_set_request_id_commands[] = {
-    {
-        ngx_string("set_request_id"),
-        NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_FLAG,
-        ngx_conf_set_flag_slot,
-        NGX_HTTP_LOC_CONF_OFFSET,
-        offsetof(ngx_http_set_request_id_conf_t, enable),
-        NULL
-    },
-    ngx_null_command
-};
-
-static ngx_http_module_t ngx_http_set_request_id_module_ctx = {
-    NULL,                                      /* preconfiguration */
-    ngx_http_set_request_id_post_config,       /* postconfiguration */
-    NULL,                                      /* create main configuration */
-    NULL,                                      /* init main configuration */
-    NULL,                                      /* create server configuration */
-    NULL,                                      /* merge server configuration */
-    ngx_http_set_request_id_create_loc_conf,   /* create location configuration */
-    ngx_http_set_request_id_merge_loc_conf     /* merge location configuration */
-};
-
-ngx_module_t ngx_http_set_request_id_module = {NGX_MODULE_V1,
-    &ngx_http_set_request_id_module_ctx,  // Module context
-    ngx_http_set_request_id_commands,     // Module commands
-    NGX_HTTP_MODULE,                      // Module type
-    NULL,                                 // init master
-    NULL,                                 // init module
-    NULL,                                 // init process
-    NULL,                                 // init thread
-    NULL,                                 // exit thread
-    NULL,                                 // exit process
-    NULL,                                 // exit master
-    NGX_MODULE_V1_PADDING};
