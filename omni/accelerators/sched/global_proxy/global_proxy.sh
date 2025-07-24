@@ -11,6 +11,7 @@ else
 fi
 
 client_body_buffer_size="1024K"
+bootstrap_port=""
 
 ######################
 ## os configuration ##
@@ -500,8 +501,9 @@ function nginx_set_location_openai_compatible_sglang() {
         location ~ ^/v1(/chat)?/completions$ {
             prefill_servers_list $prefill_servers_list;
             decode_servers_list $decode_servers_list;
+            bootstrap_ports_list $bootstrap_port;
             prefill /prefill_internal;
-            proxy_pass http://decode_servers;
+            proxy_pass http://$decode_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
         }
@@ -510,7 +512,7 @@ function nginx_set_location_openai_compatible_sglang() {
         location /prefill_internal {
             internal;
             rewrite /prefill_internal/(.*) /\$1 break;
-            proxy_pass http://prefill_servers;
+            proxy_pass http://$prefill_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
         }"
@@ -726,6 +728,7 @@ print_help() {
     echo "  --prefill-lb-sdk <string>                  Upstream load balance config for prefill_servers. Default: \"pd_score_balance\""
     echo "  --decode-lb-sdk <string>                   Upstream load balance config for decode_servers. Default: \"pd_score_balance\""
     echo "  --engine-type <string>                     Engine type: vllm or sglang. Default: \"vllm\""
+    echo "  --bootstrap-port <PORT>                    Bootstrap port(s) (optional). Default: empty, one port or a list of"
     echo "  --dry-run,             -d                  Generate and display configuration without starting the proxy"
     echo "  --stop,                -S                  Stop global proxy"
     echo "  --rollback,            -R                  Rollback configuration when stopping"
@@ -738,6 +741,13 @@ print_help() {
     echo "       --decode-servers-list 127.0.0.1:9001,127.0.0.1:9002 \\"
     echo "       --client-body-buffer-size 256K \\"
     echo "       --log-file /var/log/proxy.log --log-level info"
+    echo ""
+    echo "  Start global proxy with SGLang engine and bootstrap port:"
+    echo "    $0 --listen-port 8080 \\"
+    echo "       --engine-type sglang \\"
+    echo "       --bootstrap-port 7000,7001 \\"
+    echo "       --prefill-servers-list 127.0.0.1:8001,127.0.0.1:8002 \\"
+    echo "       --decode-servers-list 127.0.0.1:9001,127.0.0.1:9002"
     echo ""
     echo "  Dry run (preview configuration):"
     echo "    $0 --dry-run --listen-port 8080 \\"
@@ -789,6 +799,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --engine-type)
             engine_type="$2"
+            shift 2
+            ;;
+        --bootstrap-port)
+            bootstrap_port="$2"
             shift 2
             ;;
         --client-body-buffer-size)
