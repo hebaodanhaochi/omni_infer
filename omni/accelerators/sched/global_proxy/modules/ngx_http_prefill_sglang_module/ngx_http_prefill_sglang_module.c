@@ -498,9 +498,6 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
         "prefill_sglang: subrequest completed, status=%ui, response_size=%uz", ctx->status, total);
-
-    // Resume main request processing
-    ngx_http_core_run_phases(r->main);
     return rc;
 }
 
@@ -573,6 +570,9 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
     sr->request_body = r->request_body;
 
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: subrequest created for URI: %V", &uri);
+
+    // Resume main request processing
+    ngx_http_core_run_phases(r);
 }
 
 // Main handler
