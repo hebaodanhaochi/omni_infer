@@ -309,7 +309,8 @@ static ngx_int_t ngx_http_prefill_sglang_build_server_info(ngx_conf_t *cf, ngx_a
         // Set bootstrap port based on pattern
         if (bootstrap_ports == NULL || bootstrap_ports->nelts == 0) {
             // Pattern 1: Empty - no bootstrap port
-            info->port = ngx_null_string;
+            info->port.len = 0;
+            info->port.data = NULL;
         } else if (bootstrap_ports->nelts == 1) {
             // Pattern 2: Single port for all servers
             info->port = port_list[0];
