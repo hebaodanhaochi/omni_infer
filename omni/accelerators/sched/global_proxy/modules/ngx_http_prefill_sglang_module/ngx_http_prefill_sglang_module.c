@@ -170,6 +170,8 @@ static ngx_str_t ngx_http_prefill_sglang_extract_host(ngx_pool_t *pool, ngx_str_
 
 // Load balance and select servers/ports
 static ngx_int_t ngx_http_prefill_sglang_load_balance(ngx_http_request_t *r, ngx_http_prefill_sglang_ctx_t *ctx, ngx_http_prefill_sglang_loc_conf_t *conf) {
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: load_balance ctx pointer: %p", ctx);
+    
     // Select prefill server
     ctx->selected_prefill_server = ngx_http_prefill_sglang_select_server_from_array(conf->prefill_servers);
     if (ctx->selected_prefill_server.len == 0) {
@@ -563,6 +565,7 @@ static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_reques
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing prefill_server variable");
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server_variable ctx pointer: %p", ctx);
     if (ctx == NULL || ctx->selected_prefill_server.len == 0) {
         ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server variable not found - no context or empty server");
         v->not_found = 1;
@@ -586,6 +589,7 @@ static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing decode_server variable");
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server_variable ctx pointer: %p", ctx);
     if (ctx == NULL || ctx->selected_decode_server.len == 0) {
         ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server variable not found - no context or empty server");
         v->not_found = 1;
