@@ -503,7 +503,7 @@ function nginx_set_location_openai_compatible_sglang() {
             decode_servers_list $decode_servers_list;
             bootstrap_ports_list $bootstrap_port;
             prefill_sglang /prefill_internal;
-            proxy_pass http://$decode_server;
+            proxy_pass http://\$decode_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
         }
@@ -512,7 +512,7 @@ function nginx_set_location_openai_compatible_sglang() {
         location /prefill_internal {
             internal;
             rewrite /prefill_internal/(.*) /\$1 break;
-            proxy_pass http://$prefill_server;
+            proxy_pass http://\$prefill_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
         }"
