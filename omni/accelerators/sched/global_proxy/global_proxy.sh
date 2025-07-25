@@ -502,7 +502,7 @@ function nginx_set_location_openai_compatible_sglang() {
             prefill_servers_list $prefill_servers_list;
             decode_servers_list $decode_servers_list;
             bootstrap_ports_list $bootstrap_port;
-            prefill /prefill_internal;
+            prefill_sglang /prefill_internal;
             proxy_pass http://$decode_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
@@ -604,6 +604,16 @@ function nginx_set_load_modules() {
     done
 }
 
+function nginx_set_load_modules_framework() {
+    local nginx_conf_file="$1"
+    local load_module_set_request_id_line="load_module /usr/local/nginx/modules/ngx_http_set_request_id_module.so;"
+    local load_module_prefill_sglang_line="load_module /usr/local/nginx/modules/ngx_http_prefill_sglang_module.so;"
+
+    # Add all load module at the top
+    sed -i "1i ${load_module_set_request_id_line}" "$nginx_conf_file"
+    sed -i "2i ${load_module_prefill_sglang_line}" "$nginx_conf_file"
+}
+
 function nginx_configuration() {
     local nginx_conf_file="$1"
     local start_core_index="$2"
@@ -655,7 +665,7 @@ function nginx_configuration_sglang() {
     nginx_set_listen_port $nginx_conf_file $listen_port
     nginx_set_reuseport $nginx_conf_file
     nginx_set_location_openai_compatible_sglang $nginx_conf_file $prefill_servers_list $decode_servers_list "$prefill_lb_sdk" "$decode_lb_sdk"
-
+    nginx_set_load_modules_framework $nginx_conf_file
 
     # nginx_set_upstream $nginx_conf_file $decode_servers_list "decode_servers" true "$decode_lb_sdk"
     # nginx_set_upstream $nginx_conf_file $prefill_servers_list "prefill_servers" false "$prefill_lb_sdk"
