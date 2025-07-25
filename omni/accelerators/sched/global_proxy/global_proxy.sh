@@ -380,7 +380,7 @@ function nginx_set_upstream() {
         "round_robin")
             lb_sdk_line=""
             ;;
-        "least_conn")
+        "least_conn"|*)
             lb_sdk_line="least_conn;"
             ;;
     esac
@@ -664,7 +664,7 @@ function nginx_configuration_sglang() {
     nginx_set_http_config $nginx_conf_file
     nginx_set_listen_port $nginx_conf_file $listen_port
     nginx_set_reuseport $nginx_conf_file
-    nginx_set_upstream $nginx_conf_file $prefill_servers_list "prefill_servers" false "$prefill_lb_sdk"
+    nginx_set_upstream $nginx_conf_file $prefill_servers_list "prefill_servers" false ""
     nginx_set_location_openai_compatible_sglang $nginx_conf_file $prefill_servers_list $decode_servers_list "$prefill_lb_sdk" "$decode_lb_sdk"
     nginx_set_load_modules_framework $nginx_conf_file
 
