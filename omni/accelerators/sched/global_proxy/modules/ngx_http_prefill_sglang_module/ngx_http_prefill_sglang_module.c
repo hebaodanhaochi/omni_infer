@@ -563,7 +563,7 @@ static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_reques
     ngx_http_prefill_sglang_ctx_t *ctx;
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing prefill_server variable");
-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: r=%p, r->main=%p, r==r->main=%d", r, r->main, (r == r->main) ? 1 : 0);
+    ngx_log_debug3(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: r=%p, r->main=%p, r==r->main=%d", r, r->main, (r == r->main) ? 1 : 0);
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server_variable ctx pointer: %p", ctx);
@@ -588,7 +588,7 @@ static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request
     ngx_http_prefill_sglang_ctx_t *ctx;
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing decode_server variable");
-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: r=%p, r->main=%p, r==r->main=%d", r, r->main, (r == r->main) ? 1 : 0);
+    ngx_log_debug3(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: r=%p, r->main=%p, r==r->main=%d", r, r->main, (r == r->main) ? 1 : 0);
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server_variable ctx pointer: %p", ctx);
