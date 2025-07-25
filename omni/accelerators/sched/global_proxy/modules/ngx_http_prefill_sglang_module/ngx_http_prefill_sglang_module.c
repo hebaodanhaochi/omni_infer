@@ -589,11 +589,6 @@ static ngx_int_t ngx_http_prefill_sglang_handler(ngx_http_request_t *r) {
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
     if (ctx != NULL) {
-        if (!ctx->done) {
-            return NGX_AGAIN;
-        }
-        
-        // Subrequest completed, continue with main request
         return NGX_OK;
     }
 
