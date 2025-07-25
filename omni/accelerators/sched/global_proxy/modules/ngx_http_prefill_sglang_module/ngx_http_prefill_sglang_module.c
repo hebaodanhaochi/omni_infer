@@ -567,6 +567,14 @@ static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_reques
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server_variable ctx pointer: %p", ctx);
+    
+    // If no context found and this is a subrequest, try main request
+    if (ctx == NULL && r != r->main) {
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: trying to get ctx from r->main");
+        ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_sglang_module);
+        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: ctx from r->main: %p", ctx);
+    }
+    
     if (ctx == NULL || ctx->selected_prefill_server.len == 0) {
         ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server variable not found - no context or empty server");
         v->not_found = 1;
@@ -592,6 +600,14 @@ static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server_variable ctx pointer: %p", ctx);
+    
+    // If no context found and this is a subrequest, try main request
+    if (ctx == NULL && r != r->main) {
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: trying to get ctx from r->main");
+        ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_sglang_module);
+        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: ctx from r->main: %p", ctx);
+    }
+    
     if (ctx == NULL || ctx->selected_decode_server.len == 0) {
         ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server variable not found - no context or empty server");
         v->not_found = 1;
