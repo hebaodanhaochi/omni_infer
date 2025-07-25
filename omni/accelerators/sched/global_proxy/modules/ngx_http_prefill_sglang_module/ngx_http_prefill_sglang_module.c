@@ -433,6 +433,8 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     
     if (ctx->selected_bootstrap_port.len > 0) {
         p += ngx_sprintf(p, ",\"bootstrap_port\":\"%V\"", &ctx->selected_bootstrap_port) - p;
+    } else {
+        p += ngx_sprintf(p, ",\"bootstrap_port\":null") - p;
     }
     
     p += ngx_sprintf(p, ",\"bootstrap_room\":\"%V\"", &ctx->bootstrap_room) - p;
