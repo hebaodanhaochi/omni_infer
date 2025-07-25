@@ -7,13 +7,17 @@
 #include <time.h>
 
 typedef struct {
+    ngx_str_t server;
+    ngx_str_t port;
+} ngx_http_prefill_sglang_server_info_t;
+
+typedef struct {
     ngx_str_t prefill_location;
     ngx_str_t prefill_servers_list;
     ngx_str_t decode_servers_list;
     ngx_str_t bootstrap_ports_list;
-    ngx_array_t *prefill_servers;    /* array of ngx_str_t */
-    ngx_array_t *decode_servers;     /* array of ngx_str_t */
-    ngx_array_t *bootstrap_ports;    /* array of ngx_str_t */
+    ngx_array_t *prefill_servers_info;   /* array of ngx_http_prefill_sglang_server_info_t */
+    ngx_array_t *decode_servers;         /* array of ngx_str_t */
 } ngx_http_prefill_sglang_loc_conf_t;
 
 typedef struct {
@@ -170,26 +174,30 @@ static ngx_str_t ngx_http_prefill_sglang_extract_host(ngx_pool_t *pool, ngx_str_
 
 // Load balance and select servers/ports
 static ngx_int_t ngx_http_prefill_sglang_load_balance(ngx_http_request_t *r, ngx_http_prefill_sglang_ctx_t *ctx, ngx_http_prefill_sglang_loc_conf_t *conf) {
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: load_balance ctx pointer: %p", ctx);
-    
-    // Select prefill server
-    ctx->selected_prefill_server = ngx_http_prefill_sglang_select_server_from_array(conf->prefill_servers);
-    if (ctx->selected_prefill_server.len == 0) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_prefill_sglang: failed to select prefill server");
+    // Select prefill server and bootstrap port together
+    if (conf->prefill_servers_info == NULL || conf->prefill_servers_info->nelts == 0) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: no prefill servers configured");
         return NGX_ERROR;
     }
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: selected_prefill_server set to: %V", &ctx->selected_prefill_server);
+    
+    ngx_http_prefill_sglang_server_info_t *server_info_list = (ngx_http_prefill_sglang_server_info_t *)conf->prefill_servers_info->elts;
+    ngx_uint_t selected = rand() % conf->prefill_servers_info->nelts;
+    ngx_http_prefill_sglang_server_info_t *selected_info = &server_info_list[selected];
+    
+    ctx->selected_prefill_server = selected_info->server;
+    ctx->selected_bootstrap_port = selected_info->port;
+    
+    if (ctx->selected_prefill_server.len == 0) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to select prefill server");
+        return NGX_ERROR;
+    }
     
     // Select decode server
     ctx->selected_decode_server = ngx_http_prefill_sglang_select_server_from_array(conf->decode_servers);
     if (ctx->selected_decode_server.len == 0) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_prefill_sglang: failed to select decode server");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to select decode server");
         return NGX_ERROR;
     }
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: selected_decode_server set to: %V", &ctx->selected_decode_server);
-    
-    // Select bootstrap port
-    ctx->selected_bootstrap_port = ngx_http_prefill_sglang_select_server_from_array(conf->bootstrap_ports);
     
     // Extract bootstrap host from selected prefill server
     ctx->bootstrap_host = ngx_http_prefill_sglang_extract_host(r->pool, ctx->selected_prefill_server);
@@ -265,6 +273,53 @@ static ngx_int_t ngx_http_prefill_sglang_parse_servers(ngx_conf_t *cf, ngx_str_t
     }
     
     *servers = array;
+    return NGX_OK;
+}
+
+// Build prefill server info array combining servers and bootstrap ports
+static ngx_int_t ngx_http_prefill_sglang_build_server_info(ngx_conf_t *cf, ngx_array_t *servers, ngx_array_t *bootstrap_ports, ngx_array_t **server_info) {
+    ngx_array_t *info_array;
+    ngx_http_prefill_sglang_server_info_t *info;
+    ngx_str_t *server_list, *port_list;
+    ngx_uint_t i;
+    
+    if (servers == NULL || servers->nelts == 0) {
+        *server_info = NULL;
+        return NGX_OK;
+    }
+    
+    // Create server info array
+    info_array = ngx_array_create(cf->pool, servers->nelts, sizeof(ngx_http_prefill_sglang_server_info_t));
+    if (info_array == NULL) {
+        return NGX_ERROR;
+    }
+    
+    server_list = (ngx_str_t *)servers->elts;
+    port_list = (bootstrap_ports != NULL) ? (ngx_str_t *)bootstrap_ports->elts : NULL;
+    
+    for (i = 0; i < servers->nelts; i++) {
+        info = ngx_array_push(info_array);
+        if (info == NULL) {
+            return NGX_ERROR;
+        }
+        
+        // Set server
+        info->server = server_list[i];
+        
+        // Set bootstrap port based on pattern
+        if (bootstrap_ports == NULL || bootstrap_ports->nelts == 0) {
+            // Pattern 1: Empty - no bootstrap port
+            info->port = ngx_null_string;
+        } else if (bootstrap_ports->nelts == 1) {
+            // Pattern 2: Single port for all servers
+            info->port = port_list[0];
+        } else {
+            // Pattern 3: Port list matching servers
+            info->port = port_list[i];
+        }
+    }
+    
+    *server_info = info_array;
     return NGX_OK;
 }
 
@@ -563,16 +618,11 @@ static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_reques
     ngx_http_prefill_sglang_ctx_t *ctx;
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing prefill_server variable");
-    ngx_log_debug3(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: r=%p, r->main=%p, r==r->main=%d", r, r->main, (r == r->main) ? 1 : 0);
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server_variable ctx pointer: %p", ctx);
-    
-    // If no context found and this is a subrequest, try main request
     if (ctx == NULL && r != r->main) {
         ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: trying to get ctx from r->main");
         ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_sglang_module);
-        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: ctx from r->main: %p", ctx);
     }
     
     if (ctx == NULL || ctx->selected_prefill_server.len == 0) {
@@ -596,16 +646,11 @@ static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request
     ngx_http_prefill_sglang_ctx_t *ctx;
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing decode_server variable");
-    ngx_log_debug3(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: r=%p, r->main=%p, r==r->main=%d", r, r->main, (r == r->main) ? 1 : 0);
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server_variable ctx pointer: %p", ctx);
-    
-    // If no context found and this is a subrequest, try main request
     if (ctx == NULL && r != r->main) {
         ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: trying to get ctx from r->main");
         ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_sglang_module);
-        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: ctx from r->main: %p", ctx);
     }
     
     if (ctx == NULL || ctx->selected_decode_server.len == 0) {
@@ -635,9 +680,8 @@ static void *ngx_http_prefill_sglang_create_loc_conf(ngx_conf_t *cf) {
     }
 
     // Initialize arrays as NULL (will be created during merge if needed)
-    conf->prefill_servers = NULL;
+    conf->prefill_servers_info = NULL;
     conf->decode_servers = NULL;
-    conf->bootstrap_ports = NULL;
 
     return conf;
 }
@@ -645,27 +689,63 @@ static void *ngx_http_prefill_sglang_create_loc_conf(ngx_conf_t *cf) {
 static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child) {
     ngx_http_prefill_sglang_loc_conf_t *prev = parent;
     ngx_http_prefill_sglang_loc_conf_t *conf = child;
+    ngx_array_t *prefill_servers = NULL;
+    ngx_array_t *bootstrap_ports = NULL;
 
     ngx_conf_merge_str_value(conf->prefill_location, prev->prefill_location, "");
     ngx_conf_merge_str_value(conf->prefill_servers_list, prev->prefill_servers_list, "");
     ngx_conf_merge_str_value(conf->decode_servers_list, prev->decode_servers_list, "");
     ngx_conf_merge_str_value(conf->bootstrap_ports_list, prev->bootstrap_ports_list, "");
 
-    // Parse server lists into arrays for efficient access
-    if (conf->prefill_servers_list.len > 0 && conf->prefill_servers == NULL) {
-        if (ngx_http_prefill_sglang_parse_servers(cf, &conf->prefill_servers_list, &conf->prefill_servers) != NGX_OK) {
+    // Parse prefill servers list
+    if (conf->prefill_servers_list.len > 0 && conf->prefill_servers_info == NULL) {
+        if (ngx_http_prefill_sglang_parse_servers(cf, &conf->prefill_servers_list, &prefill_servers) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
 
+    // Parse decode servers list
     if (conf->decode_servers_list.len > 0 && conf->decode_servers == NULL) {
         if (ngx_http_prefill_sglang_parse_servers(cf, &conf->decode_servers_list, &conf->decode_servers) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
 
-    if (conf->bootstrap_ports_list.len > 0 && conf->bootstrap_ports == NULL) {
-        if (ngx_http_prefill_sglang_parse_servers(cf, &conf->bootstrap_ports_list, &conf->bootstrap_ports) != NGX_OK) {
+    // Parse bootstrap ports list and validate
+    if (conf->bootstrap_ports_list.len > 0) {
+        if (ngx_http_prefill_sglang_parse_servers(cf, &conf->bootstrap_ports_list, &bootstrap_ports) != NGX_OK) {
+            return NGX_CONF_ERROR;
+        }
+        
+        // Validate bootstrap ports pattern
+        if (bootstrap_ports != NULL && bootstrap_ports->nelts > 0) {
+            ngx_uint_t bootstrap_count = bootstrap_ports->nelts;
+            ngx_uint_t prefill_count = (prefill_servers != NULL) ? prefill_servers->nelts : 0;
+            
+            // Check if bootstrap ports is a single port or matches prefill server count
+            if (bootstrap_count != 1 && bootstrap_count != prefill_count) {
+                ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+                    "bootstrap_ports_list must be: empty, single port, or match prefill_servers_list count (%ui ports for %ui servers)",
+                    bootstrap_count, prefill_count);
+                return NGX_CONF_ERROR;
+            }
+            
+            // Validate each port is a valid integer
+            ngx_str_t *ports = (ngx_str_t *)bootstrap_ports->elts;
+            for (ngx_uint_t i = 0; i < bootstrap_count; i++) {
+                ngx_int_t port = ngx_atoi(ports[i].data, ports[i].len);
+                if (port == NGX_ERROR || port < 1 || port > 65535) {
+                    ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+                        "invalid port number \"%V\" in bootstrap_ports_list, must be 1-65535", &ports[i]);
+                    return NGX_CONF_ERROR;
+                }
+            }
+        }
+    }
+
+    // Build combined server info array
+    if (prefill_servers != NULL && conf->prefill_servers_info == NULL) {
+        if (ngx_http_prefill_sglang_build_server_info(cf, prefill_servers, bootstrap_ports, &conf->prefill_servers_info) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
