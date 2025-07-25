@@ -381,7 +381,7 @@ function nginx_set_upstream() {
             lb_sdk_line=""
             ;;
         "least_conn"|*)
-            lb_sdk_line="least_conn;"
+            lb_sdk_line="least_conn"
             ;;
     esac
 
