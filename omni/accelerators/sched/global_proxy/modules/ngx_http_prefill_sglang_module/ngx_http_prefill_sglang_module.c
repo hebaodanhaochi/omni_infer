@@ -615,6 +615,8 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
     sr->headers_in.content_type = r->headers_in.content_type;
     sr->request_body = r->request_body;
 
+    ngx_http_core_run_phases(r);
+
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: subrequest created for URI: %V", &uri);
 }
 
