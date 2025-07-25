@@ -7,31 +7,31 @@
 #include <time.h>
 
 typedef enum {
-    NGX_HTTP_PREFILL_SGLANG_BACKEND_VLLM = 0,
-    NGX_HTTP_PREFILL_SGLANG_BACKEND_SGLANG = 1
-} ngx_http_prefill_sglang_backend_e;
+    NGX_HTTP_PREFILL_REFACTOR_BACKEND_VLLM = 0,
+    NGX_HTTP_PREFILL_REFACTOR_BACKEND_SGLANG = 1
+} ngx_http_prefill_refactor_backend_e;
 
 typedef enum {
-    NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D = 0,
-    NGX_HTTP_PREFILL_SGLANG_DIST_P_AFTER_D = 1,
-    NGX_HTTP_PREFILL_SGLANG_DIST_PD_TOGETHER = 2
-} ngx_http_prefill_sglang_distribution_e;
+    NGX_HTTP_PREFILL_REFACTOR_DIST_P_BEFORE_D = 0,
+    NGX_HTTP_PREFILL_REFACTOR_DIST_P_AFTER_D = 1,
+    NGX_HTTP_PREFILL_REFACTOR_DIST_PD_TOGETHER = 2
+} ngx_http_prefill_refactor_distribution_e;
 
 typedef struct {
     ngx_str_t server;
     ngx_str_t port;
-} ngx_http_prefill_sglang_server_info_t;
+} ngx_http_prefill_refactor_server_info_t;
 
 typedef struct {
     ngx_str_t prefill_location;
     ngx_str_t prefill_servers_list;
     ngx_str_t decode_servers_list;
     ngx_str_t bootstrap_ports_list;
-    ngx_http_prefill_sglang_backend_e pd_backend;
-    ngx_http_prefill_sglang_distribution_e pd_distribution;
-    ngx_array_t *prefill_servers_info;   /* array of ngx_http_prefill_sglang_server_info_t */
+    ngx_http_prefill_refactor_backend_e pd_backend;
+    ngx_http_prefill_refactor_distribution_e pd_distribution;
+    ngx_array_t *prefill_servers_info;   /* array of ngx_http_prefill_refactor_server_info_t */
     ngx_array_t *decode_servers;         /* array of ngx_str_t */
-} ngx_http_prefill_sglang_loc_conf_t;
+} ngx_http_prefill_refactor_loc_conf_t;
 
 typedef struct {
     ngx_str_t selected_prefill_server;
@@ -45,60 +45,60 @@ typedef struct {
     ngx_uint_t origin_body_data_size;
     u_char *prefill_response_body;
     ngx_uint_t prefill_response_body_size;
-} ngx_http_prefill_sglang_ctx_t;
+} ngx_http_prefill_refactor_ctx_t;
 
 // Function declarations
-static ngx_int_t ngx_http_prefill_sglang_handler(ngx_http_request_t *r);
-static void *ngx_http_prefill_sglang_create_loc_conf(ngx_conf_t *cf);
-static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
-static ngx_int_t ngx_http_prefill_sglang_init(ngx_conf_t *cf);
-static char *ngx_http_prefill_sglang_set_directive(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
-static char *ngx_http_prefill_sglang_set_backend(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
-static char *ngx_http_prefill_sglang_set_distribution(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
-static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
-static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
-static ngx_int_t ngx_http_prefill_sglang_add_variables(ngx_conf_t *cf);
-static ngx_int_t ngx_http_prefill_sglang_parse_servers(ngx_conf_t *cf, ngx_str_t *server_list, ngx_array_t **servers);
+static ngx_int_t ngx_http_prefill_refactor_handler(ngx_http_request_t *r);
+static void *ngx_http_prefill_refactor_create_loc_conf(ngx_conf_t *cf);
+static char *ngx_http_prefill_refactor_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
+static ngx_int_t ngx_http_prefill_refactor_init(ngx_conf_t *cf);
+static char *ngx_http_prefill_refactor_set_directive(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
+static char *ngx_http_prefill_refactor_set_backend(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
+static char *ngx_http_prefill_refactor_set_distribution(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
+static ngx_int_t ngx_http_prefill_refactor_prefill_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
+static ngx_int_t ngx_http_prefill_refactor_decode_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
+static ngx_int_t ngx_http_prefill_refactor_add_variables(ngx_conf_t *cf);
+static ngx_int_t ngx_http_prefill_refactor_parse_servers(ngx_conf_t *cf, ngx_str_t *server_list, ngx_array_t **servers);
 
-static ngx_command_t ngx_http_prefill_sglang_commands[] = {
+static ngx_command_t ngx_http_prefill_refactor_commands[] = {
     {ngx_string("prefill_servers_list"),
         NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
         ngx_conf_set_str_slot,
         NGX_HTTP_LOC_CONF_OFFSET,
-        offsetof(ngx_http_prefill_sglang_loc_conf_t, prefill_servers_list),
+        offsetof(ngx_http_prefill_refactor_loc_conf_t, prefill_servers_list),
         NULL},
 
     {ngx_string("decode_servers_list"),
         NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
         ngx_conf_set_str_slot,
         NGX_HTTP_LOC_CONF_OFFSET,
-        offsetof(ngx_http_prefill_sglang_loc_conf_t, decode_servers_list),
+        offsetof(ngx_http_prefill_refactor_loc_conf_t, decode_servers_list),
         NULL},
 
     {ngx_string("bootstrap_ports_list"),
         NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
         ngx_conf_set_str_slot,
         NGX_HTTP_LOC_CONF_OFFSET,
-        offsetof(ngx_http_prefill_sglang_loc_conf_t, bootstrap_ports_list),
+        offsetof(ngx_http_prefill_refactor_loc_conf_t, bootstrap_ports_list),
         NULL},
 
-    {ngx_string("prefill_sglang"),
+    {ngx_string("prefill_refactor"),
         NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
-        ngx_http_prefill_sglang_set_directive,
+        ngx_http_prefill_refactor_set_directive,
         NGX_HTTP_LOC_CONF_OFFSET,
         0,
         NULL},
 
     {ngx_string("pd_backend"),
         NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
-        ngx_http_prefill_sglang_set_backend,
+        ngx_http_prefill_refactor_set_backend,
         NGX_HTTP_LOC_CONF_OFFSET,
         0,
         NULL},
 
     {ngx_string("pd_distribution"),
         NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
-        ngx_http_prefill_sglang_set_distribution,
+        ngx_http_prefill_refactor_set_distribution,
         NGX_HTTP_LOC_CONF_OFFSET,
         0,
         NULL},
@@ -106,9 +106,9 @@ static ngx_command_t ngx_http_prefill_sglang_commands[] = {
     ngx_null_command
 };
 
-static ngx_http_module_t ngx_http_prefill_sglang_module_ctx = {
-    ngx_http_prefill_sglang_add_variables,      /* preconfiguration */
-    ngx_http_prefill_sglang_init,               /* postconfiguration */
+static ngx_http_module_t ngx_http_prefill_refactor_module_ctx = {
+    ngx_http_prefill_refactor_add_variables,      /* preconfiguration */
+    ngx_http_prefill_refactor_init,               /* postconfiguration */
 
     NULL,                               /* create main configuration */
     NULL,                               /* init main configuration */
@@ -116,14 +116,14 @@ static ngx_http_module_t ngx_http_prefill_sglang_module_ctx = {
     NULL,                               /* create server configuration */
     NULL,                               /* merge server configuration */
 
-    ngx_http_prefill_sglang_create_loc_conf,    /* create location configuration */
-    ngx_http_prefill_sglang_merge_loc_conf      /* merge location configuration */
+    ngx_http_prefill_refactor_create_loc_conf,    /* create location configuration */
+    ngx_http_prefill_refactor_merge_loc_conf      /* merge location configuration */
 };
 
-ngx_module_t ngx_http_prefill_sglang_module = {
+ngx_module_t ngx_http_prefill_refactor_module = {
     NGX_MODULE_V1,
-    &ngx_http_prefill_sglang_module_ctx,        /* module context */
-    ngx_http_prefill_sglang_commands,           /* module directives */
+    &ngx_http_prefill_refactor_module_ctx,        /* module context */
+    ngx_http_prefill_refactor_commands,           /* module directives */
     NGX_HTTP_MODULE,                    /* module type */
     NULL,                               /* init master */
     NULL,                               /* init module */
@@ -135,14 +135,14 @@ ngx_module_t ngx_http_prefill_sglang_module = {
     NGX_MODULE_V1_PADDING
 };
 
-static ngx_http_variable_t ngx_http_prefill_sglang_variables[] = {
-    {ngx_string("prefill_server"), NULL, ngx_http_prefill_sglang_prefill_server_variable, 0, NGX_HTTP_VAR_CHANGEABLE, 0},
-    {ngx_string("decode_server"), NULL, ngx_http_prefill_sglang_decode_server_variable, 0, NGX_HTTP_VAR_CHANGEABLE, 0},
+static ngx_http_variable_t ngx_http_prefill_refactor_variables[] = {
+    {ngx_string("prefill_server"), NULL, ngx_http_prefill_refactor_prefill_server_variable, 0, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("decode_server"), NULL, ngx_http_prefill_refactor_decode_server_variable, 0, NGX_HTTP_VAR_CHANGEABLE, 0},
     {ngx_null_string, NULL, NULL, 0, 0, 0}
 };
 
 // Utility function to select a random server from a pre-parsed array
-static ngx_str_t ngx_http_prefill_sglang_select_server_from_array(ngx_array_t *servers) {
+static ngx_str_t ngx_http_prefill_refactor_select_server_from_array(ngx_array_t *servers) {
     ngx_str_t result = ngx_null_string;
     ngx_str_t *server_list;
     ngx_uint_t selected;
@@ -158,7 +158,7 @@ static ngx_str_t ngx_http_prefill_sglang_select_server_from_array(ngx_array_t *s
 }
 
 // Generate random 63-bit integer as string
-static ngx_str_t ngx_http_prefill_sglang_generate_bootstrap_room(ngx_pool_t *pool) {
+static ngx_str_t ngx_http_prefill_refactor_generate_bootstrap_room(ngx_pool_t *pool) {
     ngx_str_t result;
     uint64_t room_id;
     
@@ -177,7 +177,7 @@ static ngx_str_t ngx_http_prefill_sglang_generate_bootstrap_room(ngx_pool_t *poo
 }
 
 // Extract host from server address (host:port -> host)
-static ngx_str_t ngx_http_prefill_sglang_extract_host(ngx_pool_t *pool, ngx_str_t server) {
+static ngx_str_t ngx_http_prefill_refactor_extract_host(ngx_pool_t *pool, ngx_str_t server) {
     ngx_str_t result = ngx_null_string;
     u_char *colon;
     
@@ -202,40 +202,40 @@ static ngx_str_t ngx_http_prefill_sglang_extract_host(ngx_pool_t *pool, ngx_str_
 }
 
 // Load balance and select servers/ports
-static ngx_int_t ngx_http_prefill_sglang_load_balance(ngx_http_request_t *r, ngx_http_prefill_sglang_ctx_t *ctx, ngx_http_prefill_sglang_loc_conf_t *conf) {
+static ngx_int_t ngx_http_prefill_refactor_load_balance(ngx_http_request_t *r, ngx_http_prefill_refactor_ctx_t *ctx, ngx_http_prefill_refactor_loc_conf_t *conf) {
     // Select prefill server and bootstrap port together
     if (conf->prefill_servers_info == NULL || conf->prefill_servers_info->nelts == 0) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: no prefill servers configured");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: no prefill servers configured");
         return NGX_ERROR;
     }
     
-    ngx_http_prefill_sglang_server_info_t *server_info_list = (ngx_http_prefill_sglang_server_info_t *)conf->prefill_servers_info->elts;
+    ngx_http_prefill_refactor_server_info_t *server_info_list = (ngx_http_prefill_refactor_server_info_t *)conf->prefill_servers_info->elts;
     ngx_uint_t selected = rand() % conf->prefill_servers_info->nelts;
-    ngx_http_prefill_sglang_server_info_t *selected_info = &server_info_list[selected];
+    ngx_http_prefill_refactor_server_info_t *selected_info = &server_info_list[selected];
     
     ctx->selected_prefill_server = selected_info->server;
     ctx->selected_bootstrap_port = selected_info->port;
     
     if (ctx->selected_prefill_server.len == 0) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to select prefill server");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to select prefill server");
         return NGX_ERROR;
     }
     
     // Select decode server
-    ctx->selected_decode_server = ngx_http_prefill_sglang_select_server_from_array(conf->decode_servers);
+    ctx->selected_decode_server = ngx_http_prefill_refactor_select_server_from_array(conf->decode_servers);
     if (ctx->selected_decode_server.len == 0) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to select decode server");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to select decode server");
         return NGX_ERROR;
     }
     
     // Extract bootstrap host from selected prefill server
-    ctx->bootstrap_host = ngx_http_prefill_sglang_extract_host(r->pool, ctx->selected_prefill_server);
+    ctx->bootstrap_host = ngx_http_prefill_refactor_extract_host(r->pool, ctx->selected_prefill_server);
     
     // Generate bootstrap room
-    ctx->bootstrap_room = ngx_http_prefill_sglang_generate_bootstrap_room(r->pool);
+    ctx->bootstrap_room = ngx_http_prefill_refactor_generate_bootstrap_room(r->pool);
     
     ngx_log_debug5(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-        "prefill_sglang: selected prefill_server=%V, decode_server=%V, bootstrap_port=%V, bootstrap_host=%V, bootstrap_room=%V",
+        "prefill_refactor: selected prefill_server=%V, decode_server=%V, bootstrap_port=%V, bootstrap_host=%V, bootstrap_room=%V",
         &ctx->selected_prefill_server, &ctx->selected_decode_server, &ctx->selected_bootstrap_port,
         &ctx->bootstrap_host, &ctx->bootstrap_room);
     
@@ -243,7 +243,7 @@ static ngx_int_t ngx_http_prefill_sglang_load_balance(ngx_http_request_t *r, ngx
 }
 
 // Parse comma-separated server list into array
-static ngx_int_t ngx_http_prefill_sglang_parse_servers(ngx_conf_t *cf, ngx_str_t *server_list, ngx_array_t **servers) {
+static ngx_int_t ngx_http_prefill_refactor_parse_servers(ngx_conf_t *cf, ngx_str_t *server_list, ngx_array_t **servers) {
     ngx_array_t *array;
     ngx_str_t *server;
     u_char *start, *p, *end;
@@ -306,9 +306,9 @@ static ngx_int_t ngx_http_prefill_sglang_parse_servers(ngx_conf_t *cf, ngx_str_t
 }
 
 // Build prefill server info array combining servers and bootstrap ports
-static ngx_int_t ngx_http_prefill_sglang_build_server_info(ngx_conf_t *cf, ngx_array_t *servers, ngx_array_t *bootstrap_ports, ngx_array_t **server_info) {
+static ngx_int_t ngx_http_prefill_refactor_build_server_info(ngx_conf_t *cf, ngx_array_t *servers, ngx_array_t *bootstrap_ports, ngx_array_t **server_info) {
     ngx_array_t *info_array;
-    ngx_http_prefill_sglang_server_info_t *info;
+    ngx_http_prefill_refactor_server_info_t *info;
     ngx_str_t *server_list, *port_list;
     ngx_uint_t i;
     
@@ -318,7 +318,7 @@ static ngx_int_t ngx_http_prefill_sglang_build_server_info(ngx_conf_t *cf, ngx_a
     }
     
     // Create server info array
-    info_array = ngx_array_create(cf->pool, servers->nelts, sizeof(ngx_http_prefill_sglang_server_info_t));
+    info_array = ngx_array_create(cf->pool, servers->nelts, sizeof(ngx_http_prefill_refactor_server_info_t));
     if (info_array == NULL) {
         return NGX_ERROR;
     }
@@ -354,7 +354,7 @@ static ngx_int_t ngx_http_prefill_sglang_build_server_info(ngx_conf_t *cf, ngx_a
 }
 
 // Modify request body to add bootstrap parameters
-static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t *r, ngx_http_prefill_sglang_ctx_t *ctx) {
+static ngx_int_t ngx_http_prefill_refactor_modify_request_body(ngx_http_request_t *r, ngx_http_prefill_refactor_ctx_t *ctx) {
     ngx_chain_t *cl;
     size_t len = 0;
     u_char *body_data = NULL;
@@ -366,7 +366,7 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     u_char *insertion_point;
     
     if (r->request_body == NULL || r->request_body->bufs == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_prefill_sglang: request body is empty");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: request body is empty");
         return NGX_ERROR;
     }
 
@@ -376,14 +376,14 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     }
 
     if (len == 0) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_prefill_sglang: request body length is zero");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: request body length is zero");
         return NGX_ERROR;
     }
 
     // Allocate memory for the original body
     body_data = ngx_palloc(r->pool, len + 1);
     if (body_data == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to allocate memory for body");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to allocate memory for body");
         return NGX_ERROR;
     }
 
@@ -407,7 +407,7 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     }
     
     if (*insertion_point != '}') {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: invalid JSON format");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: invalid JSON format");
         return NGX_ERROR;
     }
 
@@ -415,7 +415,7 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     new_len = len + 256; // Extra space for bootstrap fields
     new_body = ngx_palloc(r->pool, new_len);
     if (new_body == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to allocate memory for new body");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to allocate memory for new body");
         return NGX_ERROR;
     }
 
@@ -448,7 +448,7 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     // Create new buffer
     b = ngx_pcalloc(r->pool, sizeof(ngx_buf_t));
     if (b == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to allocate buffer");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to allocate buffer");
         return NGX_ERROR;
     }
     
@@ -461,7 +461,7 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     // Create new chain
     new_chain = ngx_alloc_chain_link(r->pool);
     if (new_chain == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to allocate chain link");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to allocate chain link");
         return NGX_ERROR;
     }
     new_chain->buf = b;
@@ -479,15 +479,15 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
     }
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-        "prefill_sglang: modified request body length=%uz, body=%s", new_len, new_body);
+        "prefill_refactor: modified request body length=%uz, body=%s", new_len, new_body);
 
     return NGX_OK;
 }
 
 // Subrequest completion handler
-static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, void *data, ngx_int_t rc) {
-    ngx_http_prefill_sglang_ctx_t *ctx = (ngx_http_prefill_sglang_ctx_t *)data;
-    ngx_http_prefill_sglang_loc_conf_t *conf;
+static ngx_int_t ngx_http_prefill_refactor_subrequest_done(ngx_http_request_t *r, void *data, ngx_int_t rc) {
+    ngx_http_prefill_refactor_ctx_t *ctx = (ngx_http_prefill_refactor_ctx_t *)data;
+    ngx_http_prefill_refactor_loc_conf_t *conf;
     ngx_chain_t *cl;
     size_t total = 0;
     u_char *p;
@@ -496,15 +496,15 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
     ctx->status = r->headers_out.status;
 
     if (rc != NGX_OK) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: subrequest failed with code %i", rc);
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: subrequest failed with code %i", rc);
         ctx->status = NGX_HTTP_INTERNAL_SERVER_ERROR;
         ngx_http_finalize_request(r->main, NGX_HTTP_INTERNAL_SERVER_ERROR);
         return rc;
     }
 
-    conf = ngx_http_get_module_loc_conf(r->main, ngx_http_prefill_sglang_module);
+    conf = ngx_http_get_module_loc_conf(r->main, ngx_http_prefill_refactor_module);
     if (conf == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to get module location configuration in subrequest handler");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to get module location configuration in subrequest handler");
         ngx_http_finalize_request(r->main, NGX_HTTP_INTERNAL_SERVER_ERROR);
         return rc;
     }
@@ -518,7 +518,7 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
         // Allocate memory for response body
         ctx->prefill_response_body = ngx_palloc(r->main->pool, total + 1);
         if (ctx->prefill_response_body == NULL) {
-            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to allocate response body buffer");
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to allocate response body buffer");
             ngx_http_finalize_request(r->main, NGX_ERROR);
             return rc;
         }
@@ -536,9 +536,9 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
     }
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-        "prefill_sglang: subrequest completed, status=%ui, response_size=%uz", ctx->status, total);
+        "prefill_refactor: subrequest completed, status=%ui, response_size=%uz", ctx->status, total);
 
-    if (conf->pd_distribution == NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D) {
+    if (conf->pd_distribution == NGX_HTTP_PREFILL_REFACTOR_DIST_P_BEFORE_D) {
         if (ctx->status >= NGX_HTTP_OK && ctx->status < NGX_HTTP_SPECIAL_RESPONSE) {
             ngx_http_core_run_phases(r->main);  // status < 300: resume processing the main request
         } else {
@@ -556,34 +556,34 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
 }
 
 // Request handler after body is read
-static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
-    ngx_http_prefill_sglang_ctx_t *ctx;
-    ngx_http_prefill_sglang_loc_conf_t *conf;
+static void ngx_http_prefill_refactor_request_handler(ngx_http_request_t *r) {
+    ngx_http_prefill_refactor_ctx_t *ctx;
+    ngx_http_prefill_refactor_loc_conf_t *conf;
     ngx_http_post_subrequest_t *ps;
     ngx_str_t uri;
     ngx_http_request_t *sr;
     ngx_int_t flags;
 
-    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
+    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_refactor_module);
     if (ctx == NULL) {
         ngx_http_finalize_request(r, NGX_ERROR);
         return;
     }
 
-    conf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_sglang_module);
+    conf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_refactor_module);
     if (conf == NULL || conf->prefill_location.len == 0) {
         ngx_http_finalize_request(r, NGX_ERROR);
         return;
     }
 
     // Perform load balancing
-    if (ngx_http_prefill_sglang_load_balance(r, ctx, conf) != NGX_OK) {
+    if (ngx_http_prefill_refactor_load_balance(r, ctx, conf) != NGX_OK) {
         ngx_http_finalize_request(r, NGX_ERROR);
         return;
     }
 
     // Modify request body to include bootstrap parameters
-    if (ngx_http_prefill_sglang_modify_request_body(r, ctx) != NGX_OK) {
+    if (ngx_http_prefill_refactor_modify_request_body(r, ctx) != NGX_OK) {
         ngx_http_finalize_request(r, NGX_ERROR);
         return;
     }
@@ -595,7 +595,7 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
         return;
     }
 
-    ps->handler = ngx_http_prefill_sglang_subrequest_done;
+    ps->handler = ngx_http_prefill_refactor_subrequest_done;
     ps->data = ctx;
 
     // Create subrequest URI
@@ -610,7 +610,7 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
     ngx_memcpy(uri.data + conf->prefill_location.len, r->uri.data, r->uri.len);
 
     flags = NGX_HTTP_SUBREQUEST_IN_MEMORY;
-    if (conf->pd_distribution == NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D) {
+    if (conf->pd_distribution == NGX_HTTP_PREFILL_REFACTOR_DIST_P_BEFORE_D) {
         // If distribution is P_BEFORE_D, we need to wait for the subrequest to complete
         flags |= NGX_HTTP_SUBREQUEST_WAITED;
     }
@@ -627,40 +627,40 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
     sr->headers_in.content_type = r->headers_in.content_type;
     sr->request_body = r->request_body;
 
-    if (conf->pd_distribution == NGX_HTTP_PREFILL_SGLANG_DIST_PD_TOGETHER) {
+    if (conf->pd_distribution == NGX_HTTP_PREFILL_REFACTOR_DIST_PD_TOGETHER) {
         ngx_http_core_run_phases(r);
     }
 
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: subrequest created for URI: %V", &uri);
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: subrequest created for URI: %V", &uri);
 }
 
 // Main handler
-static ngx_int_t ngx_http_prefill_sglang_handler(ngx_http_request_t *r) {
-    ngx_http_prefill_sglang_loc_conf_t *conf;
-    ngx_http_prefill_sglang_ctx_t *ctx;
+static ngx_int_t ngx_http_prefill_refactor_handler(ngx_http_request_t *r) {
+    ngx_http_prefill_refactor_loc_conf_t *conf;
+    ngx_http_prefill_refactor_ctx_t *ctx;
 
-    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: handler called");
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: handler called");
 
-    conf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_sglang_module);
+    conf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_refactor_module);
     if (conf == NULL || conf->prefill_location.len == 0) {
         return NGX_DECLINED;
     }
 
-    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
+    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_refactor_module);
     if (ctx != NULL) {
         return NGX_OK;
     }
 
     // Create context
-    ctx = ngx_pcalloc(r->pool, sizeof(ngx_http_prefill_sglang_ctx_t));
+    ctx = ngx_pcalloc(r->pool, sizeof(ngx_http_prefill_refactor_ctx_t));
     if (ctx == NULL) {
         return NGX_ERROR;
     }
 
-    ngx_http_set_ctx(r, ctx, ngx_http_prefill_sglang_module);
+    ngx_http_set_ctx(r, ctx, ngx_http_prefill_refactor_module);
 
     // Read client request body
-    ngx_int_t rc = ngx_http_read_client_request_body(r, ngx_http_prefill_sglang_request_handler);
+    ngx_int_t rc = ngx_http_read_client_request_body(r, ngx_http_prefill_refactor_request_handler);
     if (rc >= NGX_HTTP_SPECIAL_RESPONSE) {
         return rc;
     }
@@ -669,19 +669,19 @@ static ngx_int_t ngx_http_prefill_sglang_handler(ngx_http_request_t *r) {
 }
 
 // Variable getters
-static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data) {
-    ngx_http_prefill_sglang_ctx_t *ctx;
+static ngx_int_t ngx_http_prefill_refactor_prefill_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data) {
+    ngx_http_prefill_refactor_ctx_t *ctx;
 
-    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing prefill_server variable");
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: accessing prefill_server variable");
 
-    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
+    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_refactor_module);
     if (ctx == NULL && r != r->main) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: trying to get ctx from r->main");
-        ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_sglang_module);
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: trying to get ctx from r->main");
+        ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_refactor_module);
     }
     
     if (ctx == NULL || ctx->selected_prefill_server.len == 0) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server variable not found - no context or empty server");
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: prefill_server variable not found - no context or empty server");
         v->not_found = 1;
         return NGX_OK;
     }
@@ -692,24 +692,24 @@ static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_reques
     v->no_cacheable = 1;
     v->not_found = 0;
 
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: prefill_server variable value: %V", &ctx->selected_prefill_server);
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: prefill_server variable value: %V", &ctx->selected_prefill_server);
 
     return NGX_OK;
 }
 
-static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data) {
-    ngx_http_prefill_sglang_ctx_t *ctx;
+static ngx_int_t ngx_http_prefill_refactor_decode_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data) {
+    ngx_http_prefill_refactor_ctx_t *ctx;
 
-    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: accessing decode_server variable");
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: accessing decode_server variable");
 
-    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_sglang_module);
+    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_refactor_module);
     if (ctx == NULL && r != r->main) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: trying to get ctx from r->main");
-        ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_sglang_module);
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: trying to get ctx from r->main");
+        ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_refactor_module);
     }
     
     if (ctx == NULL || ctx->selected_decode_server.len == 0) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server variable not found - no context or empty server");
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: decode_server variable not found - no context or empty server");
         v->not_found = 1;
         return NGX_OK;
     }
@@ -720,16 +720,16 @@ static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request
     v->no_cacheable = 1;
     v->not_found = 0;
 
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: decode_server variable value: %V", &ctx->selected_decode_server);
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: decode_server variable value: %V", &ctx->selected_decode_server);
 
     return NGX_OK;
 }
 
 // Configuration functions
-static void *ngx_http_prefill_sglang_create_loc_conf(ngx_conf_t *cf) {
-    ngx_http_prefill_sglang_loc_conf_t *conf;
+static void *ngx_http_prefill_refactor_create_loc_conf(ngx_conf_t *cf) {
+    ngx_http_prefill_refactor_loc_conf_t *conf;
 
-    conf = ngx_pcalloc(cf->pool, sizeof(ngx_http_prefill_sglang_loc_conf_t));
+    conf = ngx_pcalloc(cf->pool, sizeof(ngx_http_prefill_refactor_loc_conf_t));
     if (conf == NULL) {
         return NULL;
     }
@@ -745,9 +745,9 @@ static void *ngx_http_prefill_sglang_create_loc_conf(ngx_conf_t *cf) {
     return conf;
 }
 
-static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child) {
-    ngx_http_prefill_sglang_loc_conf_t *prev = parent;
-    ngx_http_prefill_sglang_loc_conf_t *conf = child;
+static char *ngx_http_prefill_refactor_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child) {
+    ngx_http_prefill_refactor_loc_conf_t *prev = parent;
+    ngx_http_prefill_refactor_loc_conf_t *conf = child;
     ngx_array_t *prefill_servers = NULL;
     ngx_array_t *bootstrap_ports = NULL;
 
@@ -755,26 +755,26 @@ static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent
     ngx_conf_merge_str_value(conf->prefill_servers_list, prev->prefill_servers_list, "");
     ngx_conf_merge_str_value(conf->decode_servers_list, prev->decode_servers_list, "");
     ngx_conf_merge_str_value(conf->bootstrap_ports_list, prev->bootstrap_ports_list, "");
-    ngx_conf_merge_uint_value(conf->pd_backend, prev->pd_backend, NGX_HTTP_PREFILL_SGLANG_BACKEND_VLLM);
-    ngx_conf_merge_uint_value(conf->pd_distribution, prev->pd_distribution, NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D);
+    ngx_conf_merge_uint_value(conf->pd_backend, prev->pd_backend, NGX_HTTP_PREFILL_REFACTOR_BACKEND_VLLM);
+    ngx_conf_merge_uint_value(conf->pd_distribution, prev->pd_distribution, NGX_HTTP_PREFILL_REFACTOR_DIST_P_BEFORE_D);
 
     // Parse prefill servers list
     if (conf->prefill_servers_list.len > 0 && conf->prefill_servers_info == NULL) {
-        if (ngx_http_prefill_sglang_parse_servers(cf, &conf->prefill_servers_list, &prefill_servers) != NGX_OK) {
+        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->prefill_servers_list, &prefill_servers) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
 
     // Parse decode servers list
     if (conf->decode_servers_list.len > 0 && conf->decode_servers == NULL) {
-        if (ngx_http_prefill_sglang_parse_servers(cf, &conf->decode_servers_list, &conf->decode_servers) != NGX_OK) {
+        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->decode_servers_list, &conf->decode_servers) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
 
     // Parse bootstrap ports list and validate
     if (conf->bootstrap_ports_list.len > 0) {
-        if (ngx_http_prefill_sglang_parse_servers(cf, &conf->bootstrap_ports_list, &bootstrap_ports) != NGX_OK) {
+        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->bootstrap_ports_list, &bootstrap_ports) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
         
@@ -806,7 +806,7 @@ static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent
 
     // Build combined server info array
     if (prefill_servers != NULL && conf->prefill_servers_info == NULL) {
-        if (ngx_http_prefill_sglang_build_server_info(cf, prefill_servers, bootstrap_ports, &conf->prefill_servers_info) != NGX_OK) {
+        if (ngx_http_prefill_refactor_build_server_info(cf, prefill_servers, bootstrap_ports, &conf->prefill_servers_info) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
@@ -814,8 +814,8 @@ static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent
     return NGX_CONF_OK;
 }
 
-static char *ngx_http_prefill_sglang_set_directive(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
-    ngx_http_prefill_sglang_loc_conf_t *slcf = conf;
+static char *ngx_http_prefill_refactor_set_directive(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
+    ngx_http_prefill_refactor_loc_conf_t *slcf = conf;
     ngx_str_t *value;
 
     value = cf->args->elts;
@@ -824,16 +824,16 @@ static char *ngx_http_prefill_sglang_set_directive(ngx_conf_t *cf, ngx_command_t
     return NGX_CONF_OK;
 }
 
-static char *ngx_http_prefill_sglang_set_backend(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
-    ngx_http_prefill_sglang_loc_conf_t *slcf = conf;
+static char *ngx_http_prefill_refactor_set_backend(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
+    ngx_http_prefill_refactor_loc_conf_t *slcf = conf;
     ngx_str_t *value;
 
     value = cf->args->elts;
     
     if (ngx_strcmp(value[1].data, "vllm") == 0) {
-        slcf->pd_backend = NGX_HTTP_PREFILL_SGLANG_BACKEND_VLLM;
+        slcf->pd_backend = NGX_HTTP_PREFILL_REFACTOR_BACKEND_VLLM;
     } else if (ngx_strcmp(value[1].data, "sglang") == 0) {
-        slcf->pd_backend = NGX_HTTP_PREFILL_SGLANG_BACKEND_SGLANG;
+        slcf->pd_backend = NGX_HTTP_PREFILL_REFACTOR_BACKEND_SGLANG;
     } else {
         ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
             "invalid pd_backend value \"%V\", must be \"vllm\" or \"sglang\"", &value[1]);
@@ -843,18 +843,18 @@ static char *ngx_http_prefill_sglang_set_backend(ngx_conf_t *cf, ngx_command_t *
     return NGX_CONF_OK;
 }
 
-static char *ngx_http_prefill_sglang_set_distribution(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
-    ngx_http_prefill_sglang_loc_conf_t *slcf = conf;
+static char *ngx_http_prefill_refactor_set_distribution(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
+    ngx_http_prefill_refactor_loc_conf_t *slcf = conf;
     ngx_str_t *value;
 
     value = cf->args->elts;
     
     if (ngx_strcmp(value[1].data, "p_before_d") == 0) {
-        slcf->pd_distribution = NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D;
+        slcf->pd_distribution = NGX_HTTP_PREFILL_REFACTOR_DIST_P_BEFORE_D;
     } else if (ngx_strcmp(value[1].data, "p_after_d") == 0) {
-        slcf->pd_distribution = NGX_HTTP_PREFILL_SGLANG_DIST_P_AFTER_D;
+        slcf->pd_distribution = NGX_HTTP_PREFILL_REFACTOR_DIST_P_AFTER_D;
     } else if (ngx_strcmp(value[1].data, "pd_together") == 0) {
-        slcf->pd_distribution = NGX_HTTP_PREFILL_SGLANG_DIST_PD_TOGETHER;
+        slcf->pd_distribution = NGX_HTTP_PREFILL_REFACTOR_DIST_PD_TOGETHER;
     } else {
         ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
             "invalid pd_distribution value \"%V\", must be \"p_before_d\", \"p_after_d\", or \"pd_together\"", &value[1]);
@@ -864,10 +864,10 @@ static char *ngx_http_prefill_sglang_set_distribution(ngx_conf_t *cf, ngx_comman
     return NGX_CONF_OK;
 }
 
-static ngx_int_t ngx_http_prefill_sglang_add_variables(ngx_conf_t *cf) {
+static ngx_int_t ngx_http_prefill_refactor_add_variables(ngx_conf_t *cf) {
     ngx_http_variable_t *var, *v;
 
-    for (v = ngx_http_prefill_sglang_variables; v->name.len; v++) {
+    for (v = ngx_http_prefill_refactor_variables; v->name.len; v++) {
         var = ngx_http_add_variable(cf, &v->name, v->flags);
         if (var == NULL) {
             return NGX_ERROR;
@@ -880,7 +880,7 @@ static ngx_int_t ngx_http_prefill_sglang_add_variables(ngx_conf_t *cf) {
     return NGX_OK;
 }
 
-static ngx_int_t ngx_http_prefill_sglang_init(ngx_conf_t *cf) {
+static ngx_int_t ngx_http_prefill_refactor_init(ngx_conf_t *cf) {
     ngx_http_handler_pt *h;
     ngx_http_core_main_conf_t *cmcf;
 
@@ -891,7 +891,7 @@ static ngx_int_t ngx_http_prefill_sglang_init(ngx_conf_t *cf) {
         return NGX_ERROR;
     }
 
-    *h = ngx_http_prefill_sglang_handler;
+    *h = ngx_http_prefill_refactor_handler;
 
     // Initialize random seed for load balancing
     srand((unsigned int)time(NULL));

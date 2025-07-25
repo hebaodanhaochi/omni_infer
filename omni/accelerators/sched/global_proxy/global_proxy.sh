@@ -522,7 +522,7 @@ function nginx_set_location_openai_compatible_sglang() {
             $pd_distribution_line;
             $pd_backend_line;
             $set_request_id_line;
-            prefill_sglang $prefill_internal_uri_prefix;
+            prefill_refactor $prefill_internal_uri_prefix;
             proxy_pass http://\$decode_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
@@ -627,11 +627,11 @@ function nginx_set_load_modules() {
 function nginx_set_load_modules_framework() {
     local nginx_conf_file="$1"
     local load_module_set_request_id_line="load_module /usr/local/nginx/modules/ngx_http_set_request_id_module.so;"
-    local load_module_prefill_sglang_line="load_module /usr/local/nginx/modules/ngx_http_prefill_sglang_module.so;"
+    local load_module_prefill_refactor_line="load_module /usr/local/nginx/modules/ngx_http_prefill_refactor_module.so;"
 
     # Add all load module at the top
     sed -i "1i ${load_module_set_request_id_line}" "$nginx_conf_file"
-    sed -i "2i ${load_module_prefill_sglang_line}" "$nginx_conf_file"
+    sed -i "2i ${load_module_prefill_refactor_line}" "$nginx_conf_file"
 }
 
 function nginx_configuration() {
