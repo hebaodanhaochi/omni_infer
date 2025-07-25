@@ -490,6 +490,10 @@ function nginx_set_location_openai_compatible_sglang() {
     local prefill_lb_sdk="$4"
     local decode_lb_sdk="$5"
     local prefill_internal_uri_prefix="/prefill_internal"
+    local bootstrap_ports_list_line="bootstrap_ports_list $bootstrap_port"
+    if [[ -z "$bootstrap_port" ]]; then
+        bootstrap_ports_list_line="bootstrap_ports_list \"\""
+    fi
     local pd_backend_line="pd_backend $engine_type"
 
     local pd_distribution_line=""
@@ -514,7 +518,7 @@ function nginx_set_location_openai_compatible_sglang() {
         location ~ ^/v1(/chat)?/completions$ {
             prefill_servers_list $prefill_servers_list;
             decode_servers_list $decode_servers_list;
-            bootstrap_ports_list $bootstrap_port;
+            $bootstrap_ports_list_line;
             $pd_distribution_line;
             $pd_backend_line;
             $set_request_id_line;
