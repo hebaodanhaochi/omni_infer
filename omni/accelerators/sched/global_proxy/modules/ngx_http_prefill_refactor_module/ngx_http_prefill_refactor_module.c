@@ -55,8 +55,12 @@ static ngx_int_t ngx_http_prefill_refactor_init(ngx_conf_t *cf);
 static char *ngx_http_prefill_refactor_set_directive(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
 static char *ngx_http_prefill_refactor_set_backend(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
 static char *ngx_http_prefill_refactor_set_distribution(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
-static ngx_int_t ngx_http_prefill_refactor_prefill_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
-static ngx_int_t ngx_http_prefill_refactor_decode_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
+static ngx_int_t ngx_http_prefill_refactor_prefill_server_variable(ngx_http_request_t *r, 
+                                                                   ngx_http_variable_value_t *v, 
+                                                                   uintptr_t data);
+static ngx_int_t ngx_http_prefill_refactor_decode_server_variable(ngx_http_request_t *r, 
+                                                                  ngx_http_variable_value_t *v, 
+                                                                  uintptr_t data);
 static ngx_int_t ngx_http_prefill_refactor_add_variables(ngx_conf_t *cf);
 static ngx_int_t ngx_http_prefill_refactor_parse_servers(ngx_conf_t *cf, ngx_str_t *server_list, ngx_array_t **servers);
 
@@ -136,8 +140,10 @@ ngx_module_t ngx_http_prefill_refactor_module = {
 };
 
 static ngx_http_variable_t ngx_http_prefill_refactor_variables[] = {
-    {ngx_string("prefill_server"), NULL, ngx_http_prefill_refactor_prefill_server_variable, 0, NGX_HTTP_VAR_CHANGEABLE, 0},
-    {ngx_string("decode_server"), NULL, ngx_http_prefill_refactor_decode_server_variable, 0, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("prefill_server"), NULL, ngx_http_prefill_refactor_prefill_server_variable, 
+     0, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("decode_server"), NULL, ngx_http_prefill_refactor_decode_server_variable, 
+     0, NGX_HTTP_VAR_CHANGEABLE, 0},
     {ngx_null_string, NULL, NULL, 0, 0, 0}
 };
 
@@ -202,14 +208,18 @@ static ngx_str_t ngx_http_prefill_refactor_extract_host(ngx_pool_t *pool, ngx_st
 }
 
 // Load balance and select servers/ports
-static ngx_int_t ngx_http_prefill_refactor_load_balance(ngx_http_request_t *r, ngx_http_prefill_refactor_ctx_t *ctx, ngx_http_prefill_refactor_loc_conf_t *conf) {
+static ngx_int_t ngx_http_prefill_refactor_load_balance(ngx_http_request_t *r, 
+                                                        ngx_http_prefill_refactor_ctx_t *ctx, 
+                                                        ngx_http_prefill_refactor_loc_conf_t *conf) {
     // Select prefill server and bootstrap port together
     if (conf->prefill_servers_info == NULL || conf->prefill_servers_info->nelts == 0) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: no prefill servers configured");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "prefill_refactor: no prefill servers configured");
         return NGX_ERROR;
     }
     
-    ngx_http_prefill_refactor_server_info_t *server_info_list = (ngx_http_prefill_refactor_server_info_t *)conf->prefill_servers_info->elts;
+    ngx_http_prefill_refactor_server_info_t *server_info_list = 
+        (ngx_http_prefill_refactor_server_info_t *)conf->prefill_servers_info->elts;
     ngx_uint_t selected = rand() % conf->prefill_servers_info->nelts;
     ngx_http_prefill_refactor_server_info_t *selected_info = &server_info_list[selected];
     
@@ -235,7 +245,8 @@ static ngx_int_t ngx_http_prefill_refactor_load_balance(ngx_http_request_t *r, n
     ctx->bootstrap_room = ngx_http_prefill_refactor_generate_bootstrap_room(r->pool);
     
     ngx_log_debug5(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-        "prefill_refactor: selected prefill_server=%V, decode_server=%V, bootstrap_port=%V, bootstrap_host=%V, bootstrap_room=%V",
+        "prefill_refactor: selected prefill_server=%V, decode_server=%V, bootstrap_port=%V, "
+        "bootstrap_host=%V, bootstrap_room=%V",
         &ctx->selected_prefill_server, &ctx->selected_decode_server, &ctx->selected_bootstrap_port,
         &ctx->bootstrap_host, &ctx->bootstrap_room);
     
@@ -243,7 +254,9 @@ static ngx_int_t ngx_http_prefill_refactor_load_balance(ngx_http_request_t *r, n
 }
 
 // Parse comma-separated server list into array
-static ngx_int_t ngx_http_prefill_refactor_parse_servers(ngx_conf_t *cf, ngx_str_t *server_list, ngx_array_t **servers) {
+static ngx_int_t ngx_http_prefill_refactor_parse_servers(ngx_conf_t *cf, 
+                                                         ngx_str_t *server_list, 
+                                                         ngx_array_t **servers) {
     ngx_array_t *array;
     ngx_str_t *server;
     u_char *start, *p, *end;
@@ -306,7 +319,10 @@ static ngx_int_t ngx_http_prefill_refactor_parse_servers(ngx_conf_t *cf, ngx_str
 }
 
 // Build prefill server info array combining servers and bootstrap ports
-static ngx_int_t ngx_http_prefill_refactor_build_server_info(ngx_conf_t *cf, ngx_array_t *servers, ngx_array_t *bootstrap_ports, ngx_array_t **server_info) {
+static ngx_int_t ngx_http_prefill_refactor_build_server_info(ngx_conf_t *cf, 
+                                                             ngx_array_t *servers, 
+                                                             ngx_array_t *bootstrap_ports, 
+                                                             ngx_array_t **server_info) {
     ngx_array_t *info_array;
     ngx_http_prefill_refactor_server_info_t *info;
     ngx_str_t *server_list, *port_list;
@@ -318,7 +334,8 @@ static ngx_int_t ngx_http_prefill_refactor_build_server_info(ngx_conf_t *cf, ngx
     }
     
     // Create server info array
-    info_array = ngx_array_create(cf->pool, servers->nelts, sizeof(ngx_http_prefill_refactor_server_info_t));
+    info_array = ngx_array_create(cf->pool, servers->nelts, 
+                                   sizeof(ngx_http_prefill_refactor_server_info_t));
     if (info_array == NULL) {
         return NGX_ERROR;
     }
@@ -354,7 +371,8 @@ static ngx_int_t ngx_http_prefill_refactor_build_server_info(ngx_conf_t *cf, ngx
 }
 
 // Modify request body to add bootstrap parameters
-static ngx_int_t ngx_http_prefill_refactor_modify_request_body(ngx_http_request_t *r, ngx_http_prefill_refactor_ctx_t *ctx) {
+static ngx_int_t ngx_http_prefill_refactor_modify_request_body(ngx_http_request_t *r, 
+                                                               ngx_http_prefill_refactor_ctx_t *ctx) {
     ngx_chain_t *cl;
     size_t len = 0;
     u_char *body_data = NULL;
@@ -504,7 +522,8 @@ static ngx_int_t ngx_http_prefill_refactor_subrequest_done(ngx_http_request_t *r
 
     conf = ngx_http_get_module_loc_conf(r->main, ngx_http_prefill_refactor_module);
     if (conf == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to get module location configuration in subrequest handler");
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "prefill_refactor: failed to get module location configuration in subrequest handler");
         ngx_http_finalize_request(r->main, NGX_HTTP_INTERNAL_SERVER_ERROR);
         return rc;
     }
@@ -518,7 +537,8 @@ static ngx_int_t ngx_http_prefill_refactor_subrequest_done(ngx_http_request_t *r
         // Allocate memory for response body
         ctx->prefill_response_body = ngx_palloc(r->main->pool, total + 1);
         if (ctx->prefill_response_body == NULL) {
-            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_refactor: failed to allocate response body buffer");
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                          "prefill_refactor: failed to allocate response body buffer");
             ngx_http_finalize_request(r->main, NGX_ERROR);
             return rc;
         }
@@ -669,19 +689,24 @@ static ngx_int_t ngx_http_prefill_refactor_handler(ngx_http_request_t *r) {
 }
 
 // Variable getters
-static ngx_int_t ngx_http_prefill_refactor_prefill_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data) {
+static ngx_int_t ngx_http_prefill_refactor_prefill_server_variable(ngx_http_request_t *r, 
+                                                                   ngx_http_variable_value_t *v, 
+                                                                   uintptr_t data) {
     ngx_http_prefill_refactor_ctx_t *ctx;
 
-    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: accessing prefill_server variable");
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                   "prefill_refactor: accessing prefill_server variable");
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_refactor_module);
     if (ctx == NULL && r != r->main) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: trying to get ctx from r->main");
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                       "prefill_refactor: trying to get ctx from r->main");
         ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_refactor_module);
     }
     
     if (ctx == NULL || ctx->selected_prefill_server.len == 0) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: prefill_server variable not found - no context or empty server");
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                       "prefill_refactor: prefill_server variable not found - no context or empty server");
         v->not_found = 1;
         return NGX_OK;
     }
@@ -692,24 +717,30 @@ static ngx_int_t ngx_http_prefill_refactor_prefill_server_variable(ngx_http_requ
     v->no_cacheable = 1;
     v->not_found = 0;
 
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: prefill_server variable value: %V", &ctx->selected_prefill_server);
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                    "prefill_refactor: prefill_server variable value: %V", &ctx->selected_prefill_server);
 
     return NGX_OK;
 }
 
-static ngx_int_t ngx_http_prefill_refactor_decode_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data) {
+static ngx_int_t ngx_http_prefill_refactor_decode_server_variable(ngx_http_request_t *r, 
+                                                                  ngx_http_variable_value_t *v, 
+                                                                  uintptr_t data) {
     ngx_http_prefill_refactor_ctx_t *ctx;
 
-    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: accessing decode_server variable");
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                   "prefill_refactor: accessing decode_server variable");
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_refactor_module);
     if (ctx == NULL && r != r->main) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: trying to get ctx from r->main");
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                       "prefill_refactor: trying to get ctx from r->main");
         ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_refactor_module);
     }
     
     if (ctx == NULL || ctx->selected_decode_server.len == 0) {
-        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: decode_server variable not found - no context or empty server");
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                       "prefill_refactor: decode_server variable not found - no context or empty server");
         v->not_found = 1;
         return NGX_OK;
     }
@@ -720,7 +751,8 @@ static ngx_int_t ngx_http_prefill_refactor_decode_server_variable(ngx_http_reque
     v->no_cacheable = 1;
     v->not_found = 0;
 
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: decode_server variable value: %V", &ctx->selected_decode_server);
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                    "prefill_refactor: decode_server variable value: %V", &ctx->selected_decode_server);
 
     return NGX_OK;
 }
@@ -755,26 +787,31 @@ static char *ngx_http_prefill_refactor_merge_loc_conf(ngx_conf_t *cf, void *pare
     ngx_conf_merge_str_value(conf->prefill_servers_list, prev->prefill_servers_list, "");
     ngx_conf_merge_str_value(conf->decode_servers_list, prev->decode_servers_list, "");
     ngx_conf_merge_str_value(conf->bootstrap_ports_list, prev->bootstrap_ports_list, "");
-    ngx_conf_merge_uint_value(conf->pd_backend, prev->pd_backend, NGX_HTTP_PREFILL_REFACTOR_BACKEND_VLLM);
-    ngx_conf_merge_uint_value(conf->pd_distribution, prev->pd_distribution, NGX_HTTP_PREFILL_REFACTOR_DIST_P_BEFORE_D);
+    ngx_conf_merge_uint_value(conf->pd_backend, prev->pd_backend, 
+                              NGX_HTTP_PREFILL_REFACTOR_BACKEND_VLLM);
+    ngx_conf_merge_uint_value(conf->pd_distribution, prev->pd_distribution, 
+                              NGX_HTTP_PREFILL_REFACTOR_DIST_P_BEFORE_D);
 
     // Parse prefill servers list
     if (conf->prefill_servers_list.len > 0 && conf->prefill_servers_info == NULL) {
-        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->prefill_servers_list, &prefill_servers) != NGX_OK) {
+        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->prefill_servers_list, 
+                                                     &prefill_servers) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
 
     // Parse decode servers list
     if (conf->decode_servers_list.len > 0 && conf->decode_servers == NULL) {
-        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->decode_servers_list, &conf->decode_servers) != NGX_OK) {
+        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->decode_servers_list, 
+                                                     &conf->decode_servers) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
 
     // Parse bootstrap ports list and validate
     if (conf->bootstrap_ports_list.len > 0) {
-        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->bootstrap_ports_list, &bootstrap_ports) != NGX_OK) {
+        if (ngx_http_prefill_refactor_parse_servers(cf, &conf->bootstrap_ports_list, 
+                                                     &bootstrap_ports) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
         
@@ -786,7 +823,8 @@ static char *ngx_http_prefill_refactor_merge_loc_conf(ngx_conf_t *cf, void *pare
             // Check if bootstrap ports is a single port or matches prefill server count
             if (bootstrap_count != 1 && bootstrap_count != prefill_count) {
                 ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
-                    "bootstrap_ports_list must be: empty, single port, or match prefill_servers_list count (%ui ports for %ui servers)",
+                    "bootstrap_ports_list must be: empty, single port, or match "
+                    "prefill_servers_list count (%ui ports for %ui servers)",
                     bootstrap_count, prefill_count);
                 return NGX_CONF_ERROR;
             }
@@ -806,7 +844,8 @@ static char *ngx_http_prefill_refactor_merge_loc_conf(ngx_conf_t *cf, void *pare
 
     // Build combined server info array
     if (prefill_servers != NULL && conf->prefill_servers_info == NULL) {
-        if (ngx_http_prefill_refactor_build_server_info(cf, prefill_servers, bootstrap_ports, &conf->prefill_servers_info) != NGX_OK) {
+        if (ngx_http_prefill_refactor_build_server_info(cf, prefill_servers, bootstrap_ports, 
+                                                        &conf->prefill_servers_info) != NGX_OK) {
             return NGX_CONF_ERROR;
         }
     }
@@ -857,7 +896,8 @@ static char *ngx_http_prefill_refactor_set_distribution(ngx_conf_t *cf, ngx_comm
         slcf->pd_distribution = NGX_HTTP_PREFILL_REFACTOR_DIST_PD_TOGETHER;
     } else {
         ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
-            "invalid pd_distribution value \"%V\", must be \"p_before_d\", \"p_after_d\", or \"pd_together\"", &value[1]);
+            "invalid pd_distribution value \"%V\", must be \"p_before_d\", "
+            "\"p_after_d\", or \"pd_together\"", &value[1]);
         return NGX_CONF_ERROR;
     }
 

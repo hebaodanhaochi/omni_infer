@@ -483,7 +483,7 @@ function nginx_set_location_openai_compatible() {
     mv "${nginx_conf_file}.tmp" "$nginx_conf_file"
 }
 
-function nginx_set_location_openai_compatible_sglang() {
+function nginx_set_location_openai_compatible_refactor() {
     local nginx_conf_file="$1"
     local prefill_servers_list="$2"
     local decode_servers_list="$3"
@@ -662,7 +662,7 @@ function nginx_configuration() {
     nginx_set_load_modules $nginx_conf_file $prefill_lb_sdk $decode_lb_sdk
 }
 
-function nginx_configuration_sglang() {
+function nginx_configuration_refactor() {
     local nginx_conf_file="$1"
     local start_core_index="$2"
     local core_num="$3"
@@ -685,13 +685,8 @@ function nginx_configuration_sglang() {
     nginx_set_listen_port $nginx_conf_file $listen_port
     nginx_set_reuseport $nginx_conf_file
     nginx_set_upstream $nginx_conf_file $prefill_servers_list "prefill_servers" false ""
-    nginx_set_location_openai_compatible_sglang $nginx_conf_file $prefill_servers_list $decode_servers_list "$prefill_lb_sdk" "$decode_lb_sdk"
+    nginx_set_location_openai_compatible_refactor $nginx_conf_file $prefill_servers_list $decode_servers_list "$prefill_lb_sdk" "$decode_lb_sdk"
     nginx_set_load_modules_framework $nginx_conf_file
-
-    # nginx_set_upstream $nginx_conf_file $decode_servers_list "decode_servers" true "$decode_lb_sdk"
-    # nginx_set_upstream $nginx_conf_file $prefill_servers_list "prefill_servers" false "$prefill_lb_sdk"
-    # nginx_set_location_openai_compatible $nginx_conf_file
-    # nginx_set_load_modules $nginx_conf_file
 }
 
 function rollback_nginx_config() {
@@ -890,10 +885,12 @@ if [[ "$engine_type" != "vllm" && "$engine_type" != "sglang" ]]; then
 fi
 
 function do_start() {
+    # TODO: Currently only sglang is supported in the refactor implementation.
+    # vllm support will be added later.
     if [ "$engine_type" = "vllm" ]; then
         nginx_configuration "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level" "$prefill_lb_sdk" "$decode_lb_sdk"
     elif [ "$engine_type" = "sglang" ]; then
-        nginx_configuration_sglang "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level"  "$prefill_lb_sdk" "$decode_lb_sdk"
+        nginx_configuration_refactor "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level"  "$prefill_lb_sdk" "$decode_lb_sdk"
     fi
     if [ "$dry_run" = true ]; then
         echo "Dry run complete. Configuration generated at $nginx_conf_file."
