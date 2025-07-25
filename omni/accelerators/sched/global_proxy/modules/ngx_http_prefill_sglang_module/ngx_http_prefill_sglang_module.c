@@ -6,6 +6,17 @@
 #include <ngx_http.h>
 #include <time.h>
 
+typedef enum {
+    NGX_HTTP_PREFILL_SGLANG_BACKEND_VLLM = 0,
+    NGX_HTTP_PREFILL_SGLANG_BACKEND_SGLANG = 1
+} ngx_http_prefill_sglang_backend_e;
+
+typedef enum {
+    NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D = 0,
+    NGX_HTTP_PREFILL_SGLANG_DIST_P_AFTER_D = 1,
+    NGX_HTTP_PREFILL_SGLANG_DIST_PD_TOGETHER = 2
+} ngx_http_prefill_sglang_distribution_e;
+
 typedef struct {
     ngx_str_t server;
     ngx_str_t port;
@@ -16,6 +27,8 @@ typedef struct {
     ngx_str_t prefill_servers_list;
     ngx_str_t decode_servers_list;
     ngx_str_t bootstrap_ports_list;
+    ngx_http_prefill_sglang_backend_e pd_backend;
+    ngx_http_prefill_sglang_distribution_e pd_distribution;
     ngx_array_t *prefill_servers_info;   /* array of ngx_http_prefill_sglang_server_info_t */
     ngx_array_t *decode_servers;         /* array of ngx_str_t */
 } ngx_http_prefill_sglang_loc_conf_t;
@@ -40,6 +53,8 @@ static void *ngx_http_prefill_sglang_create_loc_conf(ngx_conf_t *cf);
 static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
 static ngx_int_t ngx_http_prefill_sglang_init(ngx_conf_t *cf);
 static char *ngx_http_prefill_sglang_set_directive(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
+static char *ngx_http_prefill_sglang_set_backend(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
+static char *ngx_http_prefill_sglang_set_distribution(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
 static ngx_int_t ngx_http_prefill_sglang_prefill_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
 static ngx_int_t ngx_http_prefill_sglang_decode_server_variable(ngx_http_request_t *r, ngx_http_variable_value_t *v, uintptr_t data);
 static ngx_int_t ngx_http_prefill_sglang_add_variables(ngx_conf_t *cf);
@@ -70,6 +85,20 @@ static ngx_command_t ngx_http_prefill_sglang_commands[] = {
     {ngx_string("prefill_sglang"),
         NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
         ngx_http_prefill_sglang_set_directive,
+        NGX_HTTP_LOC_CONF_OFFSET,
+        0,
+        NULL},
+
+    {ngx_string("pd_backend"),
+        NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
+        ngx_http_prefill_sglang_set_backend,
+        NGX_HTTP_LOC_CONF_OFFSET,
+        0,
+        NULL},
+
+    {ngx_string("pd_distribution"),
+        NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
+        ngx_http_prefill_sglang_set_distribution,
         NGX_HTTP_LOC_CONF_OFFSET,
         0,
         NULL},
@@ -498,6 +527,19 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
         "prefill_sglang: subrequest completed, status=%ui, response_size=%uz", ctx->status, total);
+
+    if (ctx->status >= NGX_HTTP_OK && ctx->status < NGX_HTTP_SPECIAL_RESPONSE) {
+        ngx_http_core_run_phases(r->main);  // status < 300: resume processing the main request
+    } else {
+        // subrequest status >= 300: set client response header from subrequest
+        r->main->headers_out.status = ctx->status;
+        r->main->headers_out.content_length_n = ctx->prefill_response_body_size;
+        r->main->headers_out.content_type.data = r->headers_out.content_type.data;
+        r->main->headers_out.content_type.len = r->headers_out.content_type.len;
+
+        ngx_http_send_header(r->main);
+    }
+
     return rc;
 }
 
@@ -555,7 +597,11 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
     ngx_memcpy(uri.data, conf->prefill_location.data, conf->prefill_location.len);
     ngx_memcpy(uri.data + conf->prefill_location.len, r->uri.data, r->uri.len);
 
-    flags = NGX_HTTP_SUBREQUEST_WAITED | NGX_HTTP_SUBREQUEST_IN_MEMORY;
+    flags = NGX_HTTP_SUBREQUEST_IN_MEMORY;
+    if (conf->pd_distribution == NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D) {
+        // If distribution is P_BEFORE_D, we need to wait for the subrequest to complete
+        flags |= NGX_HTTP_SUBREQUEST_WAITED;
+    }
 
     if (ngx_http_subrequest(r, &uri, &r->args, &sr, ps, flags) != NGX_OK) {
         ngx_http_finalize_request(r, NGX_ERROR);
@@ -570,9 +616,6 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
     sr->request_body = r->request_body;
 
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: subrequest created for URI: %V", &uri);
-
-    // Resume main request processing
-    ngx_http_core_run_phases(r);
 }
 
 // Main handler
@@ -678,6 +721,10 @@ static void *ngx_http_prefill_sglang_create_loc_conf(ngx_conf_t *cf) {
     // Initialize arrays as NULL (will be created during merge if needed)
     conf->prefill_servers_info = NULL;
     conf->decode_servers = NULL;
+    
+    // Initialize enum values to invalid/unset state
+    conf->pd_backend = NGX_CONF_UNSET_UINT;
+    conf->pd_distribution = NGX_CONF_UNSET_UINT;
 
     return conf;
 }
@@ -692,6 +739,8 @@ static char *ngx_http_prefill_sglang_merge_loc_conf(ngx_conf_t *cf, void *parent
     ngx_conf_merge_str_value(conf->prefill_servers_list, prev->prefill_servers_list, "");
     ngx_conf_merge_str_value(conf->decode_servers_list, prev->decode_servers_list, "");
     ngx_conf_merge_str_value(conf->bootstrap_ports_list, prev->bootstrap_ports_list, "");
+    ngx_conf_merge_uint_value(conf->pd_backend, prev->pd_backend, NGX_HTTP_PREFILL_SGLANG_BACKEND_VLLM);
+    ngx_conf_merge_uint_value(conf->pd_distribution, prev->pd_distribution, NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D);
 
     // Parse prefill servers list
     if (conf->prefill_servers_list.len > 0 && conf->prefill_servers_info == NULL) {
@@ -755,6 +804,46 @@ static char *ngx_http_prefill_sglang_set_directive(ngx_conf_t *cf, ngx_command_t
 
     value = cf->args->elts;
     slcf->prefill_location = value[1];
+
+    return NGX_CONF_OK;
+}
+
+static char *ngx_http_prefill_sglang_set_backend(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
+    ngx_http_prefill_sglang_loc_conf_t *slcf = conf;
+    ngx_str_t *value;
+
+    value = cf->args->elts;
+    
+    if (ngx_strcmp(value[1].data, "vllm") == 0) {
+        slcf->pd_backend = NGX_HTTP_PREFILL_SGLANG_BACKEND_VLLM;
+    } else if (ngx_strcmp(value[1].data, "sglang") == 0) {
+        slcf->pd_backend = NGX_HTTP_PREFILL_SGLANG_BACKEND_SGLANG;
+    } else {
+        ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+            "invalid pd_backend value \"%V\", must be \"vllm\" or \"sglang\"", &value[1]);
+        return NGX_CONF_ERROR;
+    }
+
+    return NGX_CONF_OK;
+}
+
+static char *ngx_http_prefill_sglang_set_distribution(ngx_conf_t *cf, ngx_command_t *cmd, void *conf) {
+    ngx_http_prefill_sglang_loc_conf_t *slcf = conf;
+    ngx_str_t *value;
+
+    value = cf->args->elts;
+    
+    if (ngx_strcmp(value[1].data, "p_before_d") == 0) {
+        slcf->pd_distribution = NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D;
+    } else if (ngx_strcmp(value[1].data, "p_after_d") == 0) {
+        slcf->pd_distribution = NGX_HTTP_PREFILL_SGLANG_DIST_P_AFTER_D;
+    } else if (ngx_strcmp(value[1].data, "pd_together") == 0) {
+        slcf->pd_distribution = NGX_HTTP_PREFILL_SGLANG_DIST_PD_TOGETHER;
+    } else {
+        ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+            "invalid pd_distribution value \"%V\", must be \"p_before_d\", \"p_after_d\", or \"pd_together\"", &value[1]);
+        return NGX_CONF_ERROR;
+    }
 
     return NGX_CONF_OK;
 }

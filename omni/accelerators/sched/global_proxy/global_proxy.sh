@@ -12,6 +12,7 @@ fi
 
 client_body_buffer_size="1024K"
 bootstrap_port=""
+engine_type="vllm"
 
 ######################
 ## os configuration ##
@@ -488,6 +489,18 @@ function nginx_set_location_openai_compatible_sglang() {
     local decode_servers_list="$3"
     local prefill_lb_sdk="$4"
     local decode_lb_sdk="$5"
+    local prefill_internal_uri_prefix="/prefill_internal"
+    local pd_backend_line="pd_backend $engine_type"
+
+    local pd_distribution_line=""
+    local set_request_id_line=""
+    if [[ "$engine_type" == "vllm" ]] ; then
+        pd_distribution_line="pd_distribution p_before_d"
+        set_request_id_line="set_request_id on"
+    elif [[ "$engine_type" == "sglang" ]] ; then
+        pd_distribution_line="pd_distribution pd_together"
+        set_request_id_line="set_request_id off"
+    fi
 
     local location_block="
         # match all API of v1
@@ -502,16 +515,19 @@ function nginx_set_location_openai_compatible_sglang() {
             prefill_servers_list $prefill_servers_list;
             decode_servers_list $decode_servers_list;
             bootstrap_ports_list $bootstrap_port;
-            prefill_sglang /prefill_internal;
+            $pd_distribution_line;
+            $pd_backend_line;
+            $set_request_id_line;
+            prefill_sglang $prefill_internal_uri_prefix;
             proxy_pass http://\$decode_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
         }
 
-        # match /prefill_internal for internal prefill subrequest
-        location /prefill_internal {
+        # match $prefill_internal_uri_prefix for internal prefill subrequest
+        location $prefill_internal_uri_prefix {
             internal;
-            rewrite /prefill_internal/(.*) /\$1 break;
+            rewrite $prefill_internal_uri_prefix/(.*) /\$1 break;
             proxy_pass http://\$prefill_server;
             proxy_http_version 1.1;
             proxy_set_header Connection "Keep-Alive";
@@ -720,7 +736,6 @@ log_file=""
 log_level=""
 prefill_lb_sdk="pd_score_balance"
 decode_lb_sdk="pd_score_balance"
-engine_type="vllm"
 
 print_help() {
     echo "Usage:"
