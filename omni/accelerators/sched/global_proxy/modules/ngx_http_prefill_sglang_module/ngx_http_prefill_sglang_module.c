@@ -176,6 +176,7 @@ static ngx_int_t ngx_http_prefill_sglang_load_balance(ngx_http_request_t *r, ngx
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_prefill_sglang: failed to select prefill server");
         return NGX_ERROR;
     }
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: selected_prefill_server set to: %V", &ctx->selected_prefill_server);
     
     // Select decode server
     ctx->selected_decode_server = ngx_http_prefill_sglang_select_server_from_array(conf->decode_servers);
@@ -183,6 +184,7 @@ static ngx_int_t ngx_http_prefill_sglang_load_balance(ngx_http_request_t *r, ngx
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_prefill_sglang: failed to select decode server");
         return NGX_ERROR;
     }
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: selected_decode_server set to: %V", &ctx->selected_decode_server);
     
     // Select bootstrap port
     ctx->selected_bootstrap_port = ngx_http_prefill_sglang_select_server_from_array(conf->bootstrap_ports);
