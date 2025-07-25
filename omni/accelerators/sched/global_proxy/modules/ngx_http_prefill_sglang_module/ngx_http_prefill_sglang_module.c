@@ -485,6 +485,7 @@ static ngx_int_t ngx_http_prefill_sglang_modify_request_body(ngx_http_request_t 
 // Subrequest completion handler
 static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, void *data, ngx_int_t rc) {
     ngx_http_prefill_sglang_ctx_t *ctx = (ngx_http_prefill_sglang_ctx_t *)data;
+    ngx_http_prefill_sglang_loc_conf_t *conf;
     ngx_chain_t *cl;
     size_t total = 0;
     u_char *p;
@@ -495,6 +496,13 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
     if (rc != NGX_OK) {
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: subrequest failed with code %i", rc);
         ctx->status = NGX_HTTP_INTERNAL_SERVER_ERROR;
+        ngx_http_finalize_request(r->main, NGX_HTTP_INTERNAL_SERVER_ERROR);
+        return rc;
+    }
+
+    conf = ngx_http_get_module_loc_conf(r->main, ngx_http_prefill_sglang_module);
+    if (conf == NULL) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill_sglang: failed to get module location configuration in subrequest handler");
         ngx_http_finalize_request(r->main, NGX_HTTP_INTERNAL_SERVER_ERROR);
         return rc;
     }
@@ -528,16 +536,18 @@ static ngx_int_t ngx_http_prefill_sglang_subrequest_done(ngx_http_request_t *r, 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
         "prefill_sglang: subrequest completed, status=%ui, response_size=%uz", ctx->status, total);
 
-    if (ctx->status >= NGX_HTTP_OK && ctx->status < NGX_HTTP_SPECIAL_RESPONSE) {
-        ngx_http_core_run_phases(r->main);  // status < 300: resume processing the main request
-    } else {
-        // subrequest status >= 300: set client response header from subrequest
-        r->main->headers_out.status = ctx->status;
-        r->main->headers_out.content_length_n = ctx->prefill_response_body_size;
-        r->main->headers_out.content_type.data = r->headers_out.content_type.data;
-        r->main->headers_out.content_type.len = r->headers_out.content_type.len;
+    if (conf->pd_distribution == NGX_HTTP_PREFILL_SGLANG_DIST_P_BEFORE_D) {
+        if (ctx->status >= NGX_HTTP_OK && ctx->status < NGX_HTTP_SPECIAL_RESPONSE) {
+            ngx_http_core_run_phases(r->main);  // status < 300: resume processing the main request
+        } else {
+            // subrequest status >= 300: set client response header from subrequest
+            r->main->headers_out.status = ctx->status;
+            r->main->headers_out.content_length_n = ctx->prefill_response_body_size;
+            r->main->headers_out.content_type.data = r->headers_out.content_type.data;
+            r->main->headers_out.content_type.len = r->headers_out.content_type.len;
 
-        ngx_http_send_header(r->main);
+            ngx_http_send_header(r->main);
+        }
     }
 
     return rc;
@@ -615,7 +625,9 @@ static void ngx_http_prefill_sglang_request_handler(ngx_http_request_t *r) {
     sr->headers_in.content_type = r->headers_in.content_type;
     sr->request_body = r->request_body;
 
-    ngx_http_core_run_phases(r);
+    if (conf->pd_distribution == NGX_HTTP_PREFILL_SGLANG_DIST_PD_TOGETHER) {
+        ngx_http_core_run_phases(r);
+    }
 
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_sglang: subrequest created for URI: %V", &uri);
 }
