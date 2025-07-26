@@ -28,45 +28,8 @@ git clone https://gitee.com/omniai/omniinfer.git
 git clone https://github.com/vllm-project/vllm.git omniinfer/infer_engines/vllm
 git checkout XXX (commit ID必须与镜像中安装的omni相同)
 ```
-### 无法获取源码时的 Ansible 配置调整
-若因网络或权限问题无法拉取代码，可按以下步骤修改 Ansible 配置：
+#### 注：无法获取代码或A + X等情况，参见下一节ansible修改。
 
-1. 修改 **CODE_PATH** 变量
-    - 在 **omni_infer_server_template.yml** 中，将 `CODE_PATH` 设置为 `/workspace`，这样可以避免在执行机上拉取代码，直接使用容器内的代码：
-      ```yaml
-      CODE_PATH: "/workspace"
-      ```
-2. 修改 docker 启动命令
-    - 在 **omni_infer_server_template.yml** 中，删除容器挂载代码的部分，这样可以避免因容器内代码路径不可访问而导致的部署失败。即删除以下部分：
-      ```yaml
-      -v $CODE_PATH:$CODE_PATH
-      ```
-
-### 昇腾 + x86平台网络配置
-在昇腾 + x86 平台，需要根据主机网卡动态设置接口名：
-
-1. **查找主机 IP 对应网卡**
-    ```bash
-    ifconfig
-    ```
-    在输出中找到主机 IP 所在的网卡名称（例如：virbr0）。
-
-2. **替换脚本中的网卡名称**
-   
-   在所有相关脚本或配置文件中，将：
-    ```bash
-    GLOO_SOCKET_IFNAME="enp23s0f3"
-    TP_SOCKET_IFNAME="enp23s0f3"
-    ```
-    修改为：
-    ```bash
-    GLOO_SOCKET_IFNAME="virbr0"
-    TP_SOCKET_IFNAME="virbr0"
-    ```
-3. **在 ansible 的 **omni_infer_server_template.yml** 中，`run_vllm_server_prefill_cmd`和`run_vllm_server_decode_cmd`，新增加环境变量**
-    ```bash
-    export HCCL_SOCKET_IFNAME="virbr0"
-    ```
 ### 部署
 
 #### 环境准备
@@ -165,7 +128,45 @@ CODE_PATH="/workspace/omniinfer"
 RANK_TABLE_PATH="/data/ranktable"
 TP=8
 ```
+### 无法获取源码时的 Ansible 配置调整
+若因网络或权限问题无法拉取代码，可按以下步骤修改 Ansible 配置：
 
+1. 修改 **CODE_PATH** 变量
+    - 在 **omni_infer_server_template.yml** 中，将 `CODE_PATH` 设置为 `/workspace`，这样可以避免在执行机上拉取代码，直接使用容器内的代码：
+      ```yaml
+      CODE_PATH: "/workspace"
+      ```
+2. 修改 docker 启动命令
+    - 在 **omni_infer_server_template.yml** 中，删除容器挂载代码的部分，这样可以避免因容器内代码路径不可访问而导致的部署失败。即删除以下部分：
+      ```yaml
+      -v $CODE_PATH:$CODE_PATH
+      ```
+
+### 昇腾 + x86平台网络配置
+在昇腾 + x86 平台，需要根据主机网卡动态设置接口名：
+
+1. **查找主机 IP 对应网卡**
+    ```bash
+    ifconfig
+    ```
+    在输出中找到主机 IP 所在的网卡名称（例如：virbr0）。
+
+2. **替换脚本中的网卡名称**
+   
+   在所有相关脚本或配置文件中，将：
+    ```bash
+    GLOO_SOCKET_IFNAME="enp23s0f3"
+    TP_SOCKET_IFNAME="enp23s0f3"
+    ```
+    修改为：
+    ```bash
+    GLOO_SOCKET_IFNAME="virbr0"
+    TP_SOCKET_IFNAME="virbr0"
+    ```
+3. **在 ansible 的 **omni_infer_server_template.yml** 中，`run_vllm_server_prefill_cmd`和`run_vllm_server_decode_cmd`，新增加环境变量**
+    ```bash
+    export HCCL_SOCKET_IFNAME="virbr0"
+    ```
 #### 执行命令
 
 在执行机上，一般为p0节点，执行以下命令：
