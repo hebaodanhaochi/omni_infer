@@ -28,7 +28,7 @@ git clone https://gitee.com/omniai/omniinfer.git
 git clone https://github.com/vllm-project/vllm.git omniinfer/infer_engines/vllm
 git checkout XXX (commit ID必须与镜像中安装的omni相同)
 ```
-#### 注：无法获取代码或A + X等情况，参见下一节ansible修改。
+#### 注：[**无法获取代码**](#无法获取源码时的-ansible-配置调整)或[**昇腾 + x86**](#昇腾--x86平台网络配置)等情况，参见下一节ansible修改。
 
 ### 部署
 
