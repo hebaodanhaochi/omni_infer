@@ -26,8 +26,30 @@
 docker pull swr.cn-east-4.myhuaweicloud.com/omni-ci/daily_omniinfer:20250722_26
 git clone https://gitee.com/omniai/omniinfer.git
 git clone https://github.com/vllm-project/vllm.git omniinfer/infer_engines/vllm
+git checkout XXX (commit ID必须与镜像中安装的omni相同)
 ```
-
+#### 无法获取代码
+因种种原因无法获取代码，需要修改ansible如下：
+1. 在ansible中，`CODE_PATH: "/workspace"`
+2. 删除 `-v $CODE_PATH:$CODE_PATH`
+参见：*ansible*部分
+#### 昇腾 + x86平台
+需要修改代码中所有的网卡配置
+`ifconfig`在输出中找到host ip所在的网卡(NAME)
+1. 将代码中所有的
+```bash
+GLOO_SOCKET_IFNAME="enp23s0f3"
+TP_SOCKET_IFNAME="enp23s0f3"
+```
+替换为
+```bash
+GLOO_SOCKET_IFNAME="NAME"
+TP_SOCKET_IFNAME="NAME"
+```
+2. 在ansible中拉起服务的位置，晚点补充，新增加环境变量
+```
+export HCCL_SOCKET_IFNAME=NAME
+```
 ### 部署
 
 #### 环境准备
