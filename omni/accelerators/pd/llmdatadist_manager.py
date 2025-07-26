@@ -279,6 +279,9 @@ class LLMDataDistManager:
         d_rank_start, d_rank_end, prefill_cluster_id, decode_cluster_id, link_num,
         registed_link_info
     ):
+        
+        p_start_rank = p_start_rank % 16
+        
         p_ranktables, d_ranktables = prepare_ranktables(
             prefill_server, decode_server,
             p_rank_start, p_rank_end,
