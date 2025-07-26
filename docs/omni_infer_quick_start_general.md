@@ -108,24 +108,33 @@ git checkout XXX (commit ID必须与镜像中安装的omni相同)
         DOCKER_NAME_C: "you_name_omni_infer_proxy"   # Proxy 容器名称
     ```
 
-修改 **omniinfer/tools/scripts** 下的 `qwen_qwq_pd_run.sh` 脚本，确保以下变量正确设置：
+修改 **omniinfer/tools/scripts** 下的 `qwen_qwq_pd_run.sh` 脚本，确保以下变量正确设置。 IP值需要改为对应的实际IP， 端口号通常可以保持默认值不变。 **RANK_TABLE_PATH**需要和ansible中对应，通常也可以保持默认值不变：
 
 ```bash
 # P0
 P0_MASTER_IP="127.0.0.1"
+P0_MASTER_PORT=8503
+P0_BASE_API_PORT=9000
+P0_ZMQ_PORT=5570
 P0_ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
 
 # P1
 P1_MASTER_IP="127.0.0.1"
+P1_MASTER_PORT=8504
+P1_BASE_API_PORT=9001
+P1_ZMQ_PORT=5571
 P1_ASCEND_RT_VISIBLE_DEVICES=8,9,10,11,12,13,14,15
 
 # D0
 D0_MASTER_IP="127.0.0.2"
+D0_MASTER_PORT=8505
+D0_BASE_API_PORT=9002
+D0_ZMQ_PORT=5572
 D0_ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
 
 MODEL_PATH="/data/model/QwQ-32B"
 CODE_PATH="/workspace/omniinfer"
-RANK_TABLE_PATH="/data/ranktable"
+RANK_TABLE_PATH="/tmp/ranktable_save_path"
 TP=8
 ```
 ### 无法获取源码时的 Ansible 配置调整
@@ -175,7 +184,6 @@ cd omniinfer/tools/ansible/template
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags clean_up
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags run_docker
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags ranktable
-ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags run_proxy
 ```
 
 在P容器内，执行：
@@ -189,6 +197,15 @@ bash qwen_qwq_pd_run.sh 2p1d p1
 ```bash
 cd omniinfer/tools/scripts
 bash qwen_qwq_pd_run.sh 2p1d d0
+```
+
+进入proxy容器，**根据P和D节点的实际IP，修改以下命令中的IP地址**，执行：
+```bash
+cd /workspace/omniinfer/omni/accelerators/sched/global_proxy/
+export PATH=/usr/local/nginx:$PATH && bash global_proxy.sh \
+    --listen_port 7000 \
+    --prefill-servers-list 127.0.0.1:9000,127.0.0.1:9001 \
+    --decode-servers-list 127.0.0.2:9002
 ```
 
 
