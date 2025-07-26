@@ -28,28 +28,45 @@ git clone https://gitee.com/omniai/omniinfer.git
 git clone https://github.com/vllm-project/vllm.git omniinfer/infer_engines/vllm
 git checkout XXX (commit ID必须与镜像中安装的omni相同)
 ```
-#### 无法获取代码
-因种种原因无法获取代码，需要修改ansible如下：
-1. 在ansible中，`CODE_PATH: "/workspace"`
-2. 删除 `-v $CODE_PATH:$CODE_PATH`
-参见：*ansible*部分
-#### 昇腾 + x86平台
-需要修改代码中所有的网卡配置
-`ifconfig`在输出中找到host ip所在的网卡(NAME)
-1. 将代码中所有的
-```bash
-GLOO_SOCKET_IFNAME="enp23s0f3"
-TP_SOCKET_IFNAME="enp23s0f3"
-```
-替换为
-```bash
-GLOO_SOCKET_IFNAME="NAME"
-TP_SOCKET_IFNAME="NAME"
-```
-2. 在ansible中拉起服务的位置，晚点补充，新增加环境变量
-```
-export HCCL_SOCKET_IFNAME=NAME
-```
+### 无法获取源码时的 Ansible 配置调整
+若因网络或权限问题无法拉取代码，可按以下步骤修改 Ansible 配置：
+
+1. 修改 **CODE_PATH** 变量
+    - 在 **omni_infer_server_template.yml** 中，将 `CODE_PATH` 设置为 `/workspace`，这样可以避免在执行机上拉取代码，直接使用容器内的代码：
+      ```yaml
+      CODE_PATH: "/workspace"
+      ```
+2. 修改 docker 启动命令
+    - 在 **omni_infer_server_template.yml** 中，删除容器挂载代码的部分，这样可以避免因容器内代码路径不可访问而导致的部署失败。即删除以下部分：
+      ```yaml
+      -v $CODE_PATH:$CODE_PATH
+      ```
+
+### 昇腾 + x86平台网络配置
+在昇腾 + x86 平台，需要根据主机网卡动态设置接口名：
+
+1. **查找主机 IP 对应网卡**
+    ```bash
+    ifconfig
+    ```
+    在输出中找到主机 IP 所在的网卡名称（例如：virbr0）。
+
+2. **替换脚本中的网卡名称**
+   
+   在所有相关脚本或配置文件中，将：
+    ```bash
+    GLOO_SOCKET_IFNAME="enp23s0f3"
+    TP_SOCKET_IFNAME="enp23s0f3"
+    ```
+    修改为：
+    ```bash
+    GLOO_SOCKET_IFNAME="virbr0"
+    TP_SOCKET_IFNAME="virbr0"
+    ```
+3. **在 ansible 的 **omni_infer_server_template.yml** 中，新增加环境变量**
+    ```bash
+    export HCCL_SOCKET_IFNAME="virbr0"
+    ```
 ### 部署
 
 #### 环境准备
@@ -138,19 +155,7 @@ ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_tem
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags run_docker
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags ranktable
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags run_proxy
-```
-
-在P容器内，执行：
-```bash
-cd omniinfer/tools/scripts
-bash qwen_qwq_pd_run.sh 2p1d p0
-bash qwen_qwq_pd_run.sh 2p1d p1
-```
-
-在D容器内，执行：
-```bash
-cd omniinfer/tools/scripts
-bash qwen_qwq_pd_run.sh 2p1d d0
+ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags run_server
 ```
 
 #### curl 测试
@@ -158,6 +163,6 @@ bash qwen_qwq_pd_run.sh 2p1d d0
 拉起成功后，可以通过curl命令进行测试：
 
 ```bash
-curl -X POST http://127.0.0.1:7000/v1/completions -H "Content-Type:application/json" -d '{"model": "qwen","temperature":0,"max_tokens":50,"prompt": "how are you?", "stream":true,"stream_options": {"include_usage": true,"continuous_usage_stats": true}}'
+curl -X POST http://127.0.0.1:7000/v1/completions -H "Content-Type:application/json" -d '{"model": "qwen","max_tokens":50,"prompt": "how are you?"}'
 ```
 
