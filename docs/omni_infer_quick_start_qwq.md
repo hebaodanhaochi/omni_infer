@@ -63,7 +63,7 @@ git checkout XXX (commit ID必须与镜像中安装的omni相同)
     GLOO_SOCKET_IFNAME="virbr0"
     TP_SOCKET_IFNAME="virbr0"
     ```
-3. **在 ansible 的 **omni_infer_server_template.yml** 中，新增加环境变量**
+3. **在 ansible 的 **omni_infer_server_template.yml** 中，`run_vllm_server_prefill_cmd`和`run_vllm_server_decode_cmd`，新增加环境变量**
     ```bash
     export HCCL_SOCKET_IFNAME="virbr0"
     ```
