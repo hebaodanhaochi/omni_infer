@@ -165,7 +165,7 @@ TP=8
     ```
 3. **在 ansible 的 **omni_infer_server_template.yml** 中，`run_vllm_server_prefill_cmd`和`run_vllm_server_decode_cmd`，新增加环境变量**
     ```bash
-    export HCCL_SOCKET_IFNAME="virbr0"
+    export HCCL_SOCKET_IFNAME=virbr0
     ```
 #### 执行命令
 
