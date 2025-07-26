@@ -47,6 +47,7 @@ if [[ "$ROLE_ID" == "p0" ]]; then
   ZMQ_PORT=5570
   KV_RANK=0
   KV_ROLE="kv_producer"
+  ROLE="prefill"
 elif [[ "$ROLE_ID" == "p1" ]]; then
   LOG_DIR="./apiserverlog/p1"
   MASTER_IP=${P1_MASTER_IP}
@@ -56,6 +57,7 @@ elif [[ "$ROLE_ID" == "p1" ]]; then
   ZMQ_PORT=5571
   KV_RANK=1
   KV_ROLE="kv_producer"
+  ROLE="prefill"
 elif [[ "$ROLE_ID" == "d0" ]]; then
   LOG_DIR="./apiserverlog/d0"
   MASTER_IP=${D0_MASTER_IP}
@@ -65,6 +67,7 @@ elif [[ "$ROLE_ID" == "d0" ]]; then
   ZMQ_PORT=5572
   KV_RANK=2
   KV_ROLE="kv_consumer"
+  ROLE="decode"
   export HCCL_BUFFSIZE=${HCCL_BUFFSIZE}
   export HCCL_OP_EXECUTION_MODE=AIV
   export VLLM_ENABLE_MC2=1
@@ -89,7 +92,7 @@ export RANK_TABLE_FILE_PATH=${RANK_TABLE_PATH}/local_ranktable_${MASTER_IP}_${DE
 
 export LOCAL_DECODE_SERVER_IP_LIST=${D0_MASTER_IP}
 export GLOBAL_DECODE_SERVER_IP_LIST=${D0_MASTER_IP}
-export ROLE=prefill
+export ROLE=${ROLE}
 export HCCL_INTRA_ROCE_ENABLE=1
 export HCCL_INTRA_PCIE_ENABLE=0
 export HCCL_DETERMINISTIC=true
