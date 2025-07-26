@@ -279,9 +279,6 @@ class LLMDataDistManager:
         d_rank_start, d_rank_end, prefill_cluster_id, decode_cluster_id, link_num,
         registed_link_info
     ):
-        
-        p_start_rank = p_start_rank % 16
-        
         p_ranktables, d_ranktables = prepare_ranktables(
             prefill_server, decode_server,
             p_rank_start, p_rank_end,
@@ -295,6 +292,8 @@ class LLMDataDistManager:
         p_clu_id = prefill_cluster_id
         d_ser_ip = decode_server.server_ip
         d_clu_id = decode_cluster_id
+
+        p_start_rank = p_start_rank % 16
 
         if self.multi_rank_pull_kv:
             if self.data_dist_config.is_prefill:
