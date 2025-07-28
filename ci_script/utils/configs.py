@@ -11,6 +11,10 @@ class CodeartsConfig:
         PIPELINE_ID = os.getenv("pipeline_id")    # Omni-Infer-Gate流水线id
     else:
         PIPELINE_ID = "2030fd35805646e88c059c3371eb003e"
+    if os.getenv("pipeline_name"):
+        PIPELINE_NAME = os.getenv("pipeline_name")    # Omni-Infer-Gate流水线id
+    else:
+        PIPELINE_NAME = "omni_infer_gate_smoke-test"
 
 
 class GiteeConfig:
@@ -21,7 +25,8 @@ class GiteeConfig:
         REPO_OWNER = repo_url[0]
         REPO_NAME = repo_url[-1]
     else:
-        REPO_OWNER = "taishanmayi"
+        # REPO_OWNER = "taishanmayi"
+        REPO_OWNER = "cheng-zelong"
         REPO_NAME = "omniinfer"
 
     # TOKEN = "37010ebdc836b83f466b01517c73ed2e"

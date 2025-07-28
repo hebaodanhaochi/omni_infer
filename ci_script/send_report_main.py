@@ -51,14 +51,14 @@ def get_token():
     return response.headers.get("X-Subject-Token")
 
 
-def get_log(job_name, job_number, params):
+def get_log(pipeline_job_name, jenkins_job_name, job_number, params):
     """
     获取Jenkins log转存到执行机；上传log到obs；获取分享下载链接
     """
-    print(f"获取{job_name}的Jenkins log...")
-    local_log_save_path = os.path.join(params.project_dir, params.pipeline_number, "logs", job_name)
-    local_jenkins_log_path = os.path.join(local_log_save_path, f"{job_name}_{job_number}_console.log")
-    jenkins_job = JenkinsJobProcess(job_name, job_number)
+    print(f"获取{jenkins_job_name}的Jenkins log...")
+    local_log_save_path = os.path.join(params.project_dir, params.pipeline_number, "logs", jenkins_job_name)
+    local_jenkins_log_path = os.path.join(local_log_save_path, f"{jenkins_job_name}_{job_number}_console.log")
+    jenkins_job = JenkinsJobProcess(jenkins_job_name, job_number)
     jenkins_job.save_log(local_jenkins_log_path)
 
     # 冒烟有多个log，打包成zip
@@ -66,8 +66,8 @@ def get_log(job_name, job_number, params):
     os.system(f"zip -r {log_zip_path} {local_log_save_path}/")
     
     # TODO
-    obs_log_save_path = os.path.join("logs", f"{job_name}.zip")
-    obs_tool = ObsTool(job_name, params.pipeline_number)
+    obs_log_save_path = os.path.join("logs", pipeline_job_name, f"{jenkins_job_name}.zip")
+    obs_tool = ObsTool(CodeartsConfig.PIPELINE_NAME, params.pipeline_number)
     obs_tool.upload(log_zip_path, obs_log_save_path)
     return obs_tool.get_download_url(obs_log_save_path)
 
@@ -77,9 +77,12 @@ def get_job_number(params, jenkins_job_name):
     读取机器上指定路径的文件，获取流水线执行号对应的Jenkins任务id
     """
     data_info_file_path = os.path.join(params.project_dir, params.pipeline_number, "json_info", f"{jenkins_job_name}.json")
-    with open(data_info_file_path, "r") as f:
-        data_info = json.load(f)
-    return data_info.get("number")
+    try:
+        with open(data_info_file_path, "r") as f:
+            data_info = json.load(f)
+        return data_info.get("number")
+    except FileNotFoundError as e:
+        print(f"ERROR! {e}")
 
 
 def get_ci_report_process(pipeline_status_response, merge_id, current_stage_name, params):
@@ -140,9 +143,9 @@ def get_ci_report_process(pipeline_status_response, merge_id, current_stage_name
                 "UNSELECTED": "跳过"}
 
     table_str = "<table><tr><th>阶段</th><th>结果</th><th>日志链接</th></tr>"
-    for _, v in result_dict.items():
+    for k, v in result_dict.items():
         # TODO
-        log_url = get_log(v[0].jenkins_job_name, get_job_number(params, v[0].jenkins_job_name), params)
+        log_url = get_log(k, v[0].jenkins_job_name, get_job_number(params, v[0].jenkins_job_name), params)
         table_str += f"<tr><td>{v[0].report_name}</td><td>{map_dict.get(v[-1])}</td><td><a href='{log_url}'>下载</a></td></tr>"
 
     # 如果上报report时，不处于最后一个stage，需要把后面的stage的门禁状态改成跳过/未执行
@@ -240,11 +243,11 @@ def send_gitee_comment_and_change_label(merge_id, pipeline_run_id, status, statu
 
     if status:
         commit_process.add(
-            f''' :white_check_mark:  **门禁流水线执行完成！** [任务链接({pipeline_run_id})]({pipline_url})\n{status_detail}\n注意log分享链接有效期18小时''')
+            f''' :white_check_mark:  **门禁流水线执行完成！** [任务链接({pipeline_run_id})]({pipline_url})\n{status_detail}\n注意日志分享链接有效期18小时''')
         # label = GiteePrPiplineLabel.SUCCESS.value
     else:
         commit_process.add(
-            f''' :x:  **门禁流水线执行失败！** [任务链接({pipeline_run_id})]({pipline_url})\n{status_detail}\n注意log分享链接有效期18小时''')
+            f''' :x:  **门禁流水线执行失败！** [任务链接({pipeline_run_id})]({pipline_url})\n{status_detail}\n注意日志分享链接有效期18小时''')
         # label = GiteePrPiplineLabel.FAILED.value
 
     # running_pr_label = GiteePrLabelProcess(
