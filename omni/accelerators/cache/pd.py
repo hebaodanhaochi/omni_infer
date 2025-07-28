@@ -110,7 +110,7 @@ class OmniBiGroupDataDistManager(LLMDataDistManager):
                 else:
                     if len(group_tgt_blocks) == 0:
                         continue
-                    tmp_src, tmp_tgt = src_blocks, group_tgt_blocks
+                    tmp_src, tmp_tgt = group_src_blocks, group_tgt_blocks
                     if len(group_src_blocks) < omni_max_blocks:
                         tmp_tgt = group_tgt_blocks[:len(group_src_blocks)]
                     elif len(group_src_blocks) > omni_max_blocks:
