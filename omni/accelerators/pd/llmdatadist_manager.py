@@ -19,6 +19,7 @@ from omni.accelerators.pd.ranktable.local_info import LocalInfo
 from omni.accelerators.pd.ranktable.rank_table import GlobalRankTable
 from omni.accelerators.pd.utils import get_p_start_rank, prepare_ranktables
 from vllm.config import VllmConfig
+import os
 
 logger = init_logger(__name__)
 
