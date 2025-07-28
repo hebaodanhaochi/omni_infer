@@ -543,7 +543,7 @@ class DecodeConnectorWorker:
                 if len(meta.remote_block_ids) == 0 or len(meta.remote_block_ids) != len(meta.local_block_ids):
                     raise RuntimeError(f"Error. {len(meta.remote_block_ids)=}, {len(meta.local_block_ids)=}")
             # If local_block_ids is a list of lists (e.g., [[], []])
-            else:
+            elif isinstance(meta.local_block_ids[0], list):
                 if len(meta.local_block_ids[0]) == 0:
                     logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
                     continue
@@ -562,6 +562,9 @@ class DecodeConnectorWorker:
                     )
                 if len(meta.remote_block_ids) == 0 or len(meta.remote_block_ids) != len(meta.local_block_ids[0]):
                     raise RuntimeError(f"Error. {len(meta.remote_block_ids)=}, {len(meta.local_block_ids[0])=}")
+            else:
+                logger.error(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
+                raise RuntimeError(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
             if self.multi_rank_pull_kv:
                 cluster_ids =  self.registed_link_infos[meta.remote_cluster_id][self.cluster_id + self.datadist_manager.local_rank]
                 if not isinstance(meta.local_block_ids[0], list):
