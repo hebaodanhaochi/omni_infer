@@ -204,7 +204,7 @@ bash qwen_qwq_pd_run.sh 2p1d d0
 ```bash
 cd /workspace/omniinfer/omni/accelerators/sched/global_proxy/
 export PATH=/usr/local/nginx:$PATH && bash global_proxy.sh \
-    --listen_port 7000 \
+    --listen-port 7000 \
     --prefill-servers-list 127.0.0.1:9000,127.0.0.1:9001 \
     --decode-servers-list 127.0.0.2:9002
 ```

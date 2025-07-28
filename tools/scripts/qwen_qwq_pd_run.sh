@@ -84,7 +84,7 @@ elif [[ "$ROLE_ID" == "d0" ]]; then
   KV_ROLE="kv_consumer"
   ROLE=decode
   export HCCL_BUFFSIZE=2000
-  export HCCL_OP_EXECUTION_MODE=AIV
+  export HCCL_OP_EXPANSION_MODE=AIV
   export VLLM_ENABLE_MC2=1
   
   export DUMP_GE_GRAPH=2   # 控制dump图的内容多少
