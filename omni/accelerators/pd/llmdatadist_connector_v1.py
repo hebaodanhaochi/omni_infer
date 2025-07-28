@@ -555,7 +555,7 @@ class DecodeConnectorWorker:
                             remote_blocks = meta.remote_block_ids[:block_thre]
                             len_local_blocks = len(local_blocks[0])
                         else:
-                            local_blocks = [meta.local_block_ids[block_thre:], []]
+                            local_blocks = [meta.local_block_ids[0][block_thre:], []]
                             remote_blocks = meta.remote_block_ids[block_thre:]
                             len_local_blocks = len(local_blocks[0])
                     if len_local_blocks > 0:
