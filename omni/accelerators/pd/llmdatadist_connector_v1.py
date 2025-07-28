@@ -522,17 +522,49 @@ class DecodeConnectorWorker:
         logger.info(f" ***** start_load_kv: {len(metadata.requests)}")
         futures = []
         for req_id, meta in metadata.requests.items():
-            if len(meta.local_block_ids) == 0 or \
-                    (isinstance(meta.local_block_ids[0], list) and len(meta.local_block_ids[0]) == 0):
+            if len(meta.local_block_ids) == 0:
                 logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
                 continue
-            logger.info(
-                " ***** start_load_kv for request %s "
-                "Num local_block_ids: %s. Num remote_block_ids: %s.",
-                req_id,
-                len(meta.local_block_ids),
-                len(meta.remote_block_ids)
-            )
+            # If local_block_ids is a flat list of ints
+            if isinstance(meta.local_block_ids[0], int):
+                if len(meta.remote_block_ids) < len(meta.local_block_ids):
+                    raise RuntimeError(
+                        f"Request {req_id} has fewer remote blocks ({len(meta.remote_block_ids)}) "
+                        f"than local blocks ({len(meta.local_block_ids)}).")
+                elif len(meta.remote_block_ids) > len(meta.local_block_ids):
+                    meta.remote_block_ids = meta.remote_block_ids[-len(meta.local_block_ids):]
+                    logger.info(
+                        " ***** start_load_kv for request %s "
+                        "Num local_block_ids: %s. Num remote_block_ids: %s.",
+                        req_id,
+                        len(meta.local_block_ids),
+                        len(meta.remote_block_ids)
+                    )
+                if len(meta.remote_block_ids) == 0 or len(meta.remote_block_ids) != len(meta.local_block_ids):
+                    raise RuntimeError(f"Error. {len(meta.remote_block_ids)=}, {len(meta.local_block_ids)=}")
+            # If local_block_ids is a list of lists (e.g., [[], []])
+            elif isinstance(meta.local_block_ids[0], list):
+                if len(meta.local_block_ids[0]) == 0:
+                    logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
+                    continue
+                elif len(meta.remote_block_ids) < len(meta.local_block_ids[0]):
+                    raise RuntimeError(
+                        f"Request {req_id} has fewer remote blocks ({len(meta.remote_block_ids)}) "
+                        f"than local blocks ({len(meta.local_block_ids[0])}).")
+                elif len(meta.remote_block_ids) > len(meta.local_block_ids[0]):
+                    meta.remote_block_ids = meta.remote_block_ids[-len(meta.local_block_ids[0]):]
+                    logger.info(
+                        " ***** start_load_kv for request %s "
+                        "Num local_block_ids: %s. Num remote_block_ids: %s.",
+                        req_id,
+                        len(meta.local_block_ids[0]),
+                        len(meta.remote_block_ids)
+                    )
+                if len(meta.remote_block_ids) == 0 or len(meta.remote_block_ids) != len(meta.local_block_ids[0]):
+                    raise RuntimeError(f"Error. {len(meta.remote_block_ids)=}, {len(meta.local_block_ids[0])=}")
+            else:
+                logger.error(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
+                raise RuntimeError(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
             if self.multi_rank_pull_kv:
                 cluster_ids =  self.registed_link_infos[meta.remote_cluster_id][self.cluster_id + self.datadist_manager.local_rank]
                 if not isinstance(meta.local_block_ids[0], list):
@@ -552,11 +584,11 @@ class DecodeConnectorWorker:
                     else:
                         if idx_cluster == 0:
                             local_blocks = [meta.local_block_ids[0][:block_thre], []]
-                            remote_blocks = meta.remote_block_ids[:block_thre]
+                            remote_blocks = [meta.remote_block_ids[:block_thre], meta.remote_block_ids]
                             len_local_blocks = len(local_blocks[0])
                         else:
                             local_blocks = [meta.local_block_ids[0][block_thre:], meta.local_block_ids[1]]
-                            remote_blocks = meta.remote_block_ids[block_thre:]
+                            remote_blocks = [meta.remote_block_ids[block_thre:], meta.remote_block_ids]
                             len_local_blocks = len(local_blocks[0])
                     if len_local_blocks > 0:
                         task = {

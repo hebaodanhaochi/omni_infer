@@ -85,12 +85,8 @@ class OmniBiGroupDataDistManager(LLMDataDistManager):
         for omni. In contrast, `src_blocks` is a list corresponding to the block table
         allocated for all layers during prefill.
         """
-        if len(src_blocks) < len(tgt_blocks[0]):
-            raise RuntimeError(
-                f"Request has fewer remote blocks ({len(src_blocks)}) "
-                f"than local blocks ({len(tgt_blocks[0])}).")
-        elif len(src_blocks) > len(tgt_blocks[0]):
-            src_blocks = src_blocks[-len(tgt_blocks[0]):]
+        if isinstance(src_blocks[0], int):
+            src_blocks = [src_blocks] * len(tgt_blocks)
         torch.npu.set_device(f"npu:{self.local_rank}")
         sink, recent = itfc.SINK, itfc.RECENT
         omni_max_blocks = sink + recent
@@ -98,6 +94,7 @@ class OmniBiGroupDataDistManager(LLMDataDistManager):
         used_ids = set()
 
         for flag in range(len(self.registerd_kv_caches)):
+            group_src_blocks: list[int] = src_blocks[flag]
             group_tgt_blocks: list[int] = tgt_blocks[flag]
             for model_id, kv_cache in enumerate(self.registerd_kv_caches[flag]):
                 cur_id = flag * N + model_id
@@ -109,15 +106,15 @@ class OmniBiGroupDataDistManager(LLMDataDistManager):
                     prompt_cluster_id=prompt_cluster_id, model_id=cur_id)
                 if flag == 0:
                     self._pull_blocks(prompt_cache_key, kv_cache,
-                                      src_blocks, group_tgt_blocks)
+                                      group_src_blocks, group_tgt_blocks)
                 else:
                     if len(group_tgt_blocks) == 0:
                         continue
                     tmp_src, tmp_tgt = src_blocks, group_tgt_blocks
-                    if len(src_blocks) < omni_max_blocks:
-                        tmp_tgt = group_tgt_blocks[:len(src_blocks)]
-                    elif len(src_blocks) > omni_max_blocks:
-                        tmp_src = src_blocks[:sink] + src_blocks[-recent:]
+                    if len(group_src_blocks) < omni_max_blocks:
+                        tmp_tgt = group_tgt_blocks[:len(group_src_blocks)]
+                    elif len(group_src_blocks) > omni_max_blocks:
+                        tmp_src = group_src_blocks[:sink] + group_src_blocks[-recent:]
                     if len(tmp_src) != len(tmp_tgt):
                         raise RuntimeError("src and tgt cannot match for omni kv caches. "
                                            f"{src_blocks=}, {tgt_blocks=}, "
