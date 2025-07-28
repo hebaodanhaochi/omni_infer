@@ -207,6 +207,12 @@ class LLMDataDistManager:
     def pull_kv(self, src_blocks, tgt_blocks, prompt_cluster_id):
         # If this line is not added, the fx mode will report an error.
         # The preliminary reason is that the context is lost when multiple coroutines pull kv.
+        if len(src_blocks) < len(tgt_blocks):
+            raise RuntimeError(
+                f"Request has fewer remote blocks ({len(src_blocks)}) "
+                f"than local blocks ({len(tgt_blocks)}).")
+        elif len(src_blocks) > len(tgt_blocks):
+            src_blocks = src_blocks[-len(tgt_blocks):]
         torch.npu.set_device(f"npu:{self.local_rank}")
         for model_id, kv_cache in enumerate(self.registerd_kv_caches):
             prompt_cache_key = BlocksCacheKey(

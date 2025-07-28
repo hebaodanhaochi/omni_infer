@@ -11,7 +11,8 @@ from . import kv_cache_interface as itfc
 
 
 class OmniBiGroupDataDistManager(LLMDataDistManager):
-    def __init__(self, kv_transfer_config):
+    def __init__(self, vllm_config):
+        kv_transfer_config = vllm_config.kv_transfer_config
         super().__init__(kv_transfer_config)
         self.registerd_kv_caches: list[list[Cache]] = [[], []]
 
@@ -106,6 +107,8 @@ class OmniBiGroupDataDistManager(LLMDataDistManager):
                     self._pull_blocks(prompt_cache_key, kv_cache,
                                       src_blocks, group_tgt_blocks)
                 else:
+                    if len(group_tgt_blocks) == 0:
+                        continue
                     tmp_src, tmp_tgt = src_blocks, group_tgt_blocks
                     if len(src_blocks) < omni_max_blocks:
                         tmp_tgt = group_tgt_blocks[:len(src_blocks)]
