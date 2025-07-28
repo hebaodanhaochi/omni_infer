@@ -184,6 +184,7 @@ cd omniinfer/tools/ansible/template
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags clean_up
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags run_docker
 ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags ranktable
+ansible-playbook -i omni_infer_inventory_used_for_2P1D.yml omni_infer_server_template.yml  --tags sync_code(代码无法获取时，忽略此步)
 ```
 
 在P容器内，执行：
