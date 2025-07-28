@@ -13,7 +13,7 @@ from . import kv_cache_interface as itfc
 class OmniBiGroupDataDistManager(LLMDataDistManager):
     def __init__(self, vllm_config):
         kv_transfer_config = vllm_config.kv_transfer_config
-        super().__init__(kv_transfer_config)
+        super().__init__(vllm_config)
         self.registerd_kv_caches: list[list[Cache]] = [[], []]
 
     @override
