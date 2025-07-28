@@ -9,10 +9,8 @@ from omni.accelerators.pd.llmdatadist_manager import (
 )
 from . import kv_cache_interface as itfc
 
-
 class OmniBiGroupDataDistManager(LLMDataDistManager):
     def __init__(self, vllm_config):
-        kv_transfer_config = vllm_config.kv_transfer_config
         super().__init__(vllm_config)
         self.registerd_kv_caches: list[list[Cache]] = [[], []]
 
@@ -87,6 +85,12 @@ class OmniBiGroupDataDistManager(LLMDataDistManager):
         for omni. In contrast, `src_blocks` is a list corresponding to the block table
         allocated for all layers during prefill.
         """
+        if len(src_blocks) < len(tgt_blocks[0]):
+            raise RuntimeError(
+                f"Request has fewer remote blocks ({len(src_blocks)}) "
+                f"than local blocks ({len(tgt_blocks[0])}).")
+        elif len(src_blocks) > len(tgt_blocks[0]):
+            src_blocks = src_blocks[-len(tgt_blocks[0]):]
         torch.npu.set_device(f"npu:{self.local_rank}")
         sink, recent = itfc.SINK, itfc.RECENT
         omni_max_blocks = sink + recent

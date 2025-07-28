@@ -523,7 +523,7 @@ class DecodeConnectorWorker:
         futures = []
         for req_id, meta in metadata.requests.items():
             if len(meta.local_block_ids) == 0 or \
-                    all(isinstance(group_blk, list) and len(group_blk) == 0 for group_blk in meta.local_block_ids):
+                    (isinstance(meta.local_block_ids[0], list) and len(meta.local_block_ids[0]) == 0):
                 logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
                 continue
             logger.info(
