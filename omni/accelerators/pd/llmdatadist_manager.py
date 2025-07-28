@@ -302,7 +302,7 @@ class LLMDataDistManager:
 
         if os.getenv("ASCEND_PLATFORM", "A3") == "A2":
             p_start_rank = p_start_rank % 8
-        else
+        else:
             p_start_rank = p_start_rank % 16
 
         if self.multi_rank_pull_kv:
