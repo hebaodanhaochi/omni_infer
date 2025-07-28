@@ -293,7 +293,10 @@ class LLMDataDistManager:
         d_ser_ip = decode_server.server_ip
         d_clu_id = decode_cluster_id
 
-        p_start_rank = p_start_rank % 16
+        if os.getenv("ASCEND_PLATFORM", "A3") == "A2":
+            p_start_rank = p_start_rank % 8
+        else
+            p_start_rank = p_start_rank % 16
 
         if self.multi_rank_pull_kv:
             if self.data_dist_config.is_prefill:
