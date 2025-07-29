@@ -28,6 +28,7 @@
         "use_prefetch": true,
         "expert_gate_up_prefetch": 50,
         "expert_down_prefetch": 28,
-        "attn_prefetch": 96
+        "attn_prefetch": 96, 
+        "enable_combine_addrmsnorm_fusion": false
     }
 }

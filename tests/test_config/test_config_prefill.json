@@ -26,6 +26,7 @@
         "control_accept_rate": -1,
         "enable_mc2_v2": false,
         "enable_prefill_micro_batch": false,
-        "use_prefetch": false
+        "use_prefetch": false,
+        "enable_combine_addrmsnorm_fusion": false
     }
 }
