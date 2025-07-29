@@ -106,6 +106,8 @@ class AscendMetadata:
     query_lens_list: List
     seq_lens: torch.Tensor
     seq_lens_list: List
+    # max value of number of tokens across dp group
+    max_num_tokens_across_dp: int = 0
     # Maximum query length in the batch. None for decoding.
     max_query_len: Optional[int] = None
     # (num_tokens,). The indices of the token slots that input tokens will be
