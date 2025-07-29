@@ -522,53 +522,70 @@ class DecodeConnectorWorker:
         logger.info(f" ***** start_load_kv: {len(metadata.requests)}")
         futures = []
         for req_id, meta in metadata.requests.items():
+            # if the local_block_ids is empty, skip pulling kv for the request
             if len(meta.local_block_ids) == 0:
                 logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
                 continue
-            # If local_block_ids is a flat list of ints
+            # If local_block_ids is a flat list of int, omni-attention is not used
+            # and we can directly use the local_block_ids and remote_block_ids
             if isinstance(meta.local_block_ids[0], int):
+                # local_block_ids (kv blocks in D) is more than remote_block_ids (kv blocks in P), cannot correctly pull kv
+                # raise RuntimeError to stop the process
                 if len(meta.remote_block_ids) < len(meta.local_block_ids):
                     raise RuntimeError(
                         f"Request {req_id} has fewer remote blocks ({len(meta.remote_block_ids)}) "
                         f"than local blocks ({len(meta.local_block_ids)}).")
+                # If remote_block_ids is more than local_block_ids, we only need the last N remote blocks
+                # where N is the number of local blocks
                 elif len(meta.remote_block_ids) > len(meta.local_block_ids):
                     meta.remote_block_ids = meta.remote_block_ids[-len(meta.local_block_ids):]
-                    logger.info(
-                        " ***** start_load_kv for request %s "
-                        "Num local_block_ids: %s. Num remote_block_ids: %s.",
-                        req_id,
-                        len(meta.local_block_ids),
-                        len(meta.remote_block_ids)
-                    )
-                if len(meta.remote_block_ids) == 0 or len(meta.remote_block_ids) != len(meta.local_block_ids):
-                    raise RuntimeError(f"Error. {len(meta.remote_block_ids)=}, {len(meta.local_block_ids)=}")
-            # If local_block_ids is a list of lists (e.g., [[], []])
+                logger.info(
+                    " ***** start_load_kv for request %s "
+                    "Num local_block_ids: %s. Num remote_block_ids: %s.",
+                    req_id,
+                    len(meta.local_block_ids),
+                    len(meta.remote_block_ids)
+                )
+            # If local_block_ids is a list of lists (e.g., [[], []]), omni-attention is used
+            # local_block_ids[0] is a list of local block ids for uncompressed layers
+            # local_block_ids[1] is a list of local block ids for compressed layers
             elif isinstance(meta.local_block_ids[0], list):
+                # If local_block_ids[0] is a list of lists, we need to ensure that remote_block_ids
+                # is a list of lists as well, where each sublist corresponds to the local_block
+                meta.remote_block_ids = [meta.remote_block_ids] * len(meta.local_block_ids)
+                # If local_block_ids[0] is empty, skip pulling kv for the request
                 if len(meta.local_block_ids[0]) == 0:
                     logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
                     continue
-                elif len(meta.remote_block_ids) < len(meta.local_block_ids[0]):
+                # If remote_block_ids in P is less than local_block_ids[0] in D, raise RuntimeError to stop the process
+                elif len(meta.remote_block_ids[0]) < len(meta.local_block_ids[0]):
                     raise RuntimeError(
-                        f"Request {req_id} has fewer remote blocks ({len(meta.remote_block_ids)}) "
+                        f"Request {req_id} has fewer remote blocks ({len(meta.remote_block_ids[0])}) "
                         f"than local blocks ({len(meta.local_block_ids[0])}).")
-                elif len(meta.remote_block_ids) > len(meta.local_block_ids[0]):
-                    meta.remote_block_ids = meta.remote_block_ids[-len(meta.local_block_ids[0]):]
-                    logger.info(
-                        " ***** start_load_kv for request %s "
-                        "Num local_block_ids: %s. Num remote_block_ids: %s.",
-                        req_id,
-                        len(meta.local_block_ids[0]),
-                        len(meta.remote_block_ids)
-                    )
-                if len(meta.remote_block_ids) == 0 or len(meta.remote_block_ids) != len(meta.local_block_ids[0]):
-                    raise RuntimeError(f"Error. {len(meta.remote_block_ids)=}, {len(meta.local_block_ids[0])=}")
+                # If remote_block_ids in P is more than local_block_ids[0] in D, we only need the last N remote blocks
+                elif len(meta.remote_block_ids[0]) > len(meta.local_block_ids[0]):
+                    meta.remote_block_ids[0] = meta.remote_block_ids[0][-len(meta.local_block_ids[0]):]
+                logger.info(
+                    " ***** start_load_kv for request %s "
+                    "Num local_block_ids: %s. Num remote_block_ids: %s.",
+                    req_id,
+                    len(meta.local_block_ids[0]),
+                    len(meta.remote_block_ids[0])
+                )
+            # handle the unexpected case where local_block_ids is not a list of int or list of lists
             else:
                 logger.error(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
                 raise RuntimeError(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
             if self.multi_rank_pull_kv:
-                cluster_ids =  self.registed_link_infos[meta.remote_cluster_id][self.cluster_id + self.datadist_manager.local_rank]
+                # If multi_rank_pull_kv is enabled, each DP rank will pull kv from multiple P ranks
+                # and the cluster_ids are obtained from registed_link_infos
+                cluster_ids = self.registed_link_infos[meta.remote_cluster_id][self.cluster_id + self.datadist_manager.local_rank]
+                # If the local_block_ids is a flat list of int, we can directly use it
+                # As multi_rank_pull_kv is designed to pull kv from two P ranks,
+                # we split the local_block_ids and remote_block_ids into two parts
                 if not isinstance(meta.local_block_ids[0], list):
                     block_thre = len(meta.local_block_ids) // 2
+                # If the local_block_ids is a flat list of list, only split the blocks for uncompressed layers
                 else:
                     block_thre = len(meta.local_block_ids[0]) // 2
                 for idx_cluster, cluster_id in enumerate(cluster_ids):
@@ -583,12 +600,15 @@ class DecodeConnectorWorker:
                             len_local_blocks = len(local_blocks)
                     else:
                         if idx_cluster == 0:
+                            # For uncompressed layers, split the local_block_ids[0] and remote_block_ids
+                            # For compressed layers, only pull kv from the second P rank
                             local_blocks = [meta.local_block_ids[0][:block_thre], []]
-                            remote_blocks = [meta.remote_block_ids[:block_thre], meta.remote_block_ids]
+                            # remote_blocks need to be split as well for getting kv blocks for compressed layers in P
+                            remote_blocks = [meta.remote_block_ids[0][:block_thre], []]
                             len_local_blocks = len(local_blocks[0])
                         else:
                             local_blocks = [meta.local_block_ids[0][block_thre:], meta.local_block_ids[1]]
-                            remote_blocks = [meta.remote_block_ids[block_thre:], meta.remote_block_ids]
+                            remote_blocks = [meta.remote_block_ids[0][block_thre:], meta.remote_block_ids[1]]
                             len_local_blocks = len(local_blocks[0])
                     if len_local_blocks > 0:
                         task = {
