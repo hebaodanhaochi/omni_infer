@@ -29,6 +29,7 @@ import numpy.typing as npt
 import torch
 import torch.nn as nn
 import torch.distributed as dist
+from torch.distributed import ReduceOp
 from vllm.attention import AttentionType, get_attn_backend
 from vllm.attention.layer import Attention
 from vllm.config import CompilationLevel, VllmConfig
@@ -196,6 +197,9 @@ class NPUModelRunner(GPUModelRunner):
         self.drafter_mark_static = False
         self.dummy_drafter_mark_static = False
 
+        self.dp_size = vllm_config.parallel_config.data_parallel_size
+        self.dp_rank = vllm_config.parallel_config.data_parallel_rank
+
         self.total_step = 1
         self.curr_step = 0
         self.arange_npu = torch.arange(max(self.max_num_reqs + 1,
@@ -311,6 +315,18 @@ class NPUModelRunner(GPUModelRunner):
         else:
             attn_state = AscendAttentionState.ChunkedPrefill
 
+        with_prefill = attn_state not in [
+            AscendAttentionState.DecodeOnly
+        ]
+
+        extra_builder_kwargs = {}
+        if self.dp_size > 1:
+            # in multiple DP, the max num of tokens across all DP instances
+            # can be obtained by a ReduceOp
+            max_num_tokens, with_prefill = self._get_forward_metadata_across_dp(
+                total_num_scheduled_tokens, with_prefill)
+            extra_builder_kwargs['max_num_tokens_across_dp'] = max_num_tokens
+
         self.attn_state = attn_state
         if self.enable_torchair_graph_mode and attn_state == AscendAttentionState.DecodeOnly and len(self.decode_gear_list) > 1:
             self.max_batch_size = self._get_max_token_num(self.vllm_config.parallel_config.data_parallel_size > 1, num_reqs)
@@ -335,7 +351,7 @@ class NPUModelRunner(GPUModelRunner):
                                             device=positions.device)
             positions = torch.cat([positions, padding_positions])
 
-        extra_builder_kwargs = {}
+        
         extra_builder_kwargs['graph_pad_size'] = graph_pad_size
 
         attn_metadata = {}
@@ -400,6 +416,27 @@ class NPUModelRunner(GPUModelRunner):
         if self.lora_config:
             self.set_active_loras(self.input_batch, num_scheduled_tokens)
         return attn_metadata, graph_pad_size, sample_indices, positions, has_spec_tokens
+
+    def _get_forward_metadata_across_dp(
+            self, total_num_scheduled_tokens: int,
+            with_prefill: bool) -> tuple[int, bool]:
+        """Sync forward metadata across all DP instances
+
+        Args:
+            total_num_scheduled_tokens (int): local total_num_scheduled_tokens
+            with_prefill (bool): local with_prefill
+
+        Returns:
+            tuple[int, bool]: metadata across DP instances
+        """
+        forward_metadata = torch.tensor(
+            [total_num_scheduled_tokens, with_prefill],
+            device="cpu",
+            dtype=torch.int32)
+        dist.all_reduce(forward_metadata,
+                        op=ReduceOp.MAX,
+                        group=get_dp_group().cpu_group)
+        return int(forward_metadata[0]), bool(forward_metadata[1] > 0)
 
     def _simple_prepare_inputs(
         self,
@@ -529,6 +566,38 @@ class NPUModelRunner(GPUModelRunner):
                 else:
                     mark_static_for_graph_common(input_ids, positions, self.kv_caches)
                 start_os_env = time.time()
+
+                if os.environ.get('PROFILING_DECODING', "0") == '1':
+                    # A new profiling function that records 24 decoding steps in a row
+                    prof_save_path = os.environ.get("PROFILING_SAVE_PATH", "./")
+                    if getattr(self, "prof", None) is None:
+                        import torch_npu
+                        experimental_config = torch_npu.profiler._ExperimentalConfig(
+                            profiler_level=torch_npu.profiler.ProfilerLevel.Level1,
+                            aic_metrics=torch_npu.profiler.AiCMetrics.PipeUtilization)
+                        self.prof = torch_npu.profiler.profile(
+                                activities=[
+                                    torch_npu.profiler.ProfilerActivity.NPU,
+                                    torch_npu.profiler.ProfilerActivity.CPU],
+                                with_stack=False,
+                                record_shapes=False,
+                                profile_memory=True,
+                                experimental_config=experimental_config,
+                                on_trace_ready=torch_npu.profiler.tensorboard_trace_handler(
+                                    prof_save_path + "_profiling"))
+                        print("start profiling....")
+                        self.prof.start()
+                        self.prof_started = True
+                        self.decode_step = 1
+                    else:
+                        if self.prof_started:
+                            self.decode_step += 1
+                            print("profiling step", self.decode_step)
+                            if self.decode_step >= 25:
+                                print("profiling stop!")
+                                self.prof.stop()
+                                self.prof_started = False
+                
                 if os.environ.get('PROFILING_FORWARD', "0") == '1':
                     start_time = time.time()
                     import torch_npu
@@ -878,7 +947,18 @@ class NPUModelRunner(GPUModelRunner):
         return torch.stack(mtp_forward_token_list, dim=1)
 
     @torch.inference_mode()
-    def _dummy_run(self, num_tokens: int, is_capture_model: bool = False) -> torch.Tensor:
+    def _dummy_run(self, num_tokens: int, is_capture_model: bool = False, is_wave_call = False, with_prefill=False) -> torch.Tensor:
+        """Dummy forward with dummy data
+
+        Args:
+            num_tokens (int): number of tokens to forward
+            is_capture_model (bool, optional): whether this is for capturing static graph. Set to True when running profiling. Defaults to False.
+            is_wave_call (bool, optional): whether this is a DP dummy run (when there are multiple DPs but only some of them have actual data input, other DPs must run dummy forward to trigger sync). Defaults to False.
+            with_prefill (bool, optional): whether this batch (including other DPs) has prefill tasks. Defaults to False.
+
+        Returns:
+            torch.Tensor: hidden states of model forward
+        """
         if self.is_multimodal_model:
             input_ids = None
             inputs_embeds = self.inputs_embeds[:num_tokens]
@@ -930,12 +1010,31 @@ class NPUModelRunner(GPUModelRunner):
                             require_hidden_states=True,
                         )
         else:
-            if self.enable_torchair_graph_mode and len(self.decode_gear_list) > 1:
+            if self.enable_torchair_graph_mode and not with_prefill and len(self.decode_gear_list) > 1:
                 self.max_batch_size = self._get_max_token_num(self.vllm_config.parallel_config.data_parallel_size > 1, num_tokens)
-            fake_input = torch.zeros(self.max_batch_size,
+            
+            if self.enable_torchair_graph_mode:
+                if is_wave_call and with_prefill:
+                    # DP wave call and other DPs runs prefill
+                    # No padding is needed as prefill doesn't use graph
+                    max_pad_size = num_tokens
+                elif is_wave_call and not with_prefill:
+                    # DP wave call and other DPs runs decode
+                    # num tokens and pad size should be set to self.max_batch_size
+                    num_tokens = self.max_batch_size
+                    max_pad_size = self.max_batch_size
+                else:
+                    # num tokens and pad size should be set to self.max_batch_size
+                    num_tokens = self.max_batch_size
+                    max_pad_size = self.max_batch_size
+            else:
+                # no changes
+                max_pad_size = num_tokens
+
+            fake_input = torch.zeros(num_tokens,
                                      dtype=input_ids.dtype,
                                      device=input_ids.device)
-            fake_positions = torch.zeros(self.max_batch_size,
+            fake_positions = torch.zeros(num_tokens,
                                      dtype=input_ids.dtype,
                                      device=input_ids.device)
             input_ids = fake_input
@@ -958,7 +1057,7 @@ class NPUModelRunner(GPUModelRunner):
             with set_forward_context(attn_metadata, self.vllm_config, num_tokens=num_tokens):
                 is_pd_seperate_d = self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consumer"
                 is_not_pd_seperate_and_capture_model = self.vllm_config.kv_transfer_config is None and is_capture_model
-                if self.enable_torchair_graph_mode and (is_pd_seperate_d or is_not_pd_seperate_and_capture_model):
+                if self.enable_torchair_graph_mode and (is_pd_seperate_d or is_not_pd_seperate_and_capture_model or is_wave_call) and not with_prefill:
                     logger.debug("Start running dummy compiled model.")
                     model_kwargs = {}
                     if omni_use_dsv3:

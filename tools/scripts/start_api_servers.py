@@ -83,6 +83,7 @@ def start_single_node_api_servers(
     no_enable_prefix_caching=False,
     num_speculative_tokens=1,
     no_enable_chunked_prefill=False,
+    max_num_batched_tokens=2048
 ):
     """Start multiple VLLM API servers with specified configurations."""
 
@@ -127,6 +128,7 @@ def start_single_node_api_servers(
         # Construct the vllm serve command
         cmd = [
             "vllm", "serve", model_path,
+            "--max-num-batched-tokens", str(max_num_batched_tokens),
             "--trust-remote-code",
             "--gpu-memory-utilization", str(gpu_util),
             "--block_size", str(block_size),
@@ -233,6 +235,7 @@ if __name__ == "__main__":
     parser.add_argument("--tp", type=int, default=1, help="Tensor parallelism size")
     parser.add_argument("--served-model-name", type=str, required=True, help="Name of the served model")
     parser.add_argument("--max-model-len", default=16384, type=int, help="max number of tokens")
+    parser.add_argument("--max-num-batched-tokens", default=2048, type=int, help="Max number of tokens in a forward")
     parser.add_argument("--max-port-attempts", type=int, default=20, help="Max attempts to find an available port")
     parser.add_argument("--kv-transfer-config", type=str, default="", help="kv transfer config for VLLM")
     parser.add_argument(
@@ -280,7 +283,8 @@ if __name__ == "__main__":
         additional_config=args.additional_config,
         enable_mtp=args.enable_mtp,
         num_speculative_tokens=args.num_speculative_tokens,
-        no_enable_chunked_prefill=args.no_enable_chunked_prefill
+        no_enable_chunked_prefill=args.no_enable_chunked_prefill,
+        max_num_batched_tokens=args.max_num_batched_tokens
     )
 
     # Register SIGINT handler for Ctrl+C

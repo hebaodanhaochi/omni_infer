@@ -289,8 +289,17 @@ class NPUWorker(WorkerBase):
             self.profiler.start()
         else:
             self.profiler.stop()
+    
     def execute_dummy_batch(self) -> None:
-        self.model_runner._dummy_run(1)
+        runner = self.model_runner
+        max_num_tokens = 1
+        with_prefill = False
+        if runner.dp_size > 1:
+            max_num_tokens, with_prefill = runner._get_forward_metadata_across_dp(
+                max_num_tokens, with_prefill)
+
+        self.model_runner._dummy_run(max_num_tokens, is_wave_call=True, with_prefill=with_prefill)
+    
     def add_lora(self, lora_request: LoRARequest) -> bool:
         return self.model_runner.add_lora(lora_request)
 

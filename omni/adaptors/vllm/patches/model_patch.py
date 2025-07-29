@@ -24,9 +24,12 @@ def patch_rope():
 def patch_embedding():
     from vllm.model_executor.layers import vocab_parallel_embedding
     from omni.models.common.layers.vocab_parallel_embedding import VocabParallelEmbedding, ParallelLMHead
-    vocab_parallel_embedding.VocabParallelEmbedding = VocabParallelEmbedding
-    vocab_parallel_embedding.ParallelLMHead = ParallelLMHead
-    vocab_parallel_embedding.VocabParallelEmbedding.forward = VocabParallelEmbedding.forward_vocab
+    # We disable this patch temporarily by environmental values, so that DP2TP4 can achieve correct
+    # precision. We will update the patched modules later to permanently fix this issue.
+    if os.environ.get("OMNI_DISABLE_PATCH_EMBEDDING", "0") != "1":
+        vocab_parallel_embedding.VocabParallelEmbedding = VocabParallelEmbedding
+        vocab_parallel_embedding.ParallelLMHead = ParallelLMHead
+        vocab_parallel_embedding.VocabParallelEmbedding.forward = VocabParallelEmbedding.forward_vocab
 
 def patch_sampler():
     from omni.models.common.layers.sampler import AscendSampler

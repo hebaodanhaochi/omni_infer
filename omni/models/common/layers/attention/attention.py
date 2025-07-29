@@ -240,6 +240,7 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
               num_actual_tokens,
               max_query_len,
               common_prefix_len,
+              max_num_tokens_across_dp: int = 0,
               common_attn_metadata=None,
               graph_pad_size=-1):
 
@@ -298,6 +299,7 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
                                        query_lens_list=query_lens.tolist(),
                                        seq_lens=seq_lens,
                                        seq_lens_list=seq_lens.tolist(),
+                                       max_num_tokens_across_dp=max_num_tokens_across_dp,
                                        max_query_len=max_query_len,
                                        slot_mapping=slot_mapping,
                                        slot_indices=slot_indices,
@@ -305,36 +307,71 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
                                        attn_state=attn_state)
         return attn_metadata
 
-    def build_dummy(self, num_tokens: int, max_pad_size: int = -1) -> AscendMetadata:
-        if max_pad_size == -1:
-            max_pad_size = self.runner.max_batch_size
-        slot_mapping = torch.zeros(max_pad_size,
-                                   dtype=self.runner.slot_mapping_cpu.dtype,
-                                   device=self.runner.device)
-        if isinstance(self.runner.graph_block_tables, np.ndarray):
-            graph_block_tables = torch.zeros((max_pad_size, self.runner.graph_block_tables.shape[1]))
-        block_table = graph_block_tables.to(
-            device=self.runner.device,
-            dtype=self.runner.input_batch.block_table[0].get_device_tensor().dtype
-        )
+    def build_dummy(self, num_tokens: int, max_pad_size: int = -1, build_prefill: bool = False) -> AscendMetadata:
+        if build_prefill:
+            slot_mapping = torch.zeros(max_pad_size,
+                                    dtype=self.runner.slot_mapping_cpu.dtype,
+                                    device=self.runner.device)
+            positions = torch.zeros(num_tokens,
+                                    dtype=self.runner.input_ids.dtype,
+                                    device=self.runner.input_ids.device)
+            attn_mask = self._make_attention_mask(seq_lens=[1]*num_tokens,
+                                                query_lens=[1]*num_tokens,
+                                                position=positions,
+                                                attn_state=AscendAttentionState.PrefillNoCache)
+            query_lens = np.array([1]*num_tokens)
+            seq_lens = np.array([1]*num_tokens)
 
-        seq_lens = torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device, pin_memory=True) * 2
+            if isinstance(self.runner.graph_block_tables, np.ndarray):
+                graph_block_tables = torch.zeros((max_pad_size, self.runner.graph_block_tables.shape[1]))
+            block_table = graph_block_tables.to(
+                device=self.runner.device,
+                dtype=self.runner.input_batch.block_table[0].get_device_tensor().dtype
+            )
 
-        slot_indices = torch.stack([slot_mapping // self.block_size, slot_mapping % self.block_size], dim=1)
+            return AscendMetadata(
+                num_actual_tokens=num_tokens,
+                block_tables=block_table,
+                query_lens=query_lens,
+                query_lens_list=query_lens.tolist(),
+                seq_lens=seq_lens,
+                seq_lens_list=seq_lens.tolist(),
+                max_num_tokens_across_dp=num_tokens,
+                slot_mapping=slot_mapping,
+                is_only_prefill=True,
+                attn_state=AscendAttentionState.PrefillNoCache,
+                attn_mask=attn_mask,
+            )
+        else:
+            if max_pad_size == -1:
+                max_pad_size = self.runner.max_batch_size
+            slot_mapping = torch.zeros(max_pad_size,
+                                    dtype=self.runner.slot_mapping_cpu.dtype,
+                                    device=self.runner.device)
+            if isinstance(self.runner.graph_block_tables, np.ndarray):
+                graph_block_tables = torch.zeros((max_pad_size, self.runner.graph_block_tables.shape[1]))
+            block_table = graph_block_tables.to(
+                device=self.runner.device,
+                dtype=self.runner.input_batch.block_table[0].get_device_tensor().dtype
+            )
 
-        return AscendMetadata(
-            num_actual_tokens=num_tokens,
-            block_tables=block_table,
-            query_lens=seq_lens,
-            query_lens_list=seq_lens.tolist(),
-            seq_lens=seq_lens,
-            seq_lens_list=seq_lens.tolist(),
-            slot_mapping=slot_mapping,
-            slot_indices=slot_indices,
-            is_only_prefill=False,
-            attn_state=self.runner.attn_state,
-            attn_mask=self.runner.attn_mask,
-        )
+            seq_lens = torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device, pin_memory=True) * 2
+
+            slot_indices = torch.stack([slot_mapping // self.block_size, slot_mapping % self.block_size], dim=1)
+
+            return AscendMetadata(
+                num_actual_tokens=num_tokens,
+                block_tables=block_table,
+                query_lens=seq_lens,
+                query_lens_list=seq_lens.tolist(),
+                seq_lens=seq_lens,
+                seq_lens_list=seq_lens.tolist(),
+                slot_mapping=slot_mapping,
+                slot_indices=slot_indices,
+                is_only_prefill=False,
+                attn_state=self.runner.attn_state,
+                attn_mask=self.runner.attn_mask,
+            )
 
     def mark_static_for_attn_metadata(self, attn_metadata):
         if attn_metadata is not None:
