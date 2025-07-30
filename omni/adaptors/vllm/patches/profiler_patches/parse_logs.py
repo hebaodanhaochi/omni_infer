@@ -5,7 +5,7 @@ from collections import defaultdict
 import sys
 
 def parse_log_files(root_dir):
-    pattern = r'<<<Action: (.*?); Timestamp:([\d.]+); RequestID:([a-z0-9-]{45})(?:; RequestStatus:\d)?(?:; Role:\w+)?'
+    pattern = r'<<<Action: (.*?); Timestamp:([\d.]+); RequestID:([a-z0-9-]+)(?:; RequestStatus:\d)?(?:; Role:\w+)?'
     data_by_request = defaultdict(dict)
     action_timestamps = {}
     engine_step_lines = []
