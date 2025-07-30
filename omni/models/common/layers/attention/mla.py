@@ -34,6 +34,8 @@ from vllm.platforms import current_platform
 from omni.models.common.layers.attention.attention import AscendAttentionState
 from omni.adaptors.vllm.worker.npu_model_runner import NPUModelRunner
 from omni.models.common.layers.attention.attention_dummy_builder import DummyAttentionMetadataBuilder
+from omni.adaptors.vllm.distributed.communication_op import mla_tensor_model_parallel_all_gather
+from omni.adaptors.vllm.distributed.parallel_state import GroupCoordinator
 from vllm.v1.worker.block_table import BlockTable
 from vllm.v1.kv_cache_interface import AttentionSpec
 
@@ -210,7 +212,9 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         self.kv_cache_spec = kv_cache_spec
         self.block_table = block_table
         self.decode_gear_list = model_extra_config.operator_opt_config.decode_gear_list
-        self.mc2_mask = torch.zeros(self.decode_gear_list[-1], dtype=torch.bool, device=current_platform.device_type)
+        if self.decode_gear_list:
+            self.mc2_mask = torch.zeros(self.decode_gear_list[-1], dtype=torch.bool, device=current_platform.device_type)
+        self.already_mark_static = False
 
     def generate_activate_mask(self, actual_seqs_num, batch_size):
         if len(self.decode_gear_list) > 1:
@@ -578,6 +582,8 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         )
 
     def mark_static_for_attn_metadata(self, attn_metadata):
+        if self.already_mark_static:
+            return
         if attn_metadata.decode.cos is not None:
             torch._dynamo.mark_static(attn_metadata.decode.cos)
         if attn_metadata.decode.sin is not None:
@@ -592,6 +598,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             torch._dynamo.mark_static(attn_metadata.decode.seq_lens)
         if attn_metadata.slot_mapping is not None:
             torch._dynamo.mark_static(attn_metadata.slot_mapping)
+        self.already_mark_static = True
 
 
 class AscendMLAImpl(MLAAttentionImpl):
@@ -672,10 +679,12 @@ class AscendMLAImpl(MLAAttentionImpl):
         #                           fa_version=self.vllm_flash_attn_version)
 
         self.enable_graph_mode = False
-        additional_config = get_current_vllm_config().additional_config
-        if additional_config:
-            self.enable_graph_mode = additional_config.get(
-                "enable_graph_mode", False)
+        from vllm.config import get_current_vllm_config, CompilationLevel
+        from vllm.utils import supports_dynamo
+
+        cur_vllm_config = get_current_vllm_config()
+        self.enable_graph_mode = (
+                    cur_vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
 
         self.attn_mask = ~torch.tril(
             torch.ones((2048, 2048), dtype=torch.bool, device=current_platform.device_type)
@@ -715,11 +724,12 @@ class AscendMLAImpl(MLAAttentionImpl):
         tp_size = get_tensor_model_parallel_world_size()
         self.norm_res = {}
         self.actual_seq_lengths = {}
-        for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
-            self.norm_res[batch_size] = torch.zeros([batch_size * tp_size, self.q_lora_rank], dtype=torch.bfloat16, device=current_platform.device_type)
-            self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
-            torch._dynamo.mark_static(self.norm_res[batch_size])
-            torch._dynamo.mark_static(self.actual_seq_lengths[batch_size])
+        if self.enable_graph_mode:
+            for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
+                self.norm_res[batch_size] = torch.zeros([batch_size * tp_size, self.q_lora_rank], dtype=torch.bfloat16, device=current_platform.device_type)
+                self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
+                torch._dynamo.mark_static(self.norm_res[batch_size])
+                torch._dynamo.mark_static(self.actual_seq_lengths[batch_size])
 
     def forward(
         self,
@@ -728,13 +738,14 @@ class AscendMLAImpl(MLAAttentionImpl):
         kv_cache: Optional[torch.Tensor],
         attn_metadata: AttentionMetadata,
         quant_symbol: bool,
+        comm_group: Optional[GroupCoordinator] = None,
     ) -> torch.Tensor:
         if not self.is_init:
             self.W_UK = torch.nn.Parameter(self.W_UK.contiguous(), requires_grad=False)
             self.W_UV = torch.nn.Parameter(self.W_UV.contiguous(), requires_grad=False)
             self.is_init = True
         if attn_metadata is None or attn_metadata.prefill is not None:
-            output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, quant_symbol)
+            output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, quant_symbol, comm_group=comm_group)
         else:
             output = self._forward_decode(
                 positions, hidden_states, kv_cache, attn_metadata,
@@ -761,6 +772,7 @@ class AscendMLAImpl(MLAAttentionImpl):
         kv_cache: Optional[torch.Tensor],
         attn_metadata: AttentionMetadata,
         quant_symbol: bool,
+        comm_group: Optional[GroupCoordinator] = None,
     ) -> torch.Tensor:
         if self.q_lora_rank is not None:
             if self.merge_qkv:
@@ -774,17 +786,17 @@ class AscendMLAImpl(MLAAttentionImpl):
                 q = self.q_a_proj(hidden_states)[0]
                 latent_cache = self.kv_a_proj_with_mqa(hidden_states)[0]
                 # q = tensor_model_parallel_all_gather(q, dim=0)
-                latent_cache = tensor_model_parallel_all_gather(latent_cache, dim=0)
+                latent_cache = mla_tensor_model_parallel_all_gather(latent_cache, dim=0, comm_group=comm_group)
 
                 q = self.q_a_layernorm(q)
                 if quant_symbol:
                     q_quant, q_scale = torch_npu.npu_dynamic_quant(q)
                     # Quantizing before all_gather can reduce communication overhead.
-                    q_quant = tensor_model_parallel_all_gather(q_quant, dim=0)
-                    q_scale = tensor_model_parallel_all_gather(q_scale, dim=0)
+                    q_quant = mla_tensor_model_parallel_all_gather(q_quant, dim=0, comm_group=comm_group)
+                    q_scale = mla_tensor_model_parallel_all_gather(q_scale, dim=0, comm_group=comm_group)
                     q = {'x_int8':q_quant, 'pertoken_scale':q_scale}
                 else:
-                    q = tensor_model_parallel_all_gather(q, dim=0)
+                    q = mla_tensor_model_parallel_all_gather(q, dim=0, comm_group=comm_group)
                 q = self.q_b_proj(q)[0].view(-1, self.num_heads, self.qk_head_dim)
         else:
             q = self.q_proj(hidden_states)[0].view(-1, self.num_heads, self.qk_head_dim)
@@ -827,10 +839,9 @@ class AscendMLAImpl(MLAAttentionImpl):
             k_pe = k_pe.unsqueeze(2)
             k_pe = torch_npu.npu_interleave_rope(k_pe, cos, sin)
             k_pe = k_pe.squeeze(2)
-        is_attn_output_reshape = model_extra_config.operator_opt_config.prefill_enable_mla_alltoall and attn_metadata is None
         attn_output = torch.empty(
-            q.shape[0] // get_tensor_model_parallel_world_size() if is_attn_output_reshape else q.shape[0],
-            self.num_heads * get_tensor_model_parallel_world_size() if is_attn_output_reshape else self.num_heads,
+            q.shape[0],
+            self.num_heads,
             self.v_head_dim,
             device=q_nope.device,
             dtype=q_nope.dtype)
@@ -891,27 +902,11 @@ class AscendMLAImpl(MLAAttentionImpl):
         else:
             attn_output.fill_(0)
 
-        if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
-            if attn_metadata is not None:
-                attn_output = attn_output.reshape(-1)
-                all_to_all_attn_output = torch.empty(
-                    [q.shape[0] * self.num_heads * self.v_head_dim],
-                    dtype = attn_output.dtype,
-                    device = current_platform.device_type
-                )
-                dist.all_to_all_single(all_to_all_attn_output, attn_output)
-                attn_output = all_to_all_attn_output.view(
-                    get_tensor_model_parallel_world_size(),
-                    q.shape[0] // get_tensor_model_parallel_world_size(),
-                    self.num_heads * self.v_head_dim
-                    ).transpose(0, 1).contiguous()
-            output, _ = self.o_proj.forward(attn_output.reshape(-1, get_tensor_model_parallel_world_size() * self.num_heads * self.v_head_dim))
+        attn_output = attn_output.view(-1, self.num_heads * self.v_head_dim)
+        if model_extra_config.parall_config.o_proj_tp_size > 1:
+            output, _ = self.o_proj.forward(attn_output, q.shape[0], 1, self.num_heads, self.v_head_dim)
         else:
-            attn_output = attn_output.view(-1, self.num_heads * self.v_head_dim)
-            if model_extra_config.parall_config.o_proj_tp_size > 1:
-                output, _ = self.o_proj.forward(attn_output, q.shape[0], 1, self.num_heads, self.v_head_dim)
-            else:
-                output = self.o_proj.forward(attn_output)[0]
+            output = self.o_proj.forward(attn_output, comm_group=comm_group)[0]
         return output
 
     def _forward_decode(
@@ -956,7 +951,7 @@ class AscendMLAImpl(MLAAttentionImpl):
                     cache_mode = "PA_NZ")
 
                 k_nope = k_nope.view(block_num, 1, self.kv_lora_rank // (32 if self.use_faquant else 16), block_size, (32 if self.use_faquant else 16))
-                k_rope = k_rope.view(block_num, 1, self.qk_rope_head_dim_nz, block_size, 16) 
+                k_rope = k_rope.view(block_num, 1, self.qk_rope_head_dim_nz, block_size, 16)
                 q_nope = q_nope.view(bsz, self.num_heads, self.kv_lora_rank)
                 q_pe = q_pe.view(bsz, self.num_heads, -1)
             else:
