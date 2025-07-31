@@ -389,7 +389,11 @@ class NPUPlatform(Platform):
                 vllm_config.scheduler_config)
             vllm_config.scheduler_config = ascend_scheduler_config
             logger.info("--------enbale hybrid graph mode----------------")
-            
+        
+        if additional_config and vllm_config.additional_config.get("expert_parallel_size", None) is not None:
+            vllm_config.parallel_config.expert_parallel_size = vllm_config.additional_config.get("expert_parallel_size", 8)
+            vllm_config.parallel_config.expert_tensor_parallel_size = vllm_config.additional_config.get("expert_tensor_parallel_size", 1)
+
         ConfigUpdater.update_vllm_config(vllm_config)
 
     @classmethod
