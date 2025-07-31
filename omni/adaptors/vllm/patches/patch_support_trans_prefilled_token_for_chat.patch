@@ -113,9 +113,9 @@ index ee70514f9..0c1acb37e 100644
          if num_computed_tokens == request.num_tokens:
              num_computed_tokens -= 1
  
-+        if request.kv_transfer_params and "prefilled_token" in request.kv_transfer_params:
-+            request.prompt_token_ids.extend(request.kv_transfer_params["prefilled_token"])
-+            request.append_output_token_ids(request.kv_transfer_params["prefilled_token"])
++        if request.sampling_params.extra_args['kv_transfer_params'] and "prefilled_token" in request.sampling_params.extra_args['kv_transfer_params']:
++            request.prompt_token_ids.extend(request.sampling_params.extra_args['kv_transfer_params']['prefilled_token'])
++            request.append_output_token_ids(request.sampling_params.extra_args['kv_transfer_params']['prefilled_token'])
 +
          # with spec
          if self.vllm_config.speculative_config is not None:
