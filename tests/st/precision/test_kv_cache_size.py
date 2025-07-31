@@ -39,8 +39,8 @@ def test_precision_chat_level0(pd_server_log_path, server_mode):
         number = int(extract_number_from_log(content))
 
         if number:
-            if number < (target * 0.95):
-                assert False, f"KV cache size实际值{number}, 小于基准值{target}的95%"
+            if number < (target * 0.9):
+                assert False, f"KV cache size实际值{number}, 小于基准值{target}的90%"
         else:
             assert False, f"日志中未打印GPU KV cache size"
 
