@@ -46,6 +46,8 @@ import os
 
 import queue
 
+frim concurrent.futures import ThreadPoolExecutor
+
 GET_META_MSG = b"get_meta_msg"
 
 logger = init_logger(__name__)
@@ -308,9 +310,16 @@ class DecodeConnectorScheduler:
         self._reqs_need_recv: dict[str, tuple[Request, list[int]]] = {}
         self.processed_request: set[str] = set()
 
-        self.context = zmq.Context()
-        self.pub = self.context.socket(zmq.PUB)
-        self.pub.bind(f"ipc:///tmp/sched-pub-{vllm_config.parallel_config.data_parallel_rank_local}")
+        additional_config = vllm_config.additional_config
+        if additional_config:
+            self.async_pull_kv = additional_config.get("async_pull_kv", False)
+        else:
+            self.async_pull_kv = False
+        
+        if self.async_pull_kv:
+            self.context = zmq.Context()
+            self.pub = self.context.socket(zmq.PUB)
+            self.pub.bind(f"ipc:///tmp/sched-pub-{vllm_config.parallel_config.data_parallel_rank_local}")
 
     def get_num_new_matched_tokens(
             self, request: "Request",
@@ -362,18 +371,21 @@ class DecodeConnectorScheduler:
         metadata = DatadistConnectorMetadata()
         for req_id, (req, block_ids) in self._reqs_need_recv.items():
             if req.kv_transfer_params is None:
-                raise RuntimeError("req.kv_transfer_params cannot be None")
+                logger.warning(f"For request {req_id}, kv_transfer_params is None.")
             metadata.add_new_req(
                 request_id=req_id,
                 local_block_ids=block_ids,
                 kv_transfer_params=req.kv_transfer_params,
             )
+            req.kv_transfer_params = None  # Clear to avoid reusing
         self._reqs_need_recv.clear()
 
-        if scheduler_output is None:
-            # Let go fast path
-            serialized_data = pickle.dumps(metadata)
-            self.pub.send(serialized_data)
+        if self.async_pull_kv:
+            if scheduler_output is None:
+                # Let go fast path
+                if metadata.requests:
+                    serialized_data = pickle.dumps(metadata)
+                    self.pub.send(serialized_data)
 
         return metadata
 
@@ -393,6 +405,13 @@ class DecodeConnectorWorker:
 
     def __init__(self, vllm_config: "VllmConfig", host_ip: str, cluster_id: str):
         self.vllm_config = vllm_config
+        additional_config = vllm_config.additional_config
+        if additional_config:
+            self.async_pull_kv = additional_config.get("async_pull_kv", False)
+            self.multi_thread_pull_kv = additional_config.get("multi_thread_pull_kv", False)
+        else:
+            self.async_pull_kv = False
+            self.multi_thread_pull_kv = False
         from omni.accelerators.cache import OmniBiGroupDataDistManager, ENABLED
         if ENABLED:
             manager_cls = OmniBiGroupDataDistManager
@@ -407,6 +426,9 @@ class DecodeConnectorWorker:
         self.threads = {} # cluster_id -> threading.Thread
         self._pull_kv_lock = threading.Lock()
 
+        if not self.multi_thread_pull_kv:
+            max_concurrents = 1
+            self.executor = ThreadPoolExecutor(max_workers=max_concurrents)
 
         self._transfer_lock = threading.Lock()
 
@@ -415,8 +437,10 @@ class DecodeConnectorWorker:
 
         self.sync_groups = {} # cluster_id -> ProcessGroup
 
-        self.thread_on_fast_path_req = threading.Thread(target=self.on_fast_path_req)
-        self.thread_on_fast_path_req.start()
+        if self.async_pull_kv:
+            # Start a thread to listen for fast path requests
+            self.thread_on_fast_path_req = threading.Thread(target=self.on_fast_path_req)
+            self.thread_on_fast_path_req.start()
 
 
     def on_fast_path_req(self):
@@ -428,15 +452,24 @@ class DecodeConnectorWorker:
         while True:
             serialized_data = sub.recv()
             metadata = pickle.loads(serialized_data)
-
-            self.start_load_kv(metadata)
+            for req_id, meta in metadata.requests.items():
+                if len(meta.local_block_ids) > 0 and (len(meta.remote_block_ids) > 0):
+                    self.start_load_kv(metadata)
+                    logger.info(
+                        " ***** on_fast_path_req for request %s "
+                        "Num local_block_ids: %s. Num remote_block_ids: %s.",
+                        req_id,
+                        len(meta.local_block_ids),
+                        len(meta.remote_block_ids)
+                    )
 
     def worker(self, cluster_id):
         q = self.queues[cluster_id]
+        time.sleep(0)
         while True:
             task = q.get()
             if task is None:
-                break
+                continue
             try:
                 self._read_blocks(**task)
             except Exception as e:
@@ -452,6 +485,7 @@ class DecodeConnectorWorker:
     # Now go asynchronous pull_kv
     def start_load_kv(self, metadata: DatadistConnectorMetadata):
         logger.info(f" ***** start_load_kv: {len(metadata.requests)}")
+        futures = []
         for req_id, meta in metadata.requests.items():
             if len(meta.local_block_ids) == 0 or \
                     all(isinstance(group_blk, list) and len(group_blk) == 0 for group_blk in meta.local_block_ids):
@@ -465,29 +499,42 @@ class DecodeConnectorWorker:
                 len(meta.remote_block_ids)
             )
             
-            cluster_id = int(meta.remote_cluster_id)
-            with self._pull_kv_lock:
-                if cluster_id not in self.queues:
-                    q = queue.Queue()
-                    self.queues[cluster_id] = q
+            if self.multi_thread_pull_kv:
+                cluster_id = int(meta.remote_cluster_id)
+                with self._pull_kv_lock:
+                    if cluster_id not in self.queues:
+                        q = queue.Queue()
+                        self.queues[cluster_id] = q
 
-                    group = torch.distributed.new_group(ranks=get_tp_group().ranks, backend="gloo")
-                    self.sync_groups[cluster_id] = group
+                        group = torch.distributed.new_group(ranks=get_tp_group().ranks, backend="gloo")
+                        self.sync_groups[cluster_id] = group
 
-                    t = threading.Thread(target=self.worker, args=(cluster_id,), daemon=True)
-                    t.start()
-                    self.threads[cluster_id] = t
-                    logger.debug(f" ***** Created a new thread for pulling kv from cluster {cluster_id}.")
-
-            task = {
-                'request_id': req_id,
-                'dst_cluster_id': meta.remote_cluster_id,
-                'local_block_ids': meta.local_block_ids,
-                'remote_block_ids': meta.remote_block_ids,
-                'remote_host_ip': meta.remote_host,
-            }
-            
-            self.queues[cluster_id].put(task)
+                        t = threading.Thread(target=self.worker, args=(cluster_id,), daemon=True)
+                        t.start()
+                        self.threads[cluster_id] = t
+                        logger.debug(f" ***** Created a new thread for pulling kv from cluster {cluster_id}.")
+                task = {
+                    'request_id': req_id,
+                    'dst_cluster_id': meta.remote_cluster_id,
+                    'local_block_ids': meta.local_block_ids,
+                    'remote_block_ids': meta.remote_block_ids,
+                    'remote_host_ip': meta.remote_host,
+                }
+                self.queues[cluster_id].put(task)
+            else:
+                future = self.executor.submit(
+                    self._read_blocks,
+                    local_block_ids=meta.local_block_ids,
+                    remote_block_ids=meta.remote_block_ids,
+                    dst_cluster_id=meta.remote_cluster_id,
+                    request_id=req_id,
+                    remote_host_ip=meta.remote_host
+                )
+                futures.append(future)
+        if not self.multi_thread_pull_kv:
+            # Wait for all futures to complete
+            for future in futures:
+                future.add_done_callback(handle_exception)
 
     def _read_blocks(
         self,
@@ -499,7 +546,8 @@ class DecodeConnectorWorker:
     ):
         start = time.time()
         self.datadist_manager.pull_kv(remote_block_ids, local_block_ids, dst_cluster_id)
-        torch.distributed.barrier(group=self.sync_groups.get(dst_cluster_id))
+        if self.multi_thread_pull_kv:
+            torch.distributed.barrier(group=self.sync_groups.get(dst_cluster_id))
 
         if get_tensor_model_parallel_rank() == 0:
             self._send_pulled_kv_req_list(remote_host_ip, [request_id])
@@ -507,7 +555,6 @@ class DecodeConnectorWorker:
             self._recving_transfers.append(request_id)
         cost = time.time() - start
         logger.info(f" ***** read block, req_id:{request_id}, cost:{cost:.6f}")
-
 
     def _send_pulled_kv_req_list(self, path, data):
         if path in self.zmq_socket_map:
@@ -542,3 +589,8 @@ class DecodeConnectorWorker:
             done_req_ids.add(req_id)
         self._recving_transfers.clear()
         return done_req_ids
+
+def handle_exception(future):
+    if future.exception():
+        logger.error(f"Exception occurred in future: {future.exception()}")
+        raise future.exception()
