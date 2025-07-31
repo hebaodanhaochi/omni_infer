@@ -60,7 +60,7 @@ targets:
     entry_operation: |
       import os, time
       from omni.adaptors.vllm.patches.profiler_patches.utils import ip_str, safe_print, trace_output_directory
-      request_id = args[0][0]
+      request_id = args[1][0]
       safe_print(trace_output_directory, f"<<<Action: Finish pull kv; Timestamp:{time.time()}; RequestID:{request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
 
   - module: "vllm.v1.engine.core_client:AsyncMPClient"
