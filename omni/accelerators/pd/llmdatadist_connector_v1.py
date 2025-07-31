@@ -46,7 +46,7 @@ import os
 
 import queue
 
-frim concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 
 GET_META_MSG = b"get_meta_msg"
 
