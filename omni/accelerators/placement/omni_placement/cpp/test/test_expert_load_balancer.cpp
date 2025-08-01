@@ -500,13 +500,6 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
         EXPECT_LE(final_ratios[layer_idx], initial_ratios[layer_idx] * 1.05)
             << "Optimized load ratio did not improve sufficiently for layer " << layer_idx;
     }
-
-
-    // // 调用 optimize_and_generate_instructions 并打印指令数量
-    // auto all_instructions = balancer.optimize_and_generate_instructions(input_placement, input_activations);
-    // std::cout << "Total Instruction Count from optimize_and_generate_instructions: " << all_instructions.size() << "\n";
-
-
 }
 
 
@@ -569,16 +562,6 @@ protected:
 
 
 TEST_F(ExpertLoadBalancerPlacementActivationTest, SequentialPlacementAndActivations) {
-    std::ofstream log_file("expert_load_balancer_log_bucket_sort.txt");
-    if (!log_file.is_open()) {
-        std::cerr << "Failed to open log file" << std::endl;
-        GTEST_FAIL();
-        return;
-    }
-
-    std::streambuf* cout_buf = std::cout.rdbuf();
-    std::cout.rdbuf(log_file.rdbuf());
-
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                num_redundant_per_rank_, expert_redundant_limit_, 0);
 
@@ -642,7 +625,4 @@ TEST_F(ExpertLoadBalancerPlacementActivationTest, SequentialPlacementAndActivati
         ASSERT_TRUE(balancer.get_validate_all_experts_present(layer_placement, layer_idx, num_ranks_, max_slots_per_rank_, num_experts_))
             << "Not all experts present in final placement for layer " << layer_idx;
     }
-
-    std::cout.rdbuf(cout_buf);
-    log_file.close();
 }
