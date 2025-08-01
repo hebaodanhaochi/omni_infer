@@ -721,8 +721,13 @@ PYBIND11_MODULE(omni_placement, m) {
              py::arg("num_experts"), py::arg("rank"), py::arg("world_size"),
              py::arg("rankTableFile"))
         .def("isShmInitialized", &MoEWeights::isShmInitialized)
-        .def("init_weights", &MoEWeights::init_weights, py::arg("npu_weights"),
-             py::arg("init_shm"), "Initialize with NPU weights");
+        .def("init_weights", 
+            py::overload_cast<const std::vector<std::vector<std::vector<Tensor>>> &, bool>(
+                &MoEWeights::init_weights), 
+            py::arg("npu_weights"), py::arg("init_shm"), 
+            "Initialize with NPU weights");
+        // .def("init_weights", &MoEWeights::init_weights, py::arg("npu_weights"),
+        //      py::arg("init_shm"), "Initialize with NPU weights");
 
     // 4. 绑定 Placement 类
     py::class_<Placement>(m, "Placement")
