@@ -8,6 +8,8 @@ NGINX_VERSION=1.24.0
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 RPMBUILD=$WORKDIR/rpmbuild
 
+mkdir -p $WORKDIR/SOURCES
+
 rm -rf $RPMBUILD
 mkdir -p $RPMBUILD/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
