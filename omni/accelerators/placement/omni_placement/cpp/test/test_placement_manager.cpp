@@ -128,7 +128,7 @@ protected:
         t = Tensor(data_ptr, length, element_size, name);
 
         try {
-            activations_ = new ClusterActivation(t, 1000, num_layers, experts_per_layer, 10, world_size, 0);
+            activations_ = new ClusterActivation(t, 1000, num_layers, experts_per_layer, 10, world_size, world_size, 0);
         } catch (const std::exception& e) {
             FAIL() << "Failed to create ClusterActivation: " << e.what();
         }

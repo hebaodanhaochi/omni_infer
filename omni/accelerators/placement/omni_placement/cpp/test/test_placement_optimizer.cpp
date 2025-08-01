@@ -54,7 +54,7 @@ protected:
         void* npu_count_ptr_hbm;
         aclrtMalloc(&npu_count_ptr_hbm, npu_count_len * sizeof(int64_t), ACL_MEM_MALLOC_HUGE_FIRST);
         Tensor npu_count_tensor((uint64_t)npu_count_ptr_hbm, npu_count_len, sizeof(int64_t), "npu_count");
-        cluster_activation = new ClusterActivation(npu_count_tensor, max_activation_count, num_layers, num_deploy_experts_per_rank, activation_window_size, world_size, rank);
+        cluster_activation = new ClusterActivation(npu_count_tensor, max_activation_count, num_layers, num_deploy_experts_per_rank, activation_window_size, world_size, world_size, rank);
         cluster_activation->set_params(num_experts);
 
         // 4. 初始化 PlacementOptimizer
