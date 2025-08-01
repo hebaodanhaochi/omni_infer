@@ -4,7 +4,6 @@ This guide describes how to build the omni-proxy RPM package, which includes cus
 
 ## Prerequisites
 
-- CentOS/RHEL or compatible Linux system
 - Required packages: `gcc`, `make`, `zlib-devel`, `pcre-devel`, `openssl-devel`, `wget`, `tar`, `rpmbuild`
 
 ## Steps
