@@ -185,7 +185,6 @@ void MoEWeights::init_weights(
         throw std::runtime_error("Invalid size: size cannot be 0");
     }
 
-    std::cout << "The Bytes of one Experts is: " << expert_size << std::endl;
     size_t total_size = num_layers_ * num_experts_ * expert_size;
 
     // TODO: 根据Queue Size 先分配一块显存
@@ -204,48 +203,61 @@ void MoEWeights::init_weights(
     count_ptr->completed_processes.fetch_add(1);
 }
 
-void MoEWeights::init_weights(const std::vector<std::vector<std::vector<Tensor>>>& npu_weights, const std::vector<std::vector<int>>& expert_ids, bool init_shm) {
+void MoEWeights::init_weights(
+    const std::vector<std::vector<std::vector<Tensor>>> &npu_weights,
+    const std::vector<std::vector<int>> &expert_ids, bool init_shm) {
 
-    if (npu_weights.size()== 0){
-        throw std::runtime_error("npu_weights.size() is 0, which is the layer dimension");
+    if (npu_weights.size() == 0) {
+        throw std::runtime_error(
+            "npu_weights.size() is 0, which is the layer dimension");
     }
-    if (npu_weights.size()!=expert_ids.size()){
-        throw std::out_of_range("npu_weights.size() is not equals to expert_ids.size(), which is the layer dimension");
+    if (npu_weights.size() != expert_ids.size()) {
+        throw std::out_of_range(
+            "npu_weights.size() is not equals to expert_ids.size(), which is "
+            "the layer dimension");
     }
-    if (npu_weights[0].size() == 0){
-        throw std::runtime_error("npu_weights[0].size() is 0, which is the experts dimension");
+    if (npu_weights[0].size() == 0) {
+        throw std::runtime_error(
+            "npu_weights[0].size() is 0, which is the experts dimension");
     }
-    if (npu_weights[0].size()!=expert_ids[0].size()){
-        throw std::out_of_range("npu_weights[0].size() is not equals to expert_ids[0].size(), which is the expert dimension");
+    if (npu_weights[0].size() != expert_ids[0].size()) {
+        throw std::out_of_range(
+            "npu_weights[0].size() is not equals to expert_ids[0].size(), "
+            "which is the expert dimension");
     }
 
     npu_weights_.resize(npu_weights.size()); // 预分配层数
     for (size_t layer_idx = 0; layer_idx < npu_weights.size(); ++layer_idx) {
         std::vector<ExpertWeights> layer_experts;
         layer_experts.resize(npu_weights[layer_idx].size()); // 预分配专家数
-        for (size_t expert_idx = 0; expert_idx < npu_weights[layer_idx].size(); ++expert_idx) {
+        for (size_t expert_idx = 0; expert_idx < npu_weights[layer_idx].size();
+             ++expert_idx) {
             // 为每个专家创建 ExpertWeights 对象
-            layer_experts.at(expert_idx) = ExpertWeights(expert_ids[layer_idx][expert_idx], npu_weights[layer_idx][expert_idx]);
-            // layer_experts.emplace_back(expert_ids[layer_idx][expert_idx], npu_weights[layer_idx][expert_idx]);
+            layer_experts.at(expert_idx) =
+                ExpertWeights(expert_ids[layer_idx][expert_idx],
+                              npu_weights[layer_idx][expert_idx]);
+            // layer_experts.emplace_back(expert_ids[layer_idx][expert_idx],
+            // npu_weights[layer_idx][expert_idx]);
         }
         npu_weights_.at(layer_idx) = std::move(layer_experts);
     }
 
-    if (npu_weights_.size() == 0 || npu_weights_[0].size()== 0 ) {
-        throw std::runtime_error("Invalid nums of layer or expert of npu_weights_: size cannot be 0");
+    if (npu_weights_.size() == 0 || npu_weights_[0].size() == 0) {
+        throw std::runtime_error("Invalid nums of layer or expert of "
+                                 "npu_weights_: size cannot be 0");
     }
     num_layers_ = npu_weights_.size();
-    size_t expert_size = npu_weights_[0][0].get_total_size(); // FIXEME: 每个专家的大小均一致
+    size_t expert_size =
+        npu_weights_[0][0].get_total_size(); // FIXEME: 每个专家的大小均一致
     if (expert_size == 0) {
         throw std::runtime_error("Invalid size: size cannot be 0");
     }
 
-    std::cout<<"The Bytes of one Experts is: "<<expert_size<<std::endl;
     size_t total_size = num_layers_ * num_experts_ * expert_size;
 
     // TODO: 根据Queue Size 先分配一块显存
     is_initilized_ = true;
-    if (!init_shm){
+    if (!init_shm) {
         std::unique_lock<std::mutex> lock = acquire_lock();
         lock.unlock();
         return;
@@ -255,10 +267,9 @@ void MoEWeights::init_weights(const std::vector<std::vector<std::vector<Tensor>>
     replicate_to_shared_memory();   // Initial copy to shared memory
 
     // 拷贝完成计数
-    CountData* count_ptr = static_cast<CountData*>(count_ptr_);
+    CountData *count_ptr = static_cast<CountData *>(count_ptr_);
     count_ptr->completed_processes.fetch_add(1);
 }
-
 
 size_t MoEWeights::get_expert_size() {
     ExpertWeights expert = getExpert(0, 0);

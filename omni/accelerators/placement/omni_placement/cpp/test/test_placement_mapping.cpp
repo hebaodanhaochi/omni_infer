@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
-#include "placement_mapping.h"
-#include <gtest/gtest.h>
-#include <cstdint>
-#include <vector>
-#include <memory>
-#include <iostream>
-#include <fstream>
-#include <unordered_set>
-#include "tensor.h"
 #include "acl/acl.h"
 #include "acl/acl_rt.h"
+#include "placement_mapping.h"
+#include "tensor.h"
+#include <cstdint>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <memory>
+#include <unordered_set>
+#include <vector>
+
 
 // 融合后的测试 fixture，支持简单 placement patterns
 class PlacementMappingTest : public ::testing::Test {
-protected:
+  protected:
     // 测试参数（简单模式，融合自 test_placement_mapping.cpp）
     const int rank_ = 0;
     const int world_size_ = 2;
@@ -25,10 +26,11 @@ protected:
     const int num_deploy_experts_ = num_deploy_experts_per_rank_ * world_size_;
     const int num_devices_per_host_ = 2;
     const int max_redundant_per_expert_ = 2;
-    const std::string pattern_filename_ = "./test_data/test_placement_pattern_simple.txt";
+    const std::string pattern_filename_ =
+        "./test_data/test_placement_pattern_simple.txt";
 
-    PlacementMapping* pm_ = nullptr;
-    void* selector_ptr_hbm_ = nullptr;
+    PlacementMapping *pm_ = nullptr;
+    void *selector_ptr_hbm_ = nullptr;
 
     void SetUp() override {
         aclInit(nullptr);
@@ -37,17 +39,20 @@ protected:
         aclrtSetCurrentContext(context);
 
         std::ofstream pattern_file(pattern_filename_);
-        pattern_file << world_size_ << " " << num_layers_ << " " << num_experts_ << std::endl;
+        pattern_file << world_size_ << " " << num_layers_ << " " << num_experts_
+                     << std::endl;
         pattern_file << "1 1 0 0" << std::endl; // Rank 0: experts 0, 1
         pattern_file << "0 0 1 1" << std::endl; // Rank 1: experts 2, 3
         pattern_file.close();
 
         size_t selector_len = num_layers_ * num_experts_;
-        aclrtMalloc(&selector_ptr_hbm_, selector_len * sizeof(int32_t), ACL_MEM_MALLOC_HUGE_FIRST);
+        aclrtMalloc(&selector_ptr_hbm_, selector_len * sizeof(int32_t),
+                    ACL_MEM_MALLOC_HUGE_FIRST);
 
-        pm_ = new PlacementMapping(pattern_filename_, rank_, num_devices_per_host_,
-                                   max_redundant_per_expert_, num_deploy_experts_,
-                                   0, {}, (size_t)selector_ptr_hbm_);
+        pm_ = new PlacementMapping(
+            pattern_filename_, rank_, num_devices_per_host_,
+            max_redundant_per_expert_, num_deploy_experts_, 0, {},
+            (size_t)selector_ptr_hbm_);
     }
 
     void TearDown() override {
@@ -91,7 +96,8 @@ TEST_F(PlacementMappingTest, MappingCompleteness) {
             seen_experts.insert(expert_id);
         }
     }
-    EXPECT_EQ(seen_experts.size(), num_experts_) << "Not all experts were found in the mapping.";
+    EXPECT_EQ(seen_experts.size(), num_experts_)
+        << "Not all experts were found in the mapping.";
 }
 
 // 测试 get_redundant_count（融合自 test_placement_mapping.cpp）
@@ -104,9 +110,11 @@ TEST_F(PlacementMappingTest, GetRedundantCount) {
 // 测试无效输入处理（融合自 test_placement_mapping.cpp）
 TEST_F(PlacementMappingTest, InvalidInputHandling) {
     EXPECT_THROW(pm_->get_position_expert_id(-1, 0), std::out_of_range);
-    EXPECT_THROW(pm_->get_position_expert_id(num_layers_, 0), std::out_of_range);
+    EXPECT_THROW(pm_->get_position_expert_id(num_layers_, 0),
+                 std::out_of_range);
     EXPECT_THROW(pm_->get_position_expert_id(0, -1), std::out_of_range);
-    EXPECT_THROW(pm_->get_position_expert_id(0, num_deploy_experts_), std::out_of_range);
+    EXPECT_THROW(pm_->get_position_expert_id(0, num_deploy_experts_),
+                 std::out_of_range);
 
     EXPECT_THROW(pm_->get_redundant_count(-1, 0), std::out_of_range);
     EXPECT_THROW(pm_->get_redundant_count(num_layers_, 0), std::out_of_range);
@@ -153,7 +161,8 @@ TEST_F(PlacementMappingTest, UpdateSelectorLayer) {
     std::vector<int> finish_table(num_experts_, 0);
     std::vector<std::vector<int32_t>> same_host_candidates(num_experts_);
     std::vector<std::vector<int32_t>> distant_candidates(num_experts_);
-    pm_->update_selector_layer(0, finish_table, same_host_candidates, distant_candidates);
+    pm_->update_selector_layer(0, finish_table, same_host_candidates,
+                               distant_candidates);
 
     // 验证 finish_table 更新（例如，对于冗余=1的专家，应为 true）
     EXPECT_FALSE(finish_table[0]); // Expert 0
@@ -162,30 +171,33 @@ TEST_F(PlacementMappingTest, UpdateSelectorLayer) {
 
 // 新增测试：checkPositionIsConsistency
 TEST_F(PlacementMappingTest, CheckPositionIsConsistency) {
-    EXPECT_TRUE(pm_->checkPositionIsConsistency(0, 0, 0)); // 正确
+    EXPECT_TRUE(pm_->checkPositionIsConsistency(0, 0, 0));  // 正确
     EXPECT_FALSE(pm_->checkPositionIsConsistency(0, 0, 1)); // 错误
 }
 
 // 新增测试：checkUpdateIsValied
 TEST_F(PlacementMappingTest, CheckUpdateIsValied) {
-    EXPECT_TRUE(pm_->checkUpdateIsValied(0, 0, 1)); // 增加冗余
+    EXPECT_TRUE(pm_->checkUpdateIsValied(0, 0, 1));  // 增加冗余
     EXPECT_TRUE(pm_->checkUpdateIsValied(0, 0, -2)); // 减少冗余
-    EXPECT_THROW(pm_->checkUpdateIsValied(0, -1, 1), std::runtime_error); // 无效 expert_id
+    EXPECT_THROW(pm_->checkUpdateIsValied(0, -1, 1),
+                 std::runtime_error); // 无效 expert_id
 }
 
 // // 新增测试：update_logisticsid_mapping
 // TEST_F(PlacementMappingTest, UpdateLogisticsIdMapping) {
 //     int layer_id = 0;
 //     int offset = pm_->getGlobalPositionOffset(layer_id, 2); // 空槽位
-//     EXPECT_TRUE(pm_->update_logisticsid_mapping(layer_id, offset, 0)); // 添加 expert 0 到空位
-//     EXPECT_EQ(pm_->get_position_expert_id(layer_id, 2), 0);
-//     EXPECT_EQ(pm_->get_redundant_count(layer_id, 0), 2); // 冗余增加
+//     EXPECT_TRUE(pm_->update_logisticsid_mapping(layer_id, offset, 0)); //
+//     添加 expert 0 到空位 EXPECT_EQ(pm_->get_position_expert_id(layer_id, 2),
+//     0); EXPECT_EQ(pm_->get_redundant_count(layer_id, 0), 2); // 冗余增加
 // }
 
-// 新增测试：复杂 placement pattern（融合自 test_placement_mapping.cpp 的复杂 fixture）
+// 新增测试：复杂 placement pattern（融合自 test_placement_mapping.cpp 的复杂
+// fixture）
 class PlacementMappingComplexTest : public PlacementMappingTest {
-protected:
-    const std::string pattern_filename_ = "./test_data/test_placement_pattern_complex.txt";
+  protected:
+    const std::string pattern_filename_ =
+        "./test_data/test_placement_pattern_complex.txt";
 
     void SetUp() override {
         aclInit(nullptr);
@@ -194,17 +206,20 @@ protected:
         aclrtSetCurrentContext(context);
 
         std::ofstream pattern_file(pattern_filename_);
-        pattern_file << world_size_ << " " << num_layers_ << " " << num_experts_ << std::endl;
+        pattern_file << world_size_ << " " << num_layers_ << " " << num_experts_
+                     << std::endl;
         pattern_file << "1 1 1 0" << std::endl; // Layer 0 Rank 0
         pattern_file << "0 1 1 1" << std::endl; // Layer 0 Rank 1
         pattern_file.close();
 
         size_t selector_len = num_layers_ * num_experts_;
-        aclrtMalloc(&selector_ptr_hbm_, selector_len * sizeof(int32_t), ACL_MEM_MALLOC_HUGE_FIRST);
+        aclrtMalloc(&selector_ptr_hbm_, selector_len * sizeof(int32_t),
+                    ACL_MEM_MALLOC_HUGE_FIRST);
 
-        pm_ = new PlacementMapping(pattern_filename_, rank_, num_devices_per_host_,
-                                   max_redundant_per_expert_, num_deploy_experts_,
-                                   0, {}, (size_t)selector_ptr_hbm_);
+        pm_ = new PlacementMapping(
+            pattern_filename_, rank_, num_devices_per_host_,
+            max_redundant_per_expert_, num_deploy_experts_, 0, {},
+            (size_t)selector_ptr_hbm_);
     }
 };
 
@@ -219,19 +234,20 @@ TEST_F(PlacementMappingComplexTest, GetRedundantCountComplex) {
 // TEST_F(PlacementMappingTest, MaxRedundantLimit) {
 //     int layer_id = 0;
 //     int offset = pm_->getGlobalPositionOffset(layer_id, 2);
-//     pm_->update_logisticsid_mapping(layer_id, offset, 0); 
+//     pm_->update_logisticsid_mapping(layer_id, offset, 0);
 //     EXPECT_EQ(pm_->get_redundant_count(layer_id, 0), 2);
 
 //     int offset2 = pm_->getGlobalPositionOffset(layer_id, 5);
-//     pm_->update_logisticsid_mapping(layer_id, offset2, 0); 
-//     EXPECT_EQ(pm_->get_redundant_count(layer_id, 0), 3); 
-    
-//     EXPECT_TRUE(pm_->checkUpdateIsValied(layer_id, 0, 1)); 
+//     pm_->update_logisticsid_mapping(layer_id, offset2, 0);
+//     EXPECT_EQ(pm_->get_redundant_count(layer_id, 0), 3);
+
+//     EXPECT_TRUE(pm_->checkUpdateIsValied(layer_id, 0, 1));
 // }
 
-// 新增 fixture for redundancy tests (基于 test_expert_mapping_per_redundancy.cpp)
+// 新增 fixture for redundancy tests (基于
+// test_expert_mapping_per_redundancy.cpp)
 class PlacementMappingRedundancyTest : public ::testing::Test {
-protected:
+  protected:
     const int rank_ = 0;
     const int world_size_ = 2;
     const int num_layers_ = 2;
@@ -240,10 +256,11 @@ protected:
     const int num_deploy_experts_ = num_deploy_experts_per_rank_ * world_size_;
     const int num_devices_per_host_ = 8;
     const int max_redundant_per_expert_ = 2;
-    const std::string pattern_filename_ = "./test_data/test_placement_pattern_redundancy.txt";
+    const std::string pattern_filename_ =
+        "./test_data/test_placement_pattern_redundancy.txt";
 
-    PlacementMapping* pm_ = nullptr;
-    void* selector_ptr_hbm_ = nullptr;
+    PlacementMapping *pm_ = nullptr;
+    void *selector_ptr_hbm_ = nullptr;
 
     void SetUp() override {
         aclInit(nullptr);
@@ -252,7 +269,8 @@ protected:
         aclrtSetCurrentContext(context);
 
         std::ofstream pattern_file(pattern_filename_);
-        pattern_file << world_size_ << " " << num_layers_ << " " << num_experts_ << std::endl;
+        pattern_file << world_size_ << " " << num_layers_ << " " << num_experts_
+                     << std::endl;
         // Rank 0 Layer 0: 1 0 1 1 (experts 0,2,3)
         pattern_file << "1 0 1 1" << std::endl;
         // Rank 0 Layer 1: 0 1 1 1 (experts 1,2,3)
@@ -264,11 +282,13 @@ protected:
         pattern_file.close();
 
         size_t selector_len = num_layers_ * num_experts_;
-        aclrtMalloc(&selector_ptr_hbm_, selector_len * sizeof(int32_t), ACL_MEM_MALLOC_HUGE_FIRST);
+        aclrtMalloc(&selector_ptr_hbm_, selector_len * sizeof(int32_t),
+                    ACL_MEM_MALLOC_HUGE_FIRST);
 
-        pm_ = new PlacementMapping(pattern_filename_, rank_, num_devices_per_host_,
-                                   max_redundant_per_expert_, num_deploy_experts_,
-                                   0, {}, (size_t)selector_ptr_hbm_);
+        pm_ = new PlacementMapping(
+            pattern_filename_, rank_, num_devices_per_host_,
+            max_redundant_per_expert_, num_deploy_experts_, 0, {},
+            (size_t)selector_ptr_hbm_);
     }
 
     void TearDown() override {
@@ -280,8 +300,10 @@ protected:
     }
 };
 
-// 测试冗余映射构建（融合自 test_expert_mapping_per_redundancy.cpp，并更新为当前接口）
-TEST_F(PlacementMappingRedundancyTest, ConstructPerRedundancyEpidMappingToPosition) {
+// 测试冗余映射构建（融合自
+// test_expert_mapping_per_redundancy.cpp，并更新为当前接口）
+TEST_F(PlacementMappingRedundancyTest,
+       ConstructPerRedundancyEpidMappingToPosition) {
     // 验证 pos_to_ep (内部映射)
     auto mapping = pm_->get_global_deployed_position_to_logistics_id_mapping();
     EXPECT_EQ(mapping.size(), num_layers_ * num_deploy_experts_);
