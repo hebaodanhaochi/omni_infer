@@ -76,6 +76,13 @@ class Placement {
               std::vector<int64_t> shape, int dtype,
               size_t placement_pattern_ptr,
               std::vector<int64_t> placement_shape, int placement_dtype);
+    // 新增重载构造函数（用于 UT）
+    Placement(int rank, int world_size, int num_devices_per_host,
+            ClusterActivation *activations, size_t expert_mapping_ptr, // 用作 selector_ptr
+            std::vector<int64_t> expert_shape, int expert_dtype,
+            size_t placement_pattern_ptr, std::vector<int64_t> placement_shape,
+            int placement_dtype, int max_redundant_per_expert,
+            int max_num_deployed_expert, MoEWeights* custom_moe_weights = nullptr);
 
     ~Placement();
 
@@ -87,6 +94,13 @@ class Placement {
                                size_t placement_pattern_ptr,
                                std::vector<int64_t> placement_shape,
                                int placement_dtype);
+    // 新增重载的 initialize_components（用于新构造函数）
+    void initialize_components(size_t selector_ptr, // 改名为 selector_ptr 以明确
+                                std::vector<int64_t> placement_shape, int placement_dtype,
+                                size_t placement_pattern_ptr,
+                                int max_redundant_per_expert,
+                                int max_num_deployed_expert,
+                                MoEWeights* custom_moe_weights);
     void check_shm_weights();
     void placement_manager(aclrtContext currentContext);
     void replace_redundant_experts(int layer_id);

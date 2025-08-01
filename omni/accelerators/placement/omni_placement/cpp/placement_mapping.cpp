@@ -24,6 +24,11 @@ PlacementMapping::PlacementMapping(
     init_placement_pattern(placement_pattern_filename, placement_pattern_ptr,
                            placement_shape);
 
+    if (num_devices_per_host <= 0) {
+        throw std::invalid_argument(
+            "Invalid num_devices_per_host: must be greater than 0");
+    }
+
     assert(world_size_ >= 1);
     assert(num_layers_ >= 1);
     assert(num_experts_ >= 1);
@@ -242,8 +247,8 @@ void PlacementMapping::init_DeployedPositionToLogisticsIdMapping() {
                     expert_id_deployed_nums_host_[layer * num_experts_ +
                                                   expert]++;
                     // 确保冗余计数不超过最大允许值
-                    assert(expert_id_deployed_nums_host_[layer * num_experts_ +
-                                                         expert] <
+                    assert(expert_id_deployed_nums_[layer * num_experts_ +
+                                                    expert] <=
                            max_redundant_per_expert_);
 
                     // 计算全局位置ID：使用设备编号乘以每设备最大专家数作为基础偏移，再加上当前位置

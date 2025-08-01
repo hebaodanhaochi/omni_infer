@@ -14,11 +14,24 @@
 
 typedef aclError (*memcpy_fun_t)(void *dst, size_t destMax, const void *src,
                                  size_t count, aclrtMemcpyKind kind);
+typedef aclError (*memset_fun_t)(void *ptr, size_t size, int32_t value, size_t count);
+typedef aclError (*malloc_fun_t)(void **ptr, size_t size, aclrtMemMallocPolicy policy);
 
 memcpy_fun_t get_memcpy_fun();
 void set_memcpy_fun(memcpy_fun_t fun);
 void set_ut_memcpy_fun();
 void unset_ut_memcpy_fun();
+
+memset_fun_t get_memset_fun();
+void set_memset_fun(memset_fun_t fun);
+void set_ut_memset_fun();
+void unset_ut_memset_fun();
+
+malloc_fun_t get_malloc_fun();
+void set_malloc_fun(malloc_fun_t fun);
+void set_ut_malloc_fun();
+void unset_ut_malloc_fun();
+
 class Tensor {
   public:
     // 构造函数
@@ -73,8 +86,7 @@ class Tensor {
     aclError to_device(void *host_ptr, aclrtStream stream) const;
 
     void set_zero() {
-        aclError ret =
-            aclrtMemset(data_ptr_, get_total_size(), 0, get_total_size());
+        aclError ret = get_memset_fun()(data_ptr_, get_total_size(), 0, get_total_size());
         if (ret != ACL_ERROR_NONE) {
             throw std::runtime_error("aclrtMemset failed, error code: " +
                                      std::to_string(ret));

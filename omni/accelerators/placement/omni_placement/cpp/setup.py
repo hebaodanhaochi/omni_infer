@@ -73,7 +73,6 @@ ext_modules = [
                  "tensor.cpp",
                  "placement_mapping.cpp",
                  "placement_optimizer.cpp",
-                 "placement_optimizer_for_swap.cpp",
                  "expert_load_balancer.cpp"],
         include_dirs=include_dirs,
         language='c++',

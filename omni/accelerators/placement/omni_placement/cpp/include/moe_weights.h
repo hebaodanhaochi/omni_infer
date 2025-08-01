@@ -145,6 +145,10 @@ class MoEWeights {
     void init_weights(
         const std::vector<std::vector<std::vector<Tensor>>> &npu_weights,
         bool init_shm);
+    // 新增的重载函数，用于测试
+    void init_weights(
+        const std::vector<std::vector<std::vector<Tensor>>> &npu_weights,
+        const std::vector<std::vector<int>> &expert_ids, bool init_shm);
     void replacement(Distribution *dist_ptr, size_t layer_idx,
                      size_t source_rank, size_t source_global_position,
                      size_t target_rank, size_t target_global_position,

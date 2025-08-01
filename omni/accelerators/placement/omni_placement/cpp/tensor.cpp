@@ -7,6 +7,8 @@
 #include <iostream>
 
 static memcpy_fun_t memcpy_ptr = aclrtMemcpy;
+static memset_fun_t memset_ptr = aclrtMemset;
+static malloc_fun_t malloc_ptr = aclrtMalloc;
 
 // only for UT test
 aclError ut_mem_fun(void *dst, size_t destMax, const void *src, size_t count,
@@ -18,12 +20,38 @@ aclError ut_mem_fun(void *dst, size_t destMax, const void *src, size_t count,
     return ACL_ERROR_NONE;
 }
 
+aclError ut_memset_fun(void *ptr, size_t size, int32_t value, size_t count) {
+    if (ptr == nullptr || size < count) {
+        return ACL_ERROR_INVALID_PARAM;
+    }
+    memset(ptr, value, count);
+    return ACL_ERROR_NONE;
+}
+
+aclError ut_malloc_fun(void **ptr, size_t size, aclrtMemMallocPolicy policy) {
+    *ptr = malloc(size);
+    if (*ptr == nullptr) {
+        return ACL_ERROR_INVALID_PARAM;
+    }
+    return ACL_ERROR_NONE;
+}
+
 memcpy_fun_t get_memcpy_fun() { return memcpy_ptr; }
 void set_memcpy_fun(memcpy_fun_t fun) { memcpy_ptr = fun; }
 
 void set_ut_memcpy_fun() { memcpy_ptr = ut_mem_fun; }
 
 void unset_ut_memcpy_fun() { memcpy_ptr = aclrtMemcpy; }
+
+memset_fun_t get_memset_fun() { return memset_ptr; }
+void set_memset_fun(memset_fun_t fun) { memset_ptr = fun; }
+void set_ut_memset_fun() { memset_ptr = ut_memset_fun; }
+void unset_ut_memset_fun() { memset_ptr = aclrtMemset; }
+
+malloc_fun_t get_malloc_fun() { return malloc_ptr; }
+void set_malloc_fun(malloc_fun_t fun) { malloc_ptr = fun; }
+void set_ut_malloc_fun() { malloc_ptr = ut_malloc_fun; }
+void unset_ut_malloc_fun() { malloc_ptr = aclrtMalloc; }
 
 aclError Tensor::to_host(void *host_ptr) const {
     size_t tensor_size = get_total_size();

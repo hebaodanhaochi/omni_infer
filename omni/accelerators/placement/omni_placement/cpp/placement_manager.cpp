@@ -196,6 +196,63 @@ void Placement::initialize_components(size_t expert_mapping_ptr,
     optimizer_ = new PlacementOptimizer(mapping_, activations_);
 }
 
+// 新重载构造函数（移除默认值）
+Placement::Placement(int rank, int world_size, int num_devices_per_host,
+                     ClusterActivation *activations, size_t expert_mapping_ptr,
+                     std::vector<int64_t> expert_shape, int expert_dtype,
+                     size_t placement_pattern_ptr, std::vector<int64_t> placement_shape,
+                     int placement_dtype, int max_redundant_per_expert,
+                     int max_num_deployed_expert, MoEWeights* custom_moe_weights)  // 无默认值
+    : rank_(rank), world_size_(world_size),
+      num_devices_per_host_(num_devices_per_host), activations_(activations) {
+
+    // 初始化组件，使用新参数
+    initialize_components(expert_mapping_ptr, // 作为 selector_ptr
+                          placement_shape, placement_dtype,
+                          placement_pattern_ptr,
+                          max_redundant_per_expert,
+                          max_num_deployed_expert,
+                          custom_moe_weights);  // 传递这个参数
+
+    // 启动检查共享内存权重的线程
+    init_thread_ = std::thread(&Placement::check_shm_weights, this);
+    // init_thread_.detach();
+}
+
+// 新重载的 initialize_components（移除默认值）
+void Placement::initialize_components(size_t selector_ptr,
+                                      std::vector<int64_t> placement_shape,
+                                      int placement_dtype,
+                                      size_t placement_pattern_ptr,
+                                      int max_redundant_per_expert,
+                                      int max_num_deployed_expert,
+                                      MoEWeights* custom_moe_weights) {  // 无默认值
+
+    assert(placement_shape.size() == 3);
+    // 注意：这里不使用 expert_shape 和 expert_dtype，因为在 UT 中 expert_mapping_ptr 被用作 selector_ptr
+    // 如果需要处理 expert_mapping_ptr 的 dtype，可以添加逻辑，但根据测试，它是 3 (int)
+
+    // 创建 PlacementMapping，使用正确的 max_redundant_per_expert 和 max_num_deployed_expert
+    mapping_ = new PlacementMapping("", rank_, num_devices_per_host_,
+                                    max_redundant_per_expert,
+                                    max_num_deployed_expert,
+                                    placement_pattern_ptr,
+                                    placement_shape,
+                                    selector_ptr);  // selector_ptr = expert_mapping_ptr
+
+    num_layers_ = mapping_->get_num_layers();
+    num_experts_ = mapping_->get_num_experts();
+    num_deploy_experts_ = mapping_->get_num_deploy_experts();
+    num_deploy_experts_per_rank_ = num_deploy_experts_ / world_size_;
+
+    if (custom_moe_weights) {
+        moe_weight_ = custom_moe_weights;
+    } else {
+        moe_weight_ = new MoEWeights(num_deploy_experts_, world_size_);
+    }
+    optimizer_ = new PlacementOptimizer(mapping_, activations_);
+}
+
 void Placement::check_shm_weights() {
     std::cout << "check_shm_weights start success." << std::endl;
     while (!should_stop_init_) { // 使用标志控制退出

@@ -19,7 +19,7 @@ from ..omni_placement.cluster_status import ClusterStatus
 #torch.set_printoptions(threshold=float("inf"))  # Print all values
 class TestOmniPlanner(unittest.TestCase):
     def setUp(self):
-        self.planner = OmniPlanner("./tests/config_test.yaml", world_size=32)
+        self.planner = OmniPlanner(config_file="./tests/config_test.yaml", device="npu", rank=0, world_size=4, num_devices_per_host=1)
 
     def tearDown(self):
         OmniPlanner.cleanup()

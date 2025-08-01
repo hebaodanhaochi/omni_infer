@@ -341,8 +341,8 @@ void enqueueWorker(size_t device,size_t world_size, const char* rank_table_file,
         desc.lengths = lengths;
         desc.sizes = sizes;
         desc.dtypes = dtypes;
-        desc.instruction.rank_b=t_rank;
-        dist_ptr->enqueue(&desc);
+        desc.t_rank=t_rank;
+        dist_ptr->enqueue(&desc, t_rank, true);
     }
     delete dist_ptr; // 保证同步
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
+#define ENABLE_DEBUG 0
 #include "expert_load_balancer.h"
 #include <algorithm>
 #include <chrono>
