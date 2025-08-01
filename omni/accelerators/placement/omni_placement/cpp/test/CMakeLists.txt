@@ -10,7 +10,7 @@ add_compile_options(-Wall -g)
 
 # 查找当前 Python 环境，明确指定路径
 set(Python3_ROOT_DIR "/home/ma-user/anaconda3/envs/PyTorch-2.1.0")
-set(Python3_EXECUTABLE "${Python3_ROOT_DIR}/bin/python")
+set(Python3_EXECUTABLE "/usr/bin/python")
 find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
 
 if(NOT Python3_FOUND)
@@ -66,7 +66,7 @@ else()
         message(STATUS "Found pybind11 in site-packages: ${PYBIND11_INCLUDE_DIR}")
     else()
         # 回退到已知的路径（基于 find / 结果）
-        set(PYBIND11_FALLBACK_DIR "/home/ma-user/anaconda3/envs/PyTorch-2.1.0/lib/python3.11/site-packages/pybind11/include")
+        set(PYBIND11_FALLBACK_DIR "/usr/local/lib/python3.11/site-packages/pybind11/include")
 
         if(EXISTS "${PYBIND11_FALLBACK_DIR}/pybind11/pybind11.h")
             set(PYBIND11_INCLUDE_DIR ${PYBIND11_FALLBACK_DIR})
