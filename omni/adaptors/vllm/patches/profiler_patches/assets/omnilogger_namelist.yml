@@ -200,5 +200,5 @@ targets:
               f"{engine_step_finish_time}|{engine_step_execute_cost}|{running_reqs_num_after_step}|{total_tokens}|"
               f"{waiting_reqs_num_after_step}|{reqs_ids}|{bs_tokens}|{self.execute_model_start_time}|"
               f"{self.execute_model_end_time}|{execute_model_cost_time}|{kv_cache_usage}|{kv_blocks_num}|"
-              f"{self.start_free_block_num}|{end_free_block_num}|{cost_blocks_num}|engine_core_str={engine_core_str}"
+              f"{self.start_free_block_num}|{end_free_block_num}|{cost_blocks_num}|{engine_core_str}"
           )
