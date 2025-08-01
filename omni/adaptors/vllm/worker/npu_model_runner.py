@@ -507,9 +507,9 @@ class NPUModelRunner(GPUModelRunner):
                                  num_tokens=num_input_tokens):
             start_setup_connector = time.time()
             self.maybe_setup_kv_connector(scheduler_output)
-            if omni_use_dsv3:
-                model_kwargs["kv_caches"] = self.kv_caches
-                model_kwargs["attn_metadata"] = attn_metadata
+            # if omni_use_dsv3:
+            model_kwargs["kv_caches"] = self.kv_caches
+            model_kwargs["attn_metadata"] = attn_metadata
             start_f = time.time()
 
             if model_config.model_extra_config.operator_opt_config.use_omni_placement:
@@ -961,9 +961,9 @@ class NPUModelRunner(GPUModelRunner):
                 if self.enable_torchair_graph_mode and (is_pd_seperate_d or is_not_pd_seperate_and_capture_model):
                     logger.debug("Start running dummy compiled model.")
                     model_kwargs = {}
-                    if omni_use_dsv3:
-                        model_kwargs["kv_caches"] = self.kv_caches
-                        model_kwargs["attn_metadata"] = attn_metadata
+                    # if omni_use_dsv3:
+                    model_kwargs["kv_caches"] = self.kv_caches
+                    model_kwargs["attn_metadata"] = attn_metadata
                     if isinstance(self.model, GraphCompileConfiguration):
                         self.model.mark_static_for_graph(input_ids, positions, attn_metadata, self.kv_caches)
                     else:
