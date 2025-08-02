@@ -340,6 +340,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
                 self.npu_activation_count[layer_idx_moe:layer_idx_moe+1] = (self.npu_activation_count[layer_idx_moe:layer_idx_moe+1]+expert_token_num[None]) % self.max_activation_count
             else:
                 with tng.scope.npu_stream_switch('21'):
+                    expert_token_num[expert_token_num>0] -= 1
                     self.npu_activation_count[layer_idx_moe:layer_idx_moe+1] = (self.npu_activation_count[layer_idx_moe:layer_idx_moe+1]+expert_token_num[None]) % self.max_activation_count
 
 # Example usage
