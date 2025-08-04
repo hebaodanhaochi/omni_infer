@@ -81,10 +81,10 @@ targets:
       load_kv_async = False
       if "delay_cache_blocks" in kwargs:
           load_kv_async = kwargs['delay_cache_blocks']
-      if result and load_kv_async == False and os.getenv('ROLE') == "prefill": # block is not none
-          safe_print(trace_output_directory, f"<<<Action: Prefill get new_blocks; Timestamp:{time.time()}; RequestID:{args[0].request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
-      elif result and load_kv_async: #delay_cache_blocks is True
-          safe_print(trace_output_directory, f"<<<Action: Add need pulling sequence; Timestamp:{time.time()}; RequestID:{args[0].request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
+          if result and load_kv_async == False and os.getenv('ROLE') == "prefill": # block is not none
+              safe_print(trace_output_directory, f"<<<Action: Prefill get new_blocks; Timestamp:{time.time()}; RequestID:{args[0].request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
+          elif result and load_kv_async: #delay_cache_blocks is True
+              safe_print(trace_output_directory, f"<<<Action: Add need pulling sequence; Timestamp:{time.time()}; RequestID:{args[0].request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
 
   - module: "vllm.v1.core.sched.scheduler:Scheduler"
     function_name: schedule
