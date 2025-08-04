@@ -38,7 +38,7 @@ targets:
  # Prefill free kv blocks
   - module: "vllm.v1.core.sched.scheduler:Scheduler"
     function_name: _update_from_kv_xfer_finished
-    exit_operation: |
+    entry_operation: |
       import os, time
       from omni.adaptors.vllm.patches.profiler_patches.utils import ip_str, safe_print, trace_output_directory
       for req_id in (args[0].finished_sending or ()):
