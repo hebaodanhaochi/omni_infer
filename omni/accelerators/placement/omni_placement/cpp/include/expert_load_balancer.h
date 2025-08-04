@@ -8,12 +8,14 @@
 
 #include <chrono>
 #include <cstdint>
+#include <iostream>
 #include <optional>
 #include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
+
 
 enum class OperationType {
     SWAP = 0,
@@ -34,6 +36,23 @@ struct ChangeInstruction {
     int prior;                  // 指令优先级
     bool operator<(const ChangeInstruction &other) const {
         return prior < other.prior;
+    }
+    int round; // 每层生成轮数：从1到max_slots_per_rank
+    int batch; // 传输批次
+    void print() const {
+        std::cout << "ChangeInstruction {"
+                  << "  layer: " << layer_idx << ", "
+                  << "  batch: " << batch << ", "
+                  << "  round: " << round << ", "
+                  << "  type: " << (int)type << ", "
+                  << "  source_rank: " << source_rank << ", "
+                  << "  source_expert_id: " << source_expert_id << ", "
+                  << "  source_global_position: " << source_global_position
+                  << ", "
+                  << "  target_rank: " << target_rank << ", "
+                  << "  target_expert_id: " << target_expert_id << ", "
+                  << "  target_global_position: " << target_global_position
+                  << "}\n";
     }
 };
 

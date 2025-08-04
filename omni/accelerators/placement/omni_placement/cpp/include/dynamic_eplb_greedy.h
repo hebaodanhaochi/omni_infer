@@ -232,6 +232,7 @@ class GreedyExpertLoadBalancer {
     std::vector<ChangeInstruction>
     generate_swap_add_instructions_per_layer(int layer_id);
     bool isInvalidOffloadRatio(float ratio) const { return ratio > 300; }
+    void reset_infomation();
 
   public:
     GreedyExpertLoadBalancer(int num_layers, int world_size, int num_experts,
