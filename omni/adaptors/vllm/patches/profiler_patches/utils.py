@@ -37,7 +37,7 @@ def safe_print(directory, message):
 def get_ip():
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
+        s.connect(("10.255.255.255", 1))
         local_ip = s.getsockname()[0]
         s.close()
         return local_ip
