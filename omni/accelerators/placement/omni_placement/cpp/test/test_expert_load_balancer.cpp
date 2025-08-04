@@ -25,6 +25,7 @@ class ExpertLoadBalancerTest : public ::testing::Test {
         num_experts_ = num_ranks_ * num_experts_per_rank_;
     }
 
+    // Convert OperationType to string
     std::string OperationTypeToString(OperationType type) {
         switch (type) {
         case OperationType::SWAP:
@@ -38,6 +39,7 @@ class ExpertLoadBalancerTest : public ::testing::Test {
         }
     }
 
+    // Run optimization test with given inputs and expected outcomes
     void
     RunOptimizeTest(const std::string &test_name,
                     const std::vector<int> &input_placement,
@@ -130,6 +132,7 @@ class ExpertLoadBalancerTest : public ::testing::Test {
         }
     }
 
+    // Create uniform placement across layers
     std::vector<int> CreateUniformPlacement() {
         std::vector<int> placement(
             num_layers_ * num_ranks_ * max_slots_per_rank_, -1);
@@ -145,6 +148,7 @@ class ExpertLoadBalancerTest : public ::testing::Test {
         return placement;
     }
 
+    // Create uniform activations with specified value
     std::vector<int64_t> CreateUniformActivations(int64_t value) {
         return std::vector<int64_t>(
             num_layers_ * num_ranks_ * max_slots_per_rank_, value);
@@ -159,7 +163,7 @@ class ExpertLoadBalancerTest : public ::testing::Test {
     int num_experts_;
 };
 
-// Constructor Tests
+// Test case: Constructor with valid parameters
 TEST_F(ExpertLoadBalancerTest, Constructor_ValidParameters) {
     ExpertLoadBalancer balancer(2, 4, 2, 1, 1, 0);
     EXPECT_EQ(balancer.get_num_layers(), 2);
@@ -171,6 +175,7 @@ TEST_F(ExpertLoadBalancerTest, Constructor_ValidParameters) {
     EXPECT_EQ(balancer.get_num_experts(), 8);
 }
 
+// Test case: Constructor with invalid parameters
 TEST_F(ExpertLoadBalancerTest, Constructor_InvalidParameters) {
     EXPECT_THROW(ExpertLoadBalancer(0, 4, 2, 1, 1, 0), std::runtime_error);
     EXPECT_THROW(ExpertLoadBalancer(2, 0, 2, 1, 1, 0), std::runtime_error);
@@ -179,7 +184,7 @@ TEST_F(ExpertLoadBalancerTest, Constructor_InvalidParameters) {
     EXPECT_THROW(ExpertLoadBalancer(2, 4, 2, 1, -1, 0), std::runtime_error);
 }
 
-// get_validate_input_size Test
+// Test case: Validate input size
 TEST_F(ExpertLoadBalancerTest, ValidateInputSize) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
@@ -196,7 +201,7 @@ TEST_F(ExpertLoadBalancerTest, ValidateInputSize) {
         placement, activations, num_layers_, num_ranks_, max_slots_per_rank_));
 }
 
-// get_validate_unique_expert_ids Test
+// Test case: Validate unique expert IDs
 TEST_F(ExpertLoadBalancerTest, ValidateUniqueExpertIds) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
@@ -211,7 +216,7 @@ TEST_F(ExpertLoadBalancerTest, ValidateUniqueExpertIds) {
         placement, 0, num_ranks_, max_slots_per_rank_));
 }
 
-// get_compute_expert_loads Test
+// Test case: Compute expert loads
 TEST_F(ExpertLoadBalancerTest, ComputeExpertLoads) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
@@ -224,7 +229,7 @@ TEST_F(ExpertLoadBalancerTest, ComputeExpertLoads) {
     EXPECT_DOUBLE_EQ(loads[2], 0.0);
 }
 
-// get_compute_expert_total_activations Test
+// Test case: Compute expert total activations
 TEST_F(ExpertLoadBalancerTest, ComputeExpertTotalActivations) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
@@ -240,7 +245,7 @@ TEST_F(ExpertLoadBalancerTest, ComputeExpertTotalActivations) {
     EXPECT_EQ(total_activations[9], 250);
 }
 
-// get_extract_expert_info Test
+// Test case: Extract expert information
 TEST_F(ExpertLoadBalancerTest, ExtractExpertInfo) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
@@ -254,13 +259,14 @@ TEST_F(ExpertLoadBalancerTest, ExtractExpertInfo) {
     EXPECT_EQ(layer_experts[0].size(), num_ranks_ * num_experts_per_rank_);
 }
 
-// Optimization Tests
+// Test case: Optimize with balanced load, no changes expected
 TEST_F(ExpertLoadBalancerTest, Optimize_BalancedNoChanges) {
     std::vector<int> placement = CreateUniformPlacement();
     std::vector<int64_t> activations = CreateUniformActivations(100);
     RunOptimizeTest("BalancedNoChanges", placement, activations, 0, {});
 }
 
+// Test case: Optimize with imbalanced load, triggers ADD
 TEST_F(ExpertLoadBalancerTest, Optimize_ImbalancedTriggersAdd) {
     std::vector<int> placement = CreateUniformPlacement();
     std::vector<int64_t> activations = CreateUniformActivations(100);
@@ -270,15 +276,16 @@ TEST_F(ExpertLoadBalancerTest, Optimize_ImbalancedTriggersAdd) {
                     {OperationType::SWAP});
 }
 
-// get_compute_rank_sets Test
+// Test case: Compute rank sets
 TEST_F(ExpertLoadBalancerTest, ComputeRankSets) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
-    // 构造placement，所有位置填充专家，无冗余（-1）
+    // Construct placement with all positions filled with experts, no redundancy
+    // (-1)
     std::vector<int> placement = {
-        0, 1, 2, 3, 4, 5, 6, 7, // layer 0: 每个rank分配2个专家
-        0, 1, 2, 3, 4, 5, 6, 7  // layer 1: 相同分布
+        0, 1, 2, 3, 4, 5, 6, 7, // layer 0: each rank assigned 2 experts
+        0, 1, 2, 3, 4, 5, 6, 7  // layer 1: same distribution
     };
     auto rank_sets = balancer.get_compute_rank_sets(placement, num_ranks_,
                                                     max_slots_per_rank_);
@@ -289,12 +296,12 @@ TEST_F(ExpertLoadBalancerTest, ComputeRankSets) {
     EXPECT_EQ(rank_sets[3], std::set<int>({6, 7}));
 }
 
-// get_find_position_with_expert Test
+// Test case: Find position with expert
 TEST_F(ExpertLoadBalancerTest, FindPositionWithExpert) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
-    // 构造placement，所有位置填充专家
+    // Construct placement with all positions filled with experts
     std::vector<int> placement = {0, 1, 2, 3, 4, 5, 6, 7};
     EXPECT_EQ(balancer.get_find_position_with_expert(placement, 0, 0,
                                                      max_slots_per_rank_),
@@ -307,12 +314,13 @@ TEST_F(ExpertLoadBalancerTest, FindPositionWithExpert) {
               -1);
 }
 
-// get_find_empty_position Test
+// Test case: Find empty position
 TEST_F(ExpertLoadBalancerTest, FindEmptyPosition) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
-    // 无冗余位置，所有位置已分配专家，找不到空位置
+    // No redundant positions, all slots assigned experts, no empty position
+    // found
     std::vector<int> placement = {0, 1, 2, 3, 4, 5, 6, 7};
     EXPECT_EQ(
         balancer.get_find_empty_position(placement, 0, max_slots_per_rank_),
@@ -325,12 +333,12 @@ TEST_F(ExpertLoadBalancerTest, FindEmptyPosition) {
         -1);
 }
 
-// get_compute_expert_counts Test
+// Test case: Compute expert counts
 TEST_F(ExpertLoadBalancerTest, ComputeExpertCounts) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
-    // 构造placement，专家均匀分布，无冗余
+    // Construct placement with experts uniformly distributed, no redundancy
     std::vector<int> placement = {0, 1, 2, 3, 4, 5, 6, 7};
     auto counts = balancer.get_compute_expert_counts(placement, num_ranks_,
                                                      max_slots_per_rank_);
@@ -340,42 +348,43 @@ TEST_F(ExpertLoadBalancerTest, ComputeExpertCounts) {
     }
 }
 
-// get_validate_all_experts_present Test
+// Test case: Validate all experts present
 TEST_F(ExpertLoadBalancerTest, ValidateAllExpertsPresent) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
-    // 构造placement，包含所有专家
+    // Construct placement with all experts present
     std::vector<int> placement = {0, 1, 2, 3, 4, 5, 6, 7};
     EXPECT_TRUE(balancer.get_validate_all_experts_present(
         placement, 0, num_ranks_, max_slots_per_rank_, num_experts_));
 
-    // 测试缺少专家的情况
-    placement[0] = 1; // 引入重复，缺少专家0
+    // Test case with missing expert
+    placement[0] = 1; // Introduce duplicate, missing expert 0
     EXPECT_FALSE(balancer.get_validate_all_experts_present(
         placement, 0, num_ranks_, max_slots_per_rank_, num_experts_));
 }
 
-// get_compute_placement_ratio Test
+// Test case: Compute placement ratio
 TEST_F(ExpertLoadBalancerTest, ComputePlacementRatio) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
-    // 构造placement和activations，所有专家均匀负载
+    // Construct placement and activations with uniform load
     std::vector<int> placement = {0, 1, 2, 3, 4, 5, 6, 7};
     std::vector<int64_t> activations = {100, 100, 100, 100, 100, 100, 100, 100};
     double ratio = balancer.get_compute_placement_ratio(
         placement, activations, 0, num_ranks_, max_slots_per_rank_,
         num_experts_);
-    EXPECT_NEAR(ratio, 1.0, 0.1); // 均匀分布，ratio应接近1
+    EXPECT_NEAR(ratio, 1.0,
+                0.1); // Uniform distribution, ratio should be close to 1
 }
 
-// get_extract_layer_expert_info Test
+// Test case: Extract layer expert information
 TEST_F(ExpertLoadBalancerTest, ExtractLayerExpertInfo) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
-    // 构造placement和activations，无冗余
+    // Construct placement and activations with no redundancy
     std::vector<int> placement = {0, 1, 2, 3, 4, 5, 6, 7};
     std::vector<int64_t> activations = {100, 200, 300, 400, 500, 600, 700, 800};
     auto experts = balancer.get_extract_layer_expert_info(
@@ -389,37 +398,40 @@ TEST_F(ExpertLoadBalancerTest, ExtractLayerExpertInfo) {
     }
 }
 
-// Optimize_RedundantExpertsTriggersRemove Test
+// Test case: Optimize with redundant experts, triggers REMOVE
 TEST_F(ExpertLoadBalancerTest, Optimize_RedundantExpertsTriggersRemove) {
     std::vector<int> placement = CreateUniformPlacement();
-    // 无冗余专家，无法触发REMOVE操作，期望无指令
+    // No redundant experts, no REMOVE operation triggered, expect no
+    // instructions
     std::vector<int64_t> activations = CreateUniformActivations(100);
     RunOptimizeTest("RedundantExpertsTriggersRemove", placement, activations, 0,
                     {});
 }
 
-// Optimize_MismatchedPlacementTriggersSwap Test
+// Test case: Optimize with mismatched placement, triggers SWAP
 TEST_F(ExpertLoadBalancerTest, Optimize_MismatchedPlacementTriggersSwap) {
     std::vector<int> placement = CreateUniformPlacement();
-    // 交换两个专家位置，触发SWAP
+    // Swap two expert positions to trigger SWAP
     std::swap(placement[0], placement[2]);
     std::vector<int64_t> activations = CreateUniformActivations(100);
     RunOptimizeTest("MismatchedPlacementTriggersSwap", placement, activations,
                     0, {});
 }
 
-// Optimize_ComplexCaseAllInstructions Test
+// Test case: Optimize complex case with all instructions
 TEST_F(ExpertLoadBalancerTest, Optimize_ComplexCaseAllInstructions) {
     std::vector<int> placement = CreateUniformPlacement();
-    // 修改激活值，触发SWAP（无冗余，无法触发ADD/REMOVE）
+    // Modify activations to trigger SWAP (no redundancy, cannot trigger
+    // ADD/REMOVE)
     std::vector<int64_t> activations = CreateUniformActivations(100);
-    activations[0] = 1000; // 使专家0负载不均
+    activations[0] = 1000; // Make expert 0 imbalanced
     RunOptimizeTest("ComplexCaseAllInstructions", placement, activations, 0,
                     {});
 }
 
+// Test case: Compare load ratio before and after optimization for custom input
 TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
-    // 设置参数
+    // Set parameters
     num_layers_ = 1;
     num_ranks_ = 32;
     num_experts_per_rank_ = 8;
@@ -428,7 +440,7 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
     max_slots_per_rank_ = num_experts_per_rank_;
     num_experts_ = num_ranks_ * num_experts_per_rank_;
 
-    // 设置输入 placement 和 activations
+    // Set input placement and activations
     std::vector<int> input_placement = {
         0,   1,   2,   3,   4,   5,   6,   7,   8,   9,   10,  11,  12,  13,
         14,  15,  16,  17,  18,  19,  20,  21,  22,  23,  24,  25,  26,  27,
@@ -481,7 +493,7 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
         12096,  6763,  6077,  3576,  5131,  6453,   8273,   33922,  5599,
         4854,   13285, 8685,  4554};
 
-    // 验证输入 placement 的唯一性
+    // Validate uniqueness of input placement
     std::set<int> input_experts(input_placement.begin(), input_placement.end());
     ASSERT_EQ(input_experts.size(), num_experts_)
         << "input_placement does not contain exactly 256 unique experts";
@@ -490,18 +502,18 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
             << "Expert ID " << i << " missing in input_placement";
     }
 
-    // 创建 ExpertLoadBalancer 对象
+    // Create ExpertLoadBalancer object
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
                                 num_redundant_per_rank_,
                                 expert_redundant_limit_, 0);
 
-    // 验证输入大小
+    // Validate input size
     EXPECT_TRUE(balancer.get_validate_input_size(
         input_placement, input_activations, num_layers_, num_ranks_,
         max_slots_per_rank_))
         << "Invalid input size for input_placement";
 
-    // 验证初始 placement 的唯一性和完整性
+    // Validate uniqueness and completeness of initial placement
     std::vector<int> initial_layer_placement(
         input_placement.begin(),
         input_placement.begin() + num_ranks_ * max_slots_per_rank_);
@@ -513,13 +525,13 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
         num_experts_))
         << "Not all experts present in initial placement";
 
-    // 计算每层
+    // Process each layer
     std::vector<double> initial_ratios(num_layers_);
     std::vector<double> final_ratios(num_layers_);
     std::vector<std::vector<int>> final_layer_placements(num_layers_);
 
     for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
-        // 提取当前层的数据
+        // Extract data for the current layer
         int layer_offset = layer_idx * num_ranks_ * max_slots_per_rank_;
         std::vector<int> layer_placement(input_placement.begin() + layer_offset,
                                          input_placement.begin() +
@@ -530,12 +542,12 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
             input_activations.begin() + layer_offset +
                 num_ranks_ * max_slots_per_rank_);
 
-        // 计算初始 placement 的比率
+        // Compute initial placement ratio
         initial_ratios[layer_idx] = balancer.get_compute_placement_ratio(
             layer_placement, layer_activations, layer_idx, num_ranks_,
             max_slots_per_rank_, num_experts_);
 
-        // 生成优化 placement 和指令
+        // Generate optimized placement and instructions
         auto [instructions, optimized_placement, instruction_depths] =
             balancer.get_generate_bucket_balanced_placement(
                 layer_placement, layer_activations, layer_idx, num_ranks_,
@@ -544,11 +556,11 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
             << "Failed to generate optimized placement for layer " << layer_idx;
         final_layer_placements[layer_idx] = optimized_placement;
 
-        // 打印指令数量
+        // Print instruction count
         std::cout << "Layer " << layer_idx
                   << ": Instruction Count: " << instructions.size() << "\n";
 
-        // 验证指令的 rank 和 pos
+        // Validate instruction ranks and positions
         for (const auto &instr : instructions) {
             EXPECT_GE(instr.source_rank, 0)
                 << "Source rank should be non-negative in layer " << layer_idx;
@@ -574,7 +586,7 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
                 << layer_idx;
         }
 
-        // 计算优化后的激活值
+        // Compute activations after optimization
         std::unordered_map<int, int64_t> expert_activations;
         for (size_t idx = 0; idx < layer_placement.size(); ++idx) {
             int expert_id = layer_placement[idx];
@@ -592,13 +604,13 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
             }
         }
 
-        // 计算优化后的比率
+        // Compute optimized placement ratio
         final_ratios[layer_idx] = balancer.get_compute_placement_ratio(
             final_layer_placements[layer_idx], adjusted_activations, layer_idx,
             num_ranks_, max_slots_per_rank_, num_experts_);
     }
 
-    // 打印比率对比
+    // Print load ratio comparison
     std::cout << "\nLoad Ratio Comparison:\n";
     for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
         std::cout << "Layer " << layer_idx << ":\n";
@@ -608,7 +620,7 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
                   << std::setprecision(4) << final_ratios[layer_idx] << "\n";
     }
 
-    // 验证优化后的 placement
+    // Validate optimized placement
     for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
         EXPECT_TRUE(balancer.get_validate_unique_expert_ids(
             final_layer_placements[layer_idx], 0, num_ranks_,
@@ -622,7 +634,7 @@ TEST_F(ExpertLoadBalancerTest, CompareLoadRatioBeforeAndAfterCustom) {
             << layer_idx;
     }
 
-    // 验证优化比率是否改善
+    // Verify improvement in optimized load ratio
     for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
         EXPECT_LE(final_ratios[layer_idx], initial_ratios[layer_idx] * 1.05)
             << "Optimized load ratio did not improve sufficiently for layer "
@@ -642,7 +654,7 @@ class ExpertLoadBalancerPlacementActivationTest : public ::testing::Test {
         num_experts_ = num_ranks_ * num_experts_per_rank_;
     }
 
-    // 创建初始顺序排布（所有层，冗余位置为 -1）
+    // Create sequential placement (all layers, redundant positions set to -1)
     std::vector<int> CreateSequentialPlacement() {
         std::vector<int> placement(
             num_layers_ * num_ranks_ * max_slots_per_rank_, -1);
@@ -650,12 +662,12 @@ class ExpertLoadBalancerPlacementActivationTest : public ::testing::Test {
             int layer_offset = layer * num_ranks_ * max_slots_per_rank_;
             for (int r = 0; r < num_ranks_; ++r) {
                 int rank_offset = layer_offset + r * max_slots_per_rank_;
-                // 分配 8 个专家
+                // Assign 8 experts
                 for (int i = 0; i < num_experts_per_rank_; ++i) {
                     int expert_id = r * num_experts_per_rank_ + i;
                     placement[rank_offset + i] = expert_id;
                 }
-                // 冗余位置设置为 -1
+                // Set redundant positions to -1
                 for (int i = num_experts_per_rank_; i < max_slots_per_rank_;
                      ++i) {
                     placement[rank_offset + i] = -1;
@@ -665,7 +677,7 @@ class ExpertLoadBalancerPlacementActivationTest : public ::testing::Test {
         return placement;
     }
 
-    // 创建激活矩阵（所有层）
+    // Create activation matrix (all layers)
     std::vector<int64_t> CreateActivations() {
         std::vector<int64_t> activations(
             num_layers_ * num_ranks_ * max_slots_per_rank_, 0);
@@ -691,6 +703,7 @@ class ExpertLoadBalancerPlacementActivationTest : public ::testing::Test {
     int num_experts_;
 };
 
+// Test case: Sequential placement and activations
 TEST_F(ExpertLoadBalancerPlacementActivationTest,
        SequentialPlacementAndActivations) {
     ExpertLoadBalancer balancer(num_layers_, num_ranks_, num_experts_per_rank_,
@@ -752,7 +765,7 @@ TEST_F(ExpertLoadBalancerPlacementActivationTest,
             final_placement[target_pos] = -1;
         }
 
-        // 中间验证
+        // Intermediate validation
         for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
             int layer_offset = layer_idx * num_ranks_ * max_slots_per_rank_;
             std::vector<int> layer_placement(

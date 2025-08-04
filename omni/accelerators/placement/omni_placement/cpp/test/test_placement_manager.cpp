@@ -14,7 +14,6 @@
 #include <thread>
 #include <vector>
 
-
 // Mock classes for dependencies
 class MockMoEWeights : public MoEWeights {
   public:
@@ -33,57 +32,58 @@ class MockPlacementOptimizer {
     MOCK_METHOD0(optimize, std::vector<ChangeInstruction>());
 };
 
-// 读取 .txt 文件并恢复三维数组
+// Load 3D array from a .txt file
 int32_t *load3DArrayFromFile(const std::string &filename,
                              std::vector<int64_t> &shape) {
     std::ifstream file(filename);
     if (!file.is_open()) {
-        std::cerr << "无法打开文件：" << filename << std::endl;
-        return nullptr; // 返回空指针表示失败
+        std::cerr << "Failed to open file: " << filename << std::endl;
+        return nullptr; // Return null pointer on failure
     }
 
-    // 读取 shape
+    // Read shape
     shape.resize(3);
     file >> shape[0] >> shape[1] >> shape[2];
 
-    // 计算总元素数量
+    // Calculate total element count
     int totalSize = shape[0] * shape[1] * shape[2];
     if (totalSize <= 0) {
-        std::cerr << "无效的数组维度：" << shape[0] << "x" << shape[1] << "x"
-                  << shape[2] << std::endl;
+        std::cerr << "Invalid array dimensions: " << shape[0] << "x" << shape[1]
+                  << "x" << shape[2] << std::endl;
         file.close();
         return nullptr;
     }
 
-    // 分配连续内存
+    // Allocate contiguous memory
     int32_t *data = new int32_t[totalSize];
     if (!data) {
-        std::cerr << "内存分配失败！" << std::endl;
+        std::cerr << "Memory allocation failed!" << std::endl;
         file.close();
         return nullptr;
     }
 
-    // 读取所有数据到连续内存
+    // Read all data into contiguous memory
     for (int i = 0; i < totalSize; ++i) {
         if (!(file >> data[i])) {
-            std::cerr << "数据读取失败，文件中的数据量不足！" << std::endl;
+            std::cerr << "Data read failed, insufficient data in file!"
+                      << std::endl;
             delete[] data;
             file.close();
             return nullptr;
         }
     }
 
-    // 检查是否有多余数据
+    // Check for extra data
     int extra;
     if (file >> extra) {
-        std::cerr << "警告：文件中包含多余数据！" << std::endl;
+        std::cerr << "Warning: File contains extra data!" << std::endl;
     }
 
     file.close();
     return data;
 }
 
-// 释放模拟数据
+// Free simulated data
 void free3DArray(int32_t *array) {
     if (array) {
         delete[] array;
@@ -108,11 +108,11 @@ class PlacementTest : public ::testing::Test {
         num_device_per_host = 8;
         num_deploy_experts = 272;
 
-        // 新增：定义 max_redundant_per_expert 和 max_num_deployed_expert
-        max_redundant_per_expert = 2; // 每个专家最大冗余 2
+        // Add: Define max_redundant_per_expert and max_num_deployed_expert
+        max_redundant_per_expert = 2; // Maximum redundancy per expert is 2
         max_num_deployed_expert = num_deploy_experts; // 272
 
-        // 修正 Tensor 长度为 num_layers * experts_per_layer
+        // Fix: Tensor length is num_layers * experts_per_layer
         size_t length = num_layers * experts_per_layer; // 58 * 17 = 986
         size_t element_size = sizeof(int64_t);
         size_t size = length * element_size;
@@ -144,7 +144,7 @@ class PlacementTest : public ::testing::Test {
         moe_weight_ = new MockMoEWeights(num_expert);
         optimizer_ = new MockPlacementOptimizer();
 
-        // 默认期望值
+        // Default expectations
         ON_CALL(*moe_weight_, isHbmInitialized())
             .WillByDefault(testing::Return(true));
         ON_CALL(*moe_weight_, isShmInitialized())
@@ -154,7 +154,7 @@ class PlacementTest : public ::testing::Test {
         ON_CALL(*moe_weight_, is_shm_weights_ok())
             .WillByDefault(testing::Return(true));
 
-        // 新增：为 selector 分配设备内存
+        // Add: Allocate device memory for selector
         selector_length = num_layers * num_expert;
         selector_size = selector_length * sizeof(int32_t);
         ACLCHECK(aclrtMalloc(&selector_data_ptr, selector_size,
@@ -181,7 +181,7 @@ class PlacementTest : public ::testing::Test {
         if (t.get_data_ptr()) {
             aclrtFree(t.get_data_ptr());
         }
-        // 新增：释放 selector 内存
+        // Add: Free selector memory
         if (selector_data_ptr) {
             aclrtFree(selector_data_ptr);
         }
@@ -196,8 +196,8 @@ class PlacementTest : public ::testing::Test {
     int num_expert;
     int num_device_per_host;
     int num_deploy_experts;
-    int max_redundant_per_expert; // 新增
-    int max_num_deployed_expert;  // 新增
+    int max_redundant_per_expert; // Add
+    int max_num_deployed_expert;  // Add
     Tensor t;
     std::vector<int64_t> expert_mapping_shape;
     std::vector<int64_t> placement_pattern_shape;
@@ -205,12 +205,12 @@ class PlacementTest : public ::testing::Test {
     ClusterActivation *activations_ = nullptr;
     MockMoEWeights *moe_weight_ = nullptr;
     MockPlacementOptimizer *optimizer_ = nullptr;
-    void *selector_data_ptr = nullptr; // 新增
+    void *selector_data_ptr = nullptr; // Add
     size_t selector_length;
     size_t selector_size;
 };
 
-// 测试 Placement 构造函数（普通情况）
+// Test Placement constructor (normal case)
 TEST_F(PlacementTest, ConstructorNormalCase) {
     Placement placement(0, world_size, num_device_per_host, activations_,
                         reinterpret_cast<size_t>(selector_data_ptr),
@@ -229,7 +229,7 @@ TEST_F(PlacementTest, ConstructorNormalCase) {
               num_deploy_experts / world_size);
 }
 
-// 测试边界情况：world_size = 1
+// Test boundary case: world_size = 1
 TEST_F(PlacementTest, ConstructorSingleRank) {
     int world_size_1 = 1;
     Placement placement(0, world_size_1, num_device_per_host, activations_,
@@ -243,7 +243,7 @@ TEST_F(PlacementTest, ConstructorSingleRank) {
               num_deploy_experts / world_size_1);
 }
 
-// 测试边缘情况：num_devices_per_host = 0（无效）
+// Test edge case: num_devices_per_host = 0 (invalid)
 TEST_F(PlacementTest, ConstructorInvalidDevicesPerHost) {
     int num_devices_per_host_0 = 0;
     EXPECT_THROW(Placement(0, world_size, num_devices_per_host_0, activations_,

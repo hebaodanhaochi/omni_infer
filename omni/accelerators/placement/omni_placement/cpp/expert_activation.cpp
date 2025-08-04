@@ -77,7 +77,7 @@ ClusterActivation::ClusterActivation(
             "Current Tensor npu_count_'s HBM address is nullptr, which may not "
             "be initialized.");
     }
-    // 约束Tensor的 element_size 为 int
+    // Constrain Tensor's element_size to int
     if (npu_count_.get_element_size() != sizeof(int64_t)) {
         throw std::invalid_argument(
             "Current Each Count Tensor Element Size is: " +
@@ -92,8 +92,8 @@ ClusterActivation::ClusterActivation(
             std::to_string(get_hccl_comm_world_size()));
     }
 
-    // Since local tokens global experts -> glocal tokens local experts,
-    // npu_coun_.get_length() must be less than
+    // Since local tokens global experts -> global tokens local experts,
+    // npu_count_.get_length() must be less than
     // get_num_layers()*(size_t)get_num_deploy_experts_per_rank()
     if (npu_count_.get_length() >
         get_num_layers() * (size_t)get_num_deploy_experts_per_rank()) {
@@ -109,18 +109,19 @@ ClusterActivation::ClusterActivation(
 
     init_activation_hbm();
     // init_activation_shmem();
-    size_t total_size = npu_count_.get_total_size(); // 用于分配Host内存
+    size_t total_size =
+        npu_count_.get_total_size(); // Used to allocate Host memory
     total_count_ptr_ = malloc(total_size);
     memset(total_count_ptr_, 0, total_size);
 
     thread_state_ = ThreadState::INIT;
 
-    // 启动线程监听并更新专家激活信息
-    // start_thread();  //合并到placement_manager
+    // Start a thread to monitor and update expert activation information
+    // start_thread();  // Merged into placement_manager
 }
 
 ClusterActivation::~ClusterActivation() {
-    // stop_thread(); // 析构时安全关闭线程
+    // stop_thread(); // Safely stop the thread during destruction
     if (act_shm_ptr_) {
         munmap(act_shm_ptr_, act_shm_size_);
         shm_unlink(act_shm_name_.c_str());
@@ -140,7 +141,7 @@ void ClusterActivation::set_params(size_t num_experts) {
     all_logit_experts_activation_.resize(num_layers_ * num_experts_);
 }
 
-// 创建或附加共享内存
+// Create or attach shared memory
 void *ClusterActivation::create_or_attach_shmem(const std::string &name,
                                                 size_t size) {
     int fd = shm_open(name.c_str(), O_CREAT | O_RDWR, 0666);
@@ -160,7 +161,7 @@ void *ClusterActivation::create_or_attach_shmem(const std::string &name,
     return ptr;
 }
 
-// 初始化激活共享内存
+// Initialize activation shared memory
 void ClusterActivation::init_activation_hbm() {
 
     num_deploy_experts_ = world_size_ * num_deploy_experts_per_rank_;
@@ -184,7 +185,7 @@ void ClusterActivation::init_activation_hbm() {
 }
 
 void ClusterActivation::start_thread() {
-    // TODO: 两个版本后废弃
+    // TODO: To be deprecated in two versions
     assert(thread_state_ == ThreadState::INIT);
     thread_state_ = ThreadState::RUNNING;
 }
@@ -205,7 +206,8 @@ void ClusterActivation::dumpActivationCountsPerRank(size_t dump_count,
         for (size_t j = 0; j < num_deploy_experts_per_rank_; ++j) {
             size_t offset = layer_id * num_deploy_experts_per_rank_ + j;
             int64_t countDiff =
-                total_count_ptr[offset]; // 旧接口， 依旧保留使用，无滑动窗口
+                total_count_ptr[offset]; // Old interface, still retained, no
+                                         // sliding window
             oss << countDiff << "\t";
         }
         oss << std::endl;
@@ -241,7 +243,8 @@ void ClusterActivation::dumpActivationCounts(size_t dump_count) {
                 int physical_pos = rank_id * num_deploy_experts_per_rank_ + j;
                 int64_t countDiff = getExpertActivationCount(
                     layer_id, physical_pos,
-                    delta_experts_counts_); // 旧接口， 依旧保留使用，无滑动窗口
+                    delta_experts_counts_); // Old interface, still retained, no
+                                            // sliding window
                 oss << countDiff << "\t";
             }
         }
@@ -288,7 +291,7 @@ void ClusterActivation::dump_and_collect(Distribution *dist_ptr,
                                          size_t dump_count) {
 
     collect(dist_ptr, stream);
-    // 通信后进行打印
+    // Print after communication
     if (is_enbale_dump()) {
         dumpActivationCounts(dump_count);
     }
@@ -380,7 +383,7 @@ ClusterActivation::getClusterTotalActivationCount(size_t layer_idx,
                                     delta_experts_counts_);
 }
 
-// 读取 expert_activation_counts_[layer][expert] 的值
+// Read the value of expert_activation_counts_[layer][expert]
 int64_t ClusterActivation::getExpertActivationCount(int32_t layer_id,
                                                     int32_t expert_id) {
     return getExpertActivationCount(layer_id, expert_id, delta_experts_counts_);

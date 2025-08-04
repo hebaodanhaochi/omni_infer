@@ -5,11 +5,8 @@
 
 #ifndef DISTRIBUTION_H
 #define DISTRIBUTION_H
-#include "acl/acl.h"
-#include "hccl/hccl.h"
-#include "hccl/hccl_types.h"
-#include "tensor.h"
 #include <assert.h>
+
 #include <chrono>
 #include <condition_variable>
 #include <fstream>
@@ -31,15 +28,15 @@ enum SwapDirection {
 #define ACLCHECK(ret)                                                          \
     do {                                                                       \
         if (ret != ACL_SUCCESS) {                                              \
-            printf("acl interface return err %s:%d, retcode: %d \n", __FILE__, \
-                   __LINE__, ret);                                             \
+            printf("ACL interface returned error %s:%d, retcode: %d \n",       \
+                   __FILE__, __LINE__, ret);                                   \
         }                                                                      \
     } while (0)
 
 #define HCCLCHECK(ret)                                                         \
     do {                                                                       \
         if (ret != HCCL_SUCCESS) {                                             \
-            printf("hccl interface return err %s:%d, retcode: %d \n",          \
+            printf("HCCL interface returned error %s:%d, retcode: %d \n",      \
                    __FILE__, __LINE__, ret);                                   \
         }                                                                      \
     } while (0)

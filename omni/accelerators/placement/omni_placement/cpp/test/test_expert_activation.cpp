@@ -100,7 +100,7 @@ class ClusterActivationTest : public ::testing::Test {
     }
 };
 
-// 测试默认构造函数
+// Test case: Default constructor
 TEST_F(ClusterActivationTest, DefaultConstructor) {
-    // TODO: ClusterActivation 类 UT 预留接口
+    // TODO: Reserved interface for ClusterActivation class unit tests
 }

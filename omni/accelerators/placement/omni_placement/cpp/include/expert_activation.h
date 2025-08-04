@@ -6,26 +6,28 @@
 #ifndef EXPERT_ACTIVATION_H
 #define EXPERT_ACTIVATION_H
 
+#include <acl/acl.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>  // Include for POSIX functions
+#include <sys/types.h> // Include for POSIX types
+#include <unistd.h>
+
+#include <chrono>
+#include <cstring>
+#include <fstream>
+#include <mutex> // Used for std::unique_lock and std::mutex
+#include <sstream>
+#include <string>
+#include <thread> // Used for std::this_thread::sleep_for
+#include <vector>
+
 #include "distribution.h"
 #include "hccl/hccl.h"
 #include "hccl/hccl_types.h"
 #include "placement_mapping.h"
 #include "tensor.h"
-#include <acl/acl.h>
-#include <chrono>
-#include <cstring>
-#include <fcntl.h>
-#include <fstream>
-#include <mutex> // 用于 std::unique_lock 和 std::mutex
-#include <sstream>
-#include <string>
-#include <sys/file.h>
-#include <sys/mman.h>
-#include <sys/stat.h>  // New include for POSIX functions
-#include <sys/types.h> // New include for POSIX types
-#include <thread>      // 用于 std::this_thread::sleep_for
-#include <unistd.h>
-#include <vector>
 
 class ExpertActivation {
   private:
@@ -66,11 +68,12 @@ class ClusterActivation {
     size_t rank_;
     void *total_count_ptr_;
 
-    std::thread thread_; // 工作线程
+    std::thread thread_; // Worker thread
     bool enable_dump_ = false;
     std::string dump_dir_ =
-        ""; // Fixed: Removed the reference, initialized an empty string
-    Tensor *expert_activation_counts_ = nullptr; // activation all rank reduced
+        ""; // Directory for dumping data, initialized as empty string
+    Tensor *expert_activation_counts_ =
+        nullptr; // Activation counts reduced across all ranks
     void *deployed_experts_counts_host_;
     void *last_count_ptr_;
     void *delta_experts_counts_;
@@ -83,7 +86,7 @@ class ClusterActivation {
         STOPPED
     } thread_state_ = ThreadState::INIT;
 
-    // Activation共享内存描述符
+    // Activation shared memory descriptor
     std::string act_shm_name_ = "/omni_moe_activations";
     ExpertActivation *act_shm_ptr_;
     size_t act_shm_size_;
@@ -127,12 +130,12 @@ class ClusterActivation {
                                            int this_expert_deployed_num);
     void updateShiftWindows(PlacementMapping *placement_mapping);
 
-    // For Unittest
+    // For unit testing
     Tensor &get_npu_count() { return npu_count_; }
     void *get_total_count_ptr() { return total_count_ptr_; }
     void *get_last_count_ptr() { return last_count_ptr_; }
 
-    // 线程控制相关操作
+    // Thread control operations
     void collect_from_txt(const std::string &txt_path);
     void collect(Distribution *dist_ptr, aclrtStream stream);
     void dump_and_collect(Distribution *dist_ptr, aclrtStream stream,

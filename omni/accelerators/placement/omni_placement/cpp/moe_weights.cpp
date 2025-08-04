@@ -7,7 +7,7 @@
 #include <chrono>
 #include <cstring>
 #include <fcntl.h>
-#include <fstream> // 用于文件操作
+#include <fstream> // For file operations
 #include <iomanip>
 #include <iostream>
 #include <numeric>
@@ -129,7 +129,7 @@ MoEWeights::MoEWeights(size_t num_experts, size_t rank, size_t world_size,
 
 MoEWeights::~MoEWeights() {
     delete dist_ptr_;
-    // 清理控制共享内存
+    // Clean up shared memory
     if (shm_ptr_) {
         munmap(shm_ptr_, shm_size_);
         munmap(count_ptr_, sizeof(CountData));
@@ -158,13 +158,14 @@ void MoEWeights::init_weights(
                                  std::to_string(num_deploy_experts_per_rank_));
     }
 
-    npu_weights_.resize(npu_weights.size()); // 预分配层数
+    npu_weights_.resize(npu_weights.size()); // Pre-allocate for layers
     for (size_t layer_idx = 0; layer_idx < npu_weights.size(); ++layer_idx) {
         std::vector<ExpertWeights> layer_experts;
-        layer_experts.resize(npu_weights[layer_idx].size()); // 预分配专家数
+        layer_experts.resize(
+            npu_weights[layer_idx].size()); // Pre-allocate for experts
         for (size_t expert_idx = 0; expert_idx < npu_weights[layer_idx].size();
              ++expert_idx) {
-            // 为每个专家创建 ExpertWeights 对象
+            // Create ExpertWeights object for each expert
             layer_experts.at(expert_idx) =
                 ExpertWeights(npu_weights[layer_idx][expert_idx]);
         }
@@ -180,14 +181,15 @@ void MoEWeights::init_weights(
 
     num_layers_ = npu_weights_.size();
     size_t expert_size =
-        npu_weights_[0][0].get_total_size(); // FIXEME: 每个专家的大小均一致
+        npu_weights_[0][0]
+            .get_total_size(); // TODO: Assumes uniform expert size
     if (expert_size == 0) {
         throw std::runtime_error("Invalid size: size cannot be 0");
     }
 
     size_t total_size = num_layers_ * num_experts_ * expert_size;
 
-    // TODO: 根据Queue Size 先分配一块显存
+    // TODO: Allocate device memory based on queue size
     is_initilized_ = true;
     if (!init_shm) {
         std::unique_lock<std::mutex> lock = acquire_lock();
@@ -195,10 +197,11 @@ void MoEWeights::init_weights(
         return;
     }
 
-    init_shared_memory(total_size); // TODO: 不需要 初始化SHM
-    replicate_to_shared_memory();   // Initial copy to shared memory
+    init_shared_memory(
+        total_size); // TODO: Shared memory initialization may not be needed
+    replicate_to_shared_memory(); // Initial copy to shared memory
 
-    // 拷贝完成计数
+    // Increment completion counter
     CountData *count_ptr = static_cast<CountData *>(count_ptr_);
     count_ptr->completed_processes.fetch_add(1);
 }
@@ -226,18 +229,17 @@ void MoEWeights::init_weights(
             "which is the expert dimension");
     }
 
-    npu_weights_.resize(npu_weights.size()); // 预分配层数
+    npu_weights_.resize(npu_weights.size()); // Pre-allocate for layers
     for (size_t layer_idx = 0; layer_idx < npu_weights.size(); ++layer_idx) {
         std::vector<ExpertWeights> layer_experts;
-        layer_experts.resize(npu_weights[layer_idx].size()); // 预分配专家数
+        layer_experts.resize(
+            npu_weights[layer_idx].size()); // Pre-allocate for experts
         for (size_t expert_idx = 0; expert_idx < npu_weights[layer_idx].size();
              ++expert_idx) {
-            // 为每个专家创建 ExpertWeights 对象
+            // Create ExpertWeights object for each expert
             layer_experts.at(expert_idx) =
                 ExpertWeights(expert_ids[layer_idx][expert_idx],
                               npu_weights[layer_idx][expert_idx]);
-            // layer_experts.emplace_back(expert_ids[layer_idx][expert_idx],
-            // npu_weights[layer_idx][expert_idx]);
         }
         npu_weights_.at(layer_idx) = std::move(layer_experts);
     }
@@ -248,14 +250,15 @@ void MoEWeights::init_weights(
     }
     num_layers_ = npu_weights_.size();
     size_t expert_size =
-        npu_weights_[0][0].get_total_size(); // FIXEME: 每个专家的大小均一致
+        npu_weights_[0][0]
+            .get_total_size(); // TODO: Assumes uniform expert size
     if (expert_size == 0) {
         throw std::runtime_error("Invalid size: size cannot be 0");
     }
 
     size_t total_size = num_layers_ * num_experts_ * expert_size;
 
-    // TODO: 根据Queue Size 先分配一块显存
+    // TODO: Allocate device memory based on queue size
     is_initilized_ = true;
     if (!init_shm) {
         std::unique_lock<std::mutex> lock = acquire_lock();
@@ -263,10 +266,11 @@ void MoEWeights::init_weights(
         return;
     }
 
-    init_shared_memory(total_size); // TODO: 不需要 初始化SHM
-    replicate_to_shared_memory();   // Initial copy to shared memory
+    init_shared_memory(
+        total_size); // TODO: Shared memory initialization may not be needed
+    replicate_to_shared_memory(); // Initial copy to shared memory
 
-    // 拷贝完成计数
+    // Increment completion counter
     CountData *count_ptr = static_cast<CountData *>(count_ptr_);
     count_ptr->completed_processes.fetch_add(1);
 }
@@ -285,7 +289,7 @@ bool MoEWeights::isHbmInitialized() const {
 
 bool MoEWeights::isShmInitialized() const {
     if (count_ptr_ == nullptr) {
-        // 还没有在共享内存完成初始化
+        // Shared memory has not been initialized
         return false;
     } else {
         CountData *count_ptr = static_cast<CountData *>(count_ptr_);
@@ -294,7 +298,7 @@ bool MoEWeights::isShmInitialized() const {
     }
 }
 
-// // 创建或附加共享内存
+// Create or attach to shared memory
 void *MoEWeights::create_or_attach_shmem(const std::string &name, size_t size) {
     int fd = shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0666);
     bool is_creator;
@@ -306,7 +310,7 @@ void *MoEWeights::create_or_attach_shmem(const std::string &name, size_t size) {
             throw std::runtime_error("ftruncate failed");
         }
     } else if (errno == EEXIST) {
-        // 共享内存已存在，直接打开
+        // Shared memory already exists, open it
         fd = shm_open(name.c_str(), O_RDWR, 0666);
         if (fd == -1) {
             throw std::runtime_error("Failed to open existing shared memory");
@@ -316,7 +320,7 @@ void *MoEWeights::create_or_attach_shmem(const std::string &name, size_t size) {
         throw std::runtime_error("shm_open failed");
     }
 
-    size_t total_size = size + sizeof(CountData); // 加入计数符号位
+    size_t total_size = size + sizeof(CountData); // Include counter space
     void *ptr =
         mmap(NULL, total_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
@@ -331,7 +335,7 @@ void *MoEWeights::create_or_attach_shmem(const std::string &name, size_t size) {
         count_ptr->completed_processes.store(0);
         count_ptr->init_flag.store(999);
     } else {
-        // 非创建 进程等待完成初始化操作
+        // Non-creator process waits for initialization to complete
         size_t check_shm_unrelease = 0;
         while (true) {
             if (count_ptr->init_flag.load() == 999) {
@@ -339,7 +343,7 @@ void *MoEWeights::create_or_attach_shmem(const std::string &name, size_t size) {
             }
             std::this_thread::sleep_for(std::chrono::seconds(1));
 
-            // 异常退出导致共享内存未被正常释放提示
+            // Warn if shared memory initialization takes too long
             ++check_shm_unrelease;
             if (check_shm_unrelease > 20) {
                 std::cout << "Noticed: A Long SHM Init time cost: "
@@ -362,38 +366,38 @@ void MoEWeights::init_shared_memory(size_t shm_size) {
 
 bool is_within_bounds(char *shm_ptr, size_t shm_size, char *shm_ptr_current,
                       size_t cp_size) {
-    // 检查指针有效性
+    // Check pointer validity
     if (shm_ptr == nullptr || shm_ptr_current == nullptr) {
         return false;
     }
 
-    // 计算当前偏移量
+    // Calculate current offset
     ptrdiff_t offset = shm_ptr_current - shm_ptr;
 
-    // 检查是否在起始地址之前
+    // Check if pointer is before the start address
     if (offset < 0) {
-        return false; // 当前指针在 shm_ptr 之前，无效
+        return false; // Current pointer is before shm_ptr, invalid
     }
 
-    // 转换为无符号类型，避免负数问题
+    // Convert to unsigned type to avoid negative issues
     size_t unsigned_offset = static_cast<size_t>(offset);
 
-    // 检查是否超出总大小
+    // Check if it exceeds total size
     if (unsigned_offset + cp_size > shm_size) {
-        return false; // 超出范围
+        return false; // Out of bounds
     }
 
-    // 检查溢出（可选，size_tmp 过大时）
+    // Check for overflow (optional, for excessively large cp_size)
     if (unsigned_offset + cp_size < unsigned_offset) {
-        return false; // cp_size 太大导致溢出
+        return false; // cp_size too large, causing overflow
     }
 
-    return true; // 在范围内
+    return true; // Within bounds
 }
 
-// 1. Helper to copy weights to shared memory
+// Helper to copy weights to shared memory
 void MoEWeights::replicate_to_shared_memory() {
-    // 确保共享内存指针已初始化
+    // Ensure shared memory pointer is initialized
     assert(shm_ptr_ != nullptr && "Shared memory pointer is not initialized");
 
     char *shm_ptr = static_cast<char *>(shm_ptr_);
@@ -401,7 +405,7 @@ void MoEWeights::replicate_to_shared_memory() {
     int layer_idx = -1;
     int expert_id = 0;
 
-    // 遍历两层结构: num_layers -> experts_per_layer
+    // Iterate through two-level structure: num_layers -> experts_per_layer
     for (const auto &layer : npu_weights_) {
         layer_idx++;
         assert(layer.size() > 0);
@@ -411,9 +415,9 @@ void MoEWeights::replicate_to_shared_memory() {
             size_t expert_size = expert_weights.get_total_size();
             shm_ptr_current =
                 shm_ptr + (layer_idx * num_experts_ + expert_id) *
-                              expert_size; // FIXME: 所有专家默认字节大小都一样
+                              expert_size; // TODO: Assumes uniform expert size
 
-            // 检查共享内存地址拷贝范围是否合法
+            // Check if shared memory copy range is valid
             if (not is_within_bounds(shm_ptr, shm_size_, shm_ptr_current,
                                      expert_size)) {
                 throw std::runtime_error(

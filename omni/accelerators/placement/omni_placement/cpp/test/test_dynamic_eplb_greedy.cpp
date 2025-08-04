@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
-#include "dynamic_eplb_greedy.h"
-#include <algorithm>
 #include <gtest/gtest.h>
+
+#include <algorithm>
 #include <numeric>
 #include <stdexcept>
 #include <vector>
 
-// 基础 Fixture 类，包含公共逻辑
+#include "dynamic_eplb_greedy.h"
+
+// Base Fixture class containing common logic
 class BaseGreedyExpertLoadBalancerTest : public ::testing::Test {
   protected:
     GreedyExpertLoadBalancer *balancer_ = nullptr;
 
-    virtual void SetUp() override = 0; // 由子类实现
+    virtual void SetUp() override = 0; // Implemented by subclasses
     void TearDown() override { delete balancer_; }
 
-    // 辅助函数：生成 placement 和 activations 数据
+    // Helper function: Generate placement and activations data
     virtual std::vector<int> GenerateSimplePlacement() = 0;
     std::vector<int64_t> GenerateBalancedActivations(int num_deploy_experts) {
         std::vector<int64_t> activations(num_layers_ * num_deploy_experts, 0);
@@ -42,7 +44,7 @@ class BaseGreedyExpertLoadBalancerTest : public ::testing::Test {
         return activations;
     }
 
-    // 测试参数，由子类设置
+    // Test parameters, set by subclasses
     int rank_;
     int world_size_;
     int num_layers_;
@@ -52,7 +54,7 @@ class BaseGreedyExpertLoadBalancerTest : public ::testing::Test {
     int expert_redundant_limit_;
 };
 
-// Fixture 类：num_deploy_experts_per_rank_ = 3
+// Fixture class: num_deploy_experts_per_rank_ = 3
 class GreedyExpertLoadBalancerTestWithRedundantSlot
     : public BaseGreedyExpertLoadBalancerTest {
   protected:
@@ -85,7 +87,7 @@ class GreedyExpertLoadBalancerTestWithRedundantSlot
     }
 };
 
-// Fixture 类：num_deploy_experts_per_rank_ = 2
+// Fixture class: num_deploy_experts_per_rank_ = 2
 class GreedyExpertLoadBalancerTestNoRedundantSlot
     : public BaseGreedyExpertLoadBalancerTest {
   protected:
@@ -118,7 +120,7 @@ class GreedyExpertLoadBalancerTestNoRedundantSlot
     }
 };
 
-// 测试用例：均衡负载（带冗余槽位）
+// Test case: Balanced load (with redundant slot)
 TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot, OptimizeBalancedLoad) {
     auto placement = GenerateSimplePlacement();
     auto activations = GenerateBalancedActivations(num_deploy_experts_);
@@ -128,7 +130,7 @@ TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot, OptimizeBalancedLoad) {
         << "No instructions should be generated for balanced load.";
 }
 
-// 测试用例：不均衡负载（带冗余槽位，ADD 指令）
+// Test case: Imbalanced load (with redundant slot, ADD instruction)
 TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot,
        OptimizeImbalancedLoadAdd) {
     auto placement = GenerateSimplePlacement();
@@ -136,19 +138,19 @@ TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot,
     auto instructions =
         balancer_->optimize_and_generate_instructions(placement, activations);
 
-    ASSERT_EQ(instructions.size(), 2); // 每层一个指令
+    ASSERT_EQ(instructions.size(), 2); // One instruction per layer
     for (const auto &instr : instructions) {
         EXPECT_EQ(instr.type, OperationType::ADD);
         EXPECT_EQ(instr.source_expert_id, 0);  // Hot expert
-        EXPECT_EQ(instr.target_expert_id, -1); // 目标为空槽位
+        EXPECT_EQ(instr.target_expert_id, -1); // Target is empty slot
         EXPECT_TRUE(instr.target_global_position == 2 ||
                     instr.target_global_position == 5 ||
                     instr.target_global_position == 8 ||
-                    instr.target_global_position == 11); // 空槽位
+                    instr.target_global_position == 11); // Empty slot
     }
 }
 
-// 测试用例：均衡负载（无冗余槽位）
+// Test case: Balanced load (no redundant slot)
 TEST_F(GreedyExpertLoadBalancerTestNoRedundantSlot, OptimizeBalancedLoad) {
     auto placement = GenerateSimplePlacement();
     auto activations = GenerateBalancedActivations(num_deploy_experts_);
@@ -158,7 +160,7 @@ TEST_F(GreedyExpertLoadBalancerTestNoRedundantSlot, OptimizeBalancedLoad) {
         << "No instructions should be generated for balanced load.";
 }
 
-// 测试用例：SWAP 指令（无冗余槽位）
+// Test case: SWAP instruction (no redundant slot)
 TEST_F(GreedyExpertLoadBalancerTestNoRedundantSlot, OptimizeSwap) {
     std::vector<int> placement = GenerateSimplePlacement();
     std::vector<int64_t> activations(num_layers_ * num_deploy_experts_, 0);
@@ -185,7 +187,7 @@ TEST_F(GreedyExpertLoadBalancerTestNoRedundantSlot, OptimizeSwap) {
     EXPECT_TRUE(found_swap) << "Expected at least one SWAP instruction.";
 }
 
-// 测试用例：不均衡负载（带冗余槽位，ADD2 指令）
+// Test case: Imbalanced load (with redundant slot, ADD2 instruction)
 TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot,
        OptimizeImbalancedLoadADD2) {
     std::vector<int> placement(num_layers_ * num_deploy_experts_, -1);
@@ -202,14 +204,15 @@ TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot,
     auto instructions =
         balancer_->optimize_and_generate_instructions(placement, activations);
 
-    // 预期：每个层生成两个指令
-    // 第一个指令：REMOVE，移除 Rank 0 上 expert 0 的冗余（position 2）
-    // 第二个指令：ADD，将 expert 0 添加到 Rank 1 的空槽位（position 5）
-    ASSERT_EQ(instructions.size(), 4); // 两个层，每个层两个指令
+    // Expected: Two instructions per layer
+    // First instruction: REMOVE, remove redundant expert 0 from Rank 0
+    // (position 2) Second instruction: ADD, add expert 0 to empty slot on Rank
+    // 1 (position 5)
+    ASSERT_EQ(instructions.size(), 4); // Two layers, two instructions per layer
 
-    // 按层验证指令
+    // Verify instructions per layer
     for (int layer = 0; layer < num_layers_; ++layer) {
-        // 找到当前层的指令
+        // Find instructions for the current layer
         std::vector<ChangeInstruction> layer_instructions;
         for (const auto &instr : instructions) {
             if (instr.layer_idx == layer) {
@@ -219,7 +222,7 @@ TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot,
         ASSERT_EQ(layer_instructions.size(), 2)
             << "Layer " << layer << " should have exactly two instructions.";
 
-        // 验证第一个指令：REMOVE
+        // Verify first instruction: REMOVE
         EXPECT_EQ(layer_instructions[0].type, OperationType::REMOVE);
         EXPECT_EQ(layer_instructions[0].target_expert_id, 0)
             << "Layer " << layer
@@ -228,7 +231,7 @@ TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot,
             << "Layer " << layer
             << " first instruction should target position 2.";
 
-        // 验证第二个指令：ADD
+        // Verify second instruction: ADD
         EXPECT_EQ(layer_instructions[1].type, OperationType::ADD);
         EXPECT_EQ(layer_instructions[1].source_expert_id, 0)
             << "Layer " << layer << " second instruction should add expert 0.";
@@ -240,8 +243,3 @@ TEST_F(GreedyExpertLoadBalancerTestWithRedundantSlot,
             << " second instruction should target position 5.";
     }
 }
-
-// int main(int argc, char **argv) {
-//     ::testing::InitGoogleTest(&argc, argv);
-//     return RUN_ALL_TESTS();
-// }
