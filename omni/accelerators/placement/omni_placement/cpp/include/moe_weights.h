@@ -93,8 +93,8 @@ class ExpertWeights {
 
   private:
     int expert_id_; // TODO: 不再维护，后期废弃， 统一在placement_mapping中维护
-    std::vector<Tensor> weights_; //该专家的多个权重，包含 bias， weight等信息
-    size_t total_size_; // 该专家权重参数数量
+    std::vector<Tensor> weights_; // 该专家的多个权重，包含 bias， weight等信息
+    size_t total_size_;           // 该专家权重参数数量
 };
 
 struct CountData {

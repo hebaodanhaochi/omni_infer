@@ -556,17 +556,199 @@ void Placement::placement_manager(aclrtContext currentContext) {
 
         changeInstructions = optimizer_->optimize();
 
-        std::cout << "[handle ins] placement worker before handle "
-                     "instructions. tatal cnt: "
-                  << changeInstructions.size() << "\n";
-        if (changeInstructions.size() > 0) {
-            TRACK_START();
-            if (check_instructions(changeInstructions))
-                placement_handle_instrucions(changeInstructions);
-            TRACK_POINT("[handle ins] process " +
-                        std::to_string(changeInstructions.size()) +
-                        " instructions.");
+        for (auto &instruction : changeInstructions) {
+            // if (instruction.layer_idx!=0) continue;
+            if (instruction.source_rank != rank_ &&
+                instruction.target_rank != rank_)
+                continue;
+            if (instruction.source_rank == rank_ &&
+                instruction.type == OperationType::REMOVE)
+                continue;
+            changeInstructions_this_rank.push_back(instruction);
+
+            // Log Infomation
+            if (instruction.source_rank == rank_) {
+                log_info += " S-L[" + std::to_string(instruction.layer_idx) +
+                            "]-T[" + std::to_string((int)instruction.type) +
+                            "]-TR[" + std::to_string(instruction.target_rank) +
+                            "]";
+            } else if (instruction.target_rank == rank_) {
+                log_info += " T-L[" + std::to_string(instruction.layer_idx) +
+                            "]-T[" + std::to_string((int)instruction.type) +
+                            "]-TR[" + std::to_string(instruction.target_rank) +
+                            "]";
+            }
         }
+
+        std::string log_tile =
+            "Rank: " + std::to_string(rank_) + " , Exchanged Info: with nums[" +
+            std::to_string(changeInstructions_this_rank.size()) + "] \n";
+
+        // 下发入队, 下发成功并完成同步置于完成队列中
+        size_t idx = 0;
+        int fail_handshake_count = 0;
+        std::string rank_str = std::to_string(rank_);
+        while (idx < changeInstructions_this_rank.size()) {
+            TRACK_START();
+            if (should_stop_)
+                break;
+            ChangeInstruction instruction = changeInstructions_this_rank[idx];
+
+            int layer = instruction.layer_idx;
+            OperationType type = instruction.type;
+            bool need_enqueue_recv_buff = true;
+            int t_rank = (instruction.source_rank == rank_)
+                             ? instruction.target_rank
+                             : instruction.source_rank;
+            int global_position_id_this_layer =
+                (instruction.source_rank == rank_)
+                    ? instruction.source_global_position
+                    : instruction.target_global_position;
+            int expert_id = (instruction.source_rank == rank_)
+                                ? instruction.target_expert_id
+                                : instruction.source_expert_id;
+
+            TRACK_POINT("tag1, Rank: " + rank_str);
+
+            // int expert_id = (instruction.rank_a == rank_) ?
+            // instruction.expert_idx_a : instruction.expert_idx_b; // UnitTest:
+            // 不要交换收益
+
+            int position_offset = mapping->getGlobalPositionOffset(
+                layer, global_position_id_this_layer);
+            TRACK_POINT("getGlobalPositionOffset tag2, Rank: " + rank_str);
+
+            if (type == OperationType::ADD &&
+                instruction.source_rank == rank_) {
+                need_enqueue_recv_buff = false;
+                position_offset = -1; // add的source端不更新
+            }
+
+            if (type == OperationType::REMOVE &&
+                instruction.target_rank == rank_) {
+                t_rank = rank_; // 自己跟自己握手
+                expert_id = -1; // 告诉该位置专家id修改为-1
+            }
+
+            bool flag = dist_ptr->performGlobalHandshake(
+                t_rank, position_offset, expert_id); // 对端握手成功， 准备下发
+            // mapping 有一把琐 要加在 deployed_mapping更新，
+            // 且保证权重入队完成后才解锁
+            TRACK_POINT("performGlobalHandshake, Rank: " + rank_str);
+
+            if (flag) {
+                fail_handshake_count = 0;
+                bool positionIsConsistency;
+                if (type == OperationType::SWAP) {
+                    positionIsConsistency = mapping->checkPositionIsConsistency(
+                        layer, instruction.source_global_position,
+                        instruction.source_expert_id);
+                    if (!positionIsConsistency) {
+                        throw std::runtime_error("[Error]-rank[" +
+                                                 std::to_string(rank_) +
+                                                 "]  positionIsConsistency");
+                    }
+                    positionIsConsistency = mapping->checkPositionIsConsistency(
+                        layer, instruction.target_global_position,
+                        instruction.target_expert_id);
+                    if (!positionIsConsistency) {
+                        throw std::runtime_error("[Error]-rank[" +
+                                                 std::to_string(rank_) +
+                                                 "]  positionIsConsistency");
+                    }
+                } else if (type == OperationType::ADD) {
+                    positionIsConsistency = mapping->checkPositionIsConsistency(
+                        layer, instruction.source_global_position,
+                        instruction.source_expert_id);
+                    if (!positionIsConsistency) {
+                        throw std::runtime_error("[Error]-rank[" +
+                                                 std::to_string(rank_) +
+                                                 "]  positionIsConsistency");
+                    }
+                }
+            } else {
+                fail_handshake_count++;
+            }
+            TRACK_POINT("checkPositionIsConsistency, Rank: " + rank_str);
+            std::unique_lock<std::mutex> lock = acquire_lock();
+            sub_thread_is_changing_ = true;
+            lock.unlock();
+
+            bool isUpdateValied =
+                mapping->update_globalDeployedPositionToLogisticsIdMapping(
+                    dist_ptr->getHandshakeStatus(), dist_ptr->get_info_length(),
+                    is_layer_update);
+            if (!isUpdateValied) {
+                std::cout << "[Error]-isUpdateValied \t layer_idx: "
+                          << instruction.layer_idx
+                          << " \t type: " << (int)instruction.type
+                          << " \t source_rank: " << instruction.source_rank
+                          << " \t target_rank: " << instruction.target_rank
+                          << " \t source_global_position: "
+                          << instruction.source_global_position
+                          << " \t target_global_position: "
+                          << instruction.target_global_position
+                          << " \t source_expert_id: "
+                          << instruction.source_expert_id
+                          << " \t target_expert_id: "
+                          << instruction.target_expert_id << std::endl;
+                throw std::runtime_error("[Error]-rank[" +
+                                         std::to_string(rank_) +
+                                         "] \t isUpdateValied: false");
+            }
+
+            if (type == OperationType::REMOVE) {
+                // remove no need to swap expert weights
+                sub_thread_is_changing_ = false;
+                idx++;
+                continue;
+            }
+            TRACK_POINT(
+                "update_globalDeployedPositionToLogisticsIdMapping, Rank: " +
+                rank_str);
+
+            if (flag) {
+                void *recv_buff_address = dist_ptr->get_recv_buff_address();
+                moe_weights->replacement(
+                    dist_ptr, layer, instruction.source_rank,
+                    instruction.source_global_position, instruction.target_rank,
+                    instruction.target_global_position, recv_buff_address,
+                    need_enqueue_recv_buff);
+                sub_thread_is_changing_ = false;
+                idx++;
+                TRACK_POINT("replacement, Rank: " + rank_str);
+            } else {
+                sub_thread_is_changing_ = false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+        TRACK_START();
+        // 所有Rank 完成本次Optimizer优化的同步等待
+        while (true) {
+            if (should_stop_)
+                break;
+            bool flag = dist_ptr->performGlobalHandshake(
+                -1, -1, -1); // 所有rank 都是-1， return true
+            std::unique_lock<std::mutex> lock = acquire_lock();
+            sub_thread_is_changing_ = true;
+            lock.unlock();
+            bool isUpdateValied =
+                mapping->update_globalDeployedPositionToLogisticsIdMapping(
+                    dist_ptr->getHandshakeStatus(), dist_ptr->get_info_length(),
+                    is_layer_update);
+            sub_thread_is_changing_ = false;
+            if (!isUpdateValied)
+                throw std::runtime_error("[Error]-rank[" +
+                                         std::to_string(rank_) +
+                                         "] \t isUpdateValied: false");
+            if (flag)
+                break;
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(10)); // wait other ranks
+        }
+        TRACK_POINT("wait all rank finish Optimize, Rank: " + rank_str);
+        std::cout << getTimestamp() << "rank[" << rank_ << "] finished"
+                  << std::endl;
 
         activations_->collect(dist_ptr,
                               stream); // Clear the old placement activations
