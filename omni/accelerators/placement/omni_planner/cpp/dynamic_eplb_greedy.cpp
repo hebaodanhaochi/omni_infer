@@ -47,15 +47,6 @@ void GreedyExpertLoadBalancer::init_infomation(
         allRanksValue.emplace_back(value);
     }
     float ratio = getUnbalancedRatio(allRanksValue);
-    if (isInvalidOffloadRatio(ratio)) {
-        if (rank_ == 0)
-            std::cout
-                << "[Warning]: The unbalanced ratio of this time activation "
-                   "value is [" +
-                       std::to_string(ratio) +
-                       "], which abnormal and passed \n";
-        return;
-    }
 
     // 输入的 激活值是0 的清空， 不进行已有的激活值累加更新
     if (ratio == 1)
