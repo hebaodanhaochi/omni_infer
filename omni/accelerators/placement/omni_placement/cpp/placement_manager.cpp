@@ -212,7 +212,7 @@ void Placement::initialize_components(size_t expert_mapping_ptr,
  * @param custom_moe_weights Pointer to custom MoEWeights object
  */
 Placement::Placement(int rank, int world_size, int num_devices_per_host,
-                     ClusterActivation *activations, size_t expert_mapping_ptr,
+                     ClusterActivation *activations, size_t selector_ptr,
                      std::vector<int64_t> expert_shape, int expert_dtype,
                      size_t placement_pattern_ptr,
                      std::vector<int64_t> placement_shape, int placement_dtype,
@@ -222,7 +222,7 @@ Placement::Placement(int rank, int world_size, int num_devices_per_host,
       num_devices_per_host_(num_devices_per_host), activations_(activations) {
 
     // Initialize components with new parameters
-    initialize_components(expert_mapping_ptr, placement_shape, placement_dtype,
+    initialize_components(selector_ptr, placement_shape, placement_dtype,
                           placement_pattern_ptr, max_redundant_per_expert,
                           max_num_deployed_expert, custom_moe_weights);
 

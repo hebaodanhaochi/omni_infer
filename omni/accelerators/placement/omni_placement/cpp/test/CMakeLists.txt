@@ -12,7 +12,6 @@ add_compile_options(-Wall -g)
 set(Python3_ROOT_DIR "/home/ma-user/anaconda3/envs/PyTorch-2.1.0")
 set(Python3_EXECUTABLE "/usr/bin/python")
 find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
-
 if(NOT Python3_FOUND)
     message(FATAL_ERROR "Python3 not found")
 endif()
@@ -22,36 +21,58 @@ set(PYTHON_INCLUDE_DIRS ${Python3_INCLUDE_DIRS})
 set(PYTHON_LIBRARIES ${Python3_LIBRARIES})
 set(PYTHON_LIBRARY_DIRS ${Python3_LIBRARY_DIRS})
 
+# 支持 Ascend 的动态路径（通过环境变量或候选路径）
+set(ASCEND_TOOLKIT_PATH $ENV{ASCEND_TOOLKIT_PATH})
+if(NOT ASCEND_TOOLKIT_PATH)
+    set(ASCEND_POSSIBLE_PATHS
+        "/usr/local/Ascend/latest/aarch64-linux"
+        "/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux"
+        "/usr/local/Ascend/ascend-toolkit/latest/arm64-linux"
+    )
+    foreach(PATH ${ASCEND_POSSIBLE_PATHS})
+        if(EXISTS "${PATH}/include/acl/acl.h")
+            set(ASCEND_TOOLKIT_PATH ${PATH})
+            message(STATUS "Found Ascend toolkit at: ${ASCEND_TOOLKIT_PATH}")
+            break()
+        endif()
+    endforeach()
+    if(NOT ASCEND_TOOLKIT_PATH)
+        message(FATAL_ERROR "Could not find acl/acl.h in any of the paths: ${ASCEND_POSSIBLE_PATHS}. "
+                            "Please set ASCEND_TOOLKIT_PATH environment variable or install the Ascend toolkit.")
+    endif()
+endif()
+
+# 检查 Ascend 头文件
+find_path(ASCEND_INCLUDE_DIR acl/acl.h HINTS ${ASCEND_TOOLKIT_PATH}/include)
+if(NOT ASCEND_INCLUDE_DIR)
+    message(FATAL_ERROR "Could not find acl/acl.h in ${ASCEND_TOOLKIT_PATH}/include. "
+                        "Please verify Ascend toolkit installation or set ASCEND_TOOLKIT_PATH correctly.")
+endif()
+
+# 检查 Ascend 库
+find_library(ASCEND_ASCENDCL_LIB ascendcl HINTS ${ASCEND_TOOLKIT_PATH}/lib64)
+find_library(ASCEND_HCCL_LIB hccl HINTS ${ASCEND_TOOLKIT_PATH}/lib64)
+if(NOT ASCEND_ASCENDCL_LIB OR NOT ASCEND_HCCL_LIB)
+    message(FATAL_ERROR "Could not find Ascend libraries (ascendcl or hccl) in ${ASCEND_TOOLKIT_PATH}/lib64. "
+                        "Please verify Ascend toolkit installation or set ASCEND_TOOLKIT_PATH correctly.")
+endif()
+
 # 包含目录
 include_directories(
     /usr/local/include/gtest
-    ${PYTHON_INCLUDE_DIRS} # 动态 Python 头文件路径
-    ${CMAKE_SOURCE_DIR}/../include # 项目相对路径
-    ${CMAKE_SOURCE_DIR}/.. # 项目根目录
+    ${PYTHON_INCLUDE_DIRS}
+    ${CMAKE_SOURCE_DIR}/../include
+    ${CMAKE_SOURCE_DIR}/..
+    ${ASCEND_INCLUDE_DIR}
 )
-
-# 支持 Ascend 的动态路径（通过环境变量或默认值）
-set(ASCEND_TOOLKIT_PATH $ENV{ASCEND_TOOLKIT_PATH})
-
-if(NOT ASCEND_TOOLKIT_PATH)
-    set(ASCEND_TOOLKIT_PATH "/usr/local/Ascend/latest/aarch64-linux")
-
-    # set(ASCEND_TOOLKIT_PATH "/usr/local/Ascend/ascend-toolkit/latest/arm64-linux")
-endif()
-
-include_directories(${ASCEND_TOOLKIT_PATH}/include)
-link_directories(${ASCEND_TOOLKIT_PATH}/lib64)
 
 # 查找 pybind11
 find_package(pybind11 QUIET)
-
 if(pybind11_FOUND)
     include_directories(${pybind11_INCLUDE_DIRS})
     message(STATUS "Found pybind11 via find_package: ${pybind11_INCLUDE_DIRS}")
 else()
-    # 尝试从 Python site-packages 获取 pybind11 路径
     if(NOT PYBIND11_INCLUDE_DIR)
-        # 使用 Python3_EXECUTABLE 获取 site-packages 路径
         execute_process(
             COMMAND ${Python3_EXECUTABLE} -c "import site; print(site.getsitepackages()[0])"
             OUTPUT_VARIABLE PYTHON_SITE_PACKAGES
@@ -59,15 +80,11 @@ else()
         )
         set(PYBIND11_INCLUDE_DIR "${PYTHON_SITE_PACKAGES}/pybind11/include")
     endif()
-
-    # 检查 pybind11 路径是否存在
     if(EXISTS "${PYBIND11_INCLUDE_DIR}/pybind11/pybind11.h")
         include_directories(${PYBIND11_INCLUDE_DIR})
         message(STATUS "Found pybind11 in site-packages: ${PYBIND11_INCLUDE_DIR}")
     else()
-        # 回退到已知的路径（基于 find / 结果）
         set(PYBIND11_FALLBACK_DIR "/usr/local/lib/python3.11/site-packages/pybind11/include")
-
         if(EXISTS "${PYBIND11_FALLBACK_DIR}/pybind11/pybind11.h")
             set(PYBIND11_INCLUDE_DIR ${PYBIND11_FALLBACK_DIR})
             include_directories(${PYBIND11_INCLUDE_DIR})
@@ -80,7 +97,8 @@ endif()
 
 # 链接目录
 link_directories(
-    ${PYTHON_LIBRARY_DIRS} # 动态 Python 库路径
+    ${PYTHON_LIBRARY_DIRS}
+    ${ASCEND_TOOLKIT_PATH}/lib64
 )
 
 # 链接的库
@@ -91,7 +109,7 @@ set(LIBS
     gmock_main
     pthread
     rt
-    ${Python3_LIBRARIES} # 动态 Python 库
+    ${Python3_LIBRARIES}
     ascendcl
     hccl
 )
@@ -117,6 +135,7 @@ add_executable(test_placement
     ../moe_weights.cpp
     ../expert_load_balancer.cpp
 )
+
 target_link_libraries(test_placement ${LIBS})
 
 # 输出调试信息
@@ -126,3 +145,6 @@ message(STATUS "Python3 Include Dirs: ${PYTHON_INCLUDE_DIRS}")
 message(STATUS "Python3 Libraries: ${PYTHON_LIBRARIES}")
 message(STATUS "Pybind11 Include Dir: ${PYBIND11_INCLUDE_DIR}")
 message(STATUS "Ascend Toolkit Path: ${ASCEND_TOOLKIT_PATH}")
+message(STATUS "Ascend Include Dir: ${ASCEND_INCLUDE_DIR}")
+message(STATUS "Ascend ascendcl Lib: ${ASCEND_ASCENDCL_LIB}")
+message(STATUS "Ascend hccl Lib: ${ASCEND_HCCL_LIB}")

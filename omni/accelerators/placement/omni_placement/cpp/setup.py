@@ -16,7 +16,7 @@ os.environ['ASCEND_TOOLKIT_PATH'] =  os.getenv('ASCEND_TOOLKIT_HOME', None)
 # 动态获取 Python 相关路径
 python_include_dir = sysconfig.get_path("include")  # Python 头文件路径
 python_lib_dir = sysconfig.get_path("stdlib")       # Python 标准库路径
-python_version = f"python3.9"  # 例如 "python3.11"
+python_version = f"python3.9"
 
 # 动态 include 和 library 目录
 include_dirs = [

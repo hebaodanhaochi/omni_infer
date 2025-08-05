@@ -79,7 +79,7 @@ class Placement {
     // Overloaded constructor for unit testing
     Placement(int rank, int world_size, int num_devices_per_host,
               ClusterActivation *activations,
-              size_t expert_mapping_ptr, // Used as selector_ptr
+              size_t selector_ptr, // Used as selector_ptr
               std::vector<int64_t> expert_shape, int expert_dtype,
               size_t placement_pattern_ptr,
               std::vector<int64_t> placement_shape, int placement_dtype,
