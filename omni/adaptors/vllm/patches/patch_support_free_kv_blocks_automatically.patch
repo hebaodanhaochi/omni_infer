@@ -1,5 +1,5 @@
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index 085f006cb..3a809bb1e 100644
+index 085f006cb..096755d64 100644
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
 @@ -860,6 +860,8 @@ class Scheduler(SchedulerInterface):
@@ -11,12 +11,14 @@ index 085f006cb..3a809bb1e 100644
  
              # P/D: update state for finished KV Transfers.
              self._update_from_kv_xfer_finished(model_runner_output)
-@@ -1061,3 +1063,26 @@ class Scheduler(SchedulerInterface):
+@@ -1061,3 +1063,28 @@ class Scheduler(SchedulerInterface):
              logger.debug("Finished sending KV transfer for request %s", req_id)
              if req_id in self.requests:
                  self._free_blocks(self.requests[req_id])
 +        
 +        # if a request is in finish status over 5 seconds, free the KV blocks automatically.
++        if self.vllm_config.kv_transfer_config is None:
++            return
 +        if self.vllm_config.kv_transfer_config.kv_role != "kv_producer":
 +            return
 +        ECLIPSE = 5
@@ -39,7 +41,7 @@ index 085f006cb..3a809bb1e 100644
 +                    )
 +                    self._free_blocks(req)
 diff --git a/vllm/v1/request.py b/vllm/v1/request.py
-index b4c845075..04f07d3e7 100644
+index b4c845075..69c132886 100644
 --- a/vllm/v1/request.py
 +++ b/vllm/v1/request.py
 @@ -80,6 +80,7 @@ class Request:
