@@ -344,8 +344,6 @@ class LLMDataDistManager:
         d_ser_ip = decode_server.server_ip
         d_clu_id = decode_cluster_id
 
-        p_start_rank = p_start_rank % 16
-
         if self.multi_rank_pull_kv:
             # for the case multi-node P instance, only the first node will register the link.
             # If the first node is not the current node, we skip the link registration.
