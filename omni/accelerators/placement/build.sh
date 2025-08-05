@@ -1,7 +1,7 @@
 #!/bin/bash
 
 START_DIR=$PWD
-SOURCE_ROOT="$(dirname "$(dirname "$(realpath "$0")")")"
+SOURCE_ROOT="$(dirname "$(realpath "$0")")"
 
 # Function to safely change directory
 safe_cd() {
@@ -29,7 +29,7 @@ check_dependencies() {
 install_gtest() {
     local GOOGLE_TEST_VERSION="googletest-1.16.0"
     echo "Installing Google Test ${GOOGLE_TEST_VERSION}"
-    local DEST="${SOURCE_ROOT}/omni/accelerators/placement/omni_planner/cpp/test/${GOOGLE_TEST_VERSION}"
+    local DEST="${SOURCE_ROOT}/omni_planner/cpp/test/${GOOGLE_TEST_VERSION}"
 
     # 如果目录存在，先删除以强制重新安装
     if [ -d "$DEST" ]; then
@@ -55,13 +55,13 @@ install_gtest() {
     }
     echo -e "\033[32mGoogle Test installed to /usr/local successfully\033[0m"
 
-    safe_cd "${SOURCE_ROOT}/omni/accelerators/placement/omni_planner/cpp/test"
+    safe_cd "${SOURCE_ROOT}/omni_planner/cpp/test"
 }
 
 # Function to build the C++ library
 setup_omni_planner_clib() {
     echo "Setting up omni_planner C++ library"
-    safe_cd "${SOURCE_ROOT}/omni/accelerators/placement/omni_planner/cpp"
+    safe_cd "${SOURCE_ROOT}/omni_planner/cpp"
 
     python3 setup.py build_ext --inplace || {
         echo -e "\033[31mError: Failed to build extension\033[0m"
@@ -72,7 +72,7 @@ setup_omni_planner_clib() {
 
 # Function to pip install omni_planner
 pip_install_omni_planner_whl() {
-    safe_cd "${SOURCE_ROOT}/omni/accelerators/placement"
+    safe_cd "${SOURCE_ROOT}"
     pip install -e . || {
         echo -e "\033[31mError: Failed to pip install omni_planner\033[0m"
         exit 1
@@ -85,7 +85,7 @@ run_cpp_unittest() {
     local clean_flag="$1"
 
     echo "Running C++ tests"
-    safe_cd "${SOURCE_ROOT}/omni/accelerators/placement/omni_planner/cpp/test"
+    safe_cd "${SOURCE_ROOT}/omni_planner/cpp/test"
 
     install_gtest
     cmake .
@@ -114,7 +114,7 @@ run_cpp_unittest() {
 run_pytest() {
     local TEST_LIST="tests/test_moe_weights.py tests/test_ada_router_optimizer.py"
     echo "Running Python tests: $TEST_LIST"
-    safe_cd "${SOURCE_ROOT}/omni/accelerators/placement"
+    safe_cd "${SOURCE_ROOT}"
 
     # Check if test files exist
     for test_file in $TEST_LIST; do
@@ -137,7 +137,7 @@ check_dependencies
 source ~/.bashrc
 
 # Change to placement directory
-safe_cd "${SOURCE_ROOT}/omni/accelerators/placement"
+safe_cd "${SOURCE_ROOT}"
 
 if [ "$1" = "clean" ]; then
     setup_omni_planner_clib
