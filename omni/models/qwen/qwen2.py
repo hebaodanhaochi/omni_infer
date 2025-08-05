@@ -338,7 +338,7 @@ class Qwen2Model(nn.Module):
 
         attn_metadata = get_forward_context().attn_metadata
         if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache and self.tp_size > 1:
-            hidden_states, residual = self.forward_layers_prefill_microbatch_tp8_allreduce(positions, hidden_states, residual, kv_caches, cos, sin)
+            hidden_states, residual = self.forward_layers_prefill_microbatch_allreduce(positions, hidden_states, residual, kv_caches, cos, sin)
         else:
             hidden_states, residual = self.forward_layers(positions, hidden_states, residual, kv_caches, cos, sin)
 
@@ -350,7 +350,7 @@ class Qwen2Model(nn.Module):
         hidden_states, _ = self.norm(hidden_states, residual, y_transform=None)
         return hidden_states
 
-    def forward_layers_prefill_microbatch_tp8_allreduce(self, positions, hidden_states, residual, kv_caches, cos, sin):
+    def forward_layers_prefill_microbatch_allreduce(self, positions, hidden_states, residual, kv_caches, cos, sin):
         n_tokens = hidden_states.shape[0]
         if n_tokens % 2 == 0:
             split_sizes = [n_tokens // 2, n_tokens // 2]
@@ -395,12 +395,10 @@ class Qwen2Model(nn.Module):
             hidden_states_mb0_handle.wait()
             hidden_states_mb0, residual_mb0 = layer.post_attention_layernorm(hidden_states_mb0, residual_mb0)
             hidden_states_mb0 = layer.mlp(hidden_states_mb0, x_transform=None, reduce_type=None, is_prefill=True)
-            hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().all_reduce_async(hidden_states_mb0)
 
             hidden_states_mb1_handle.wait()
             hidden_states_mb1, residual_mb1 = layer.post_attention_layernorm(hidden_states_mb1, residual_mb1)
             hidden_states_mb1 = layer.mlp(hidden_states_mb1, x_transform=None, reduce_type=None, is_prefill=True)
-            hidden_states_mb1, hidden_states_mb1_handle = get_tp_group().all_reduce_async(hidden_states_mb1)
 
         hidden_states_mb0_handle.wait()
         hidden_states_mb1_handle.wait()
