@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+
 enum class OperationType {
     SWAP = 0,
     ADD = 1,
@@ -35,6 +36,15 @@ struct ChangeInstruction {
     int prior;                  // Instruction priority
     int round = 1; // Generation round per layer: from 1 to max_slots_per_rank
     int batch = 0; // Transfer batch
+    int layer_idx; // 层索引
+    OperationType type;         // 操作类型：SWAP、ADD、REMOVE
+    int source_rank;            // 源 rank
+    int source_expert_id;       // 源专家 ID
+    int source_global_position; // 源全局位置
+    int target_rank;            // 目标 rank
+    int target_expert_id;       // 目标专家 ID
+    int target_global_position; // 目标全局位置
+    int prior;                  // 指令优先级
     bool operator<(const ChangeInstruction &other) const {
         return prior < other.prior;
     }
@@ -64,28 +74,18 @@ struct ExpertInformation {
     int total_count;     // Total occurrences of this expert in the layer
 };
 
-// 修改后的 generate_bucket_balanced_placement 返回类型
-struct BucketBalancedResult {
-    std::vector<ChangeInstruction> instructions;
-    std::vector<int> placement;
-    std::vector<std::pair<ChangeInstruction, int>> instruction_depths;
-};
-
-// expert_load_balancer.h
+// 每层的调试信息结构体
 struct LayerDebugInfo {
     int layer_idx;
-    std::vector<int> input_placement;
-    std::vector<int64_t> input_activations;
-    std::vector<int> initial_placement;
-    std::vector<int> optimized_placement;
-    std::vector<int> output_placement;
-    std::vector<ChangeInstruction> instructions;
-    std::vector<ChangeInstruction> adjustment_instructions;
-    std::vector<std::tuple<double, int, ChangeInstruction>>
-        candidate_adjustments;
-    std::vector<std::pair<ChangeInstruction, int>>
-        instruction_depths; // 新增：存储指令和深度
-    int total_diff_count;
+    std::vector<int> input_placement;            // 输入 Placement
+    std::vector<int64_t> input_activations;      // 输入激活值
+    std::vector<int> initial_placement;          // 初始 Placement (f)
+    std::vector<int> optimized_placement;        // 优化 Placement (g)
+    std::vector<int> output_placement;           // 输出 Placement
+    std::vector<ChangeInstruction> instructions; // 指令列表
+    std::vector<int> instruction_batches;        // 每条指令的 batch 值
+    std::vector<std::tuple<double, std::vector<int>, int>>
+        candidate_placements; // (ratio, placement, budget)
 };
 
 class ExpertLoadBalancer {
@@ -93,7 +93,7 @@ class ExpertLoadBalancer {
     // 构造函数，初始化优化器参数
     ExpertLoadBalancer(int num_layers, int num_ranks, int num_experts_per_rank,
                        int num_redundant_per_rank, int expert_redundant_limit,
-                       int rank);
+                       int rank = 0);
 
     // 主优化函数，返回优化指令
     std::vector<ChangeInstruction> optimize_and_generate_instructions(
@@ -155,6 +155,12 @@ class ExpertLoadBalancer {
                              int num_experts) {
         return compute_expert_loads(experts, num_experts);
     }
+    std::vector<int> get_allocate_expert_deployments(
+        const std::unordered_map<int, double> &expert_loads, int num_experts,
+        int budget_limit, int expert_redundant_limit) {
+        return allocate_expert_deployments(
+            expert_loads, num_experts, budget_limit, expert_redundant_limit);
+    }
     std::vector<int64_t> get_compute_expert_total_activations(
         const std::vector<std::vector<ExpertInformation>> &layer_experts,
         int num_layers, int num_ranks, int num_experts_per_rank) {
@@ -178,6 +184,26 @@ class ExpertLoadBalancer {
                                         num_ranks, max_slots_per_rank,
                                         num_experts);
     }
+    std::vector<int> get_generate_layer_placement(
+        const std::vector<std::vector<ExpertInformation>> &layer_experts,
+        int layer_idx, int num_ranks, int num_experts_per_rank,
+        int num_redundant_per_rank, int expert_redundant_limit,
+        int budget_limit) {
+        return generate_layer_placement(
+            layer_experts, layer_idx, num_ranks, num_experts_per_rank,
+            num_redundant_per_rank, expert_redundant_limit, budget_limit);
+    }
+    std::vector<int> get_select_best_layer_placement(
+        const std::vector<std::vector<ExpertInformation>> &layer_experts,
+        const std::vector<int> &input_placement,
+        const std::vector<int64_t> &input_activations, int layer_idx,
+        int num_ranks, int num_experts_per_rank, int num_redundant_per_rank,
+        int expert_redundant_limit) {
+        return select_best_layer_placement(
+            layer_experts, input_placement, input_activations, layer_idx,
+            num_ranks, num_experts_per_rank, num_redundant_per_rank,
+            expert_redundant_limit);
+    }
     std::vector<ExpertInformation> get_extract_layer_expert_info(
         const std::vector<int> &placement,
         const std::vector<int64_t> &activations, int layer_idx, int num_ranks,
@@ -195,38 +221,27 @@ class ExpertLoadBalancer {
             placement, activations, num_layers, num_ranks, num_experts_per_rank,
             num_redundant_per_rank, expert_redundant_limit);
     }
-    bool get_validate_expert_counts(const std::vector<int> &placement,
-                                    int num_ranks, int max_slots_per_rank,
-                                    int num_experts_per_rank,
-                                    int num_redundant_per_rank, int layer_idx) {
-        return validate_expert_counts(placement, num_ranks, max_slots_per_rank,
-                                      num_experts_per_rank,
-                                      num_redundant_per_rank, layer_idx);
-    }
-
-    void print_debug_info(
-        const std::vector<LayerDebugInfo> &layer_info, bool enable_debug,
-        const std::chrono::high_resolution_clock::time_point &start_time = {});
-
-    // 新增：simulate_adjusted_placement_ratio 的公共接口
-    double get_simulate_adjusted_placement_ratio(
-        const std::vector<int> &placement,
+    std::pair<double, std::vector<int>> get_distribute_experts_to_ranks(
         const std::unordered_map<int, double> &expert_loads,
-        const std::vector<int> &remaining_hot_ranks, double avg_load,
-        int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts) {
-        return simulate_adjusted_placement_ratio(
-            placement, expert_loads, remaining_hot_ranks, avg_load, layer_idx,
-            num_ranks, max_slots_per_rank, num_experts);
+        const std::vector<int> &deployments, int num_ranks, int num_experts,
+        int max_slots_per_rank, int current_experts_per_rank, int layer_idx) {
+        return distribute_experts_to_ranks(expert_loads, deployments, num_ranks,
+                                           num_experts, max_slots_per_rank,
+                                           current_experts_per_rank, layer_idx);
     }
 
-    BucketBalancedResult get_generate_bucket_balanced_placement(
-        const std::vector<int> &layer_placement,
-        const std::vector<int64_t> &layer_activations, int layer_idx,
-        int num_ranks, int num_experts_per_rank) {
-        return generate_bucket_balanced_placement(
-            layer_placement, layer_activations, layer_idx, num_ranks,
-            num_experts_per_rank);
+    // 修改：生成每层的指令并返回 tmp_placement
+    std::pair<std::vector<ChangeInstruction>, std::vector<int>>
+    get_generate_layer_instructions(std::vector<int> &current_f,
+                                    const std::vector<int> &g, int layer_idx,
+                                    int num_ranks, int max_slots_per_rank,
+                                    int num_experts) {
+        return generate_layer_instructions(current_f, g, layer_idx, num_ranks,
+                                           max_slots_per_rank, num_experts);
     }
+
+    void print_debug_info(const std::vector<LayerDebugInfo> &layer_info,
+                          bool enable_debug = true);
 
   private:
     // 数据成员
@@ -236,10 +251,8 @@ class ExpertLoadBalancer {
     int num_experts_per_rank_;
     int num_redundant_per_rank_;
     int expert_redundant_limit_;
-    int comm_limit_;                    // 每卡通信次数上限
-    std::vector<int> rank_comm_counts_; // 每卡通信次数
 
-    // 私有成员函数
+    // 私有成员函数（保留必要函数，移除不需要的函数）
     std::vector<std::set<int>>
     compute_rank_sets(const std::vector<int> &placement, int num_ranks,
                       int max_slots_per_rank);
@@ -287,71 +300,36 @@ class ExpertLoadBalancer {
     std::unordered_map<int, double>
     compute_expert_loads(const std::vector<ExpertInformation> &experts,
                          int num_experts);
-
-    bool validate_expert_counts(const std::vector<int> &placement,
-                                int num_ranks, int max_slots_per_rank,
-                                int num_experts_per_rank,
-                                int num_redundant_per_rank, int layer_idx);
-
-    // 新增：辅助函数，寻找两个 buckets 间的最佳交换对
-    std::optional<std::pair<int, int>>
-    find_best_swap(std::vector<int> &placement1,
-                   std::vector<int64_t> &activations1,
-                   std::vector<int> &placement2,
-                   std::vector<int64_t> &activations2, int max_slots_per_rank);
-
-    void buck_balance(
-        std::vector<int> &placement, std::vector<int64_t> &activations,
-        int left, int right, int layer_idx, int max_slots_per_rank,
-        int num_ranks,
-        std::vector<std::pair<ChangeInstruction, int>> &instruction_depths,
-        int depth = 0);
-
-    BucketBalancedResult generate_bucket_balanced_placement(
-        const std::vector<int> &layer_placement,
-        const std::vector<int64_t> &layer_activations, int layer_idx,
-        int num_ranks, int num_experts_per_rank);
-
-    // 新增：模拟调整后的排布比率，排除未优化的最热 rank
-    double simulate_adjusted_placement_ratio(
-        const std::vector<int> &placement,
+    std::vector<int> allocate_expert_deployments(
+        const std::unordered_map<int, double> &expert_loads, int num_experts,
+        int budget_limit, int expert_redundant_limit);
+    std::pair<double, std::vector<int>> distribute_experts_to_ranks(
         const std::unordered_map<int, double> &expert_loads,
-        const std::vector<int> &remaining_hot_ranks, double avg_load,
-        int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts);
-
-    // 修改后的 generate_constrained_placement 声明
-    std::vector<int> generate_constrained_placement(
+        const std::vector<int> &deployments, int num_ranks, int num_experts,
+        int max_slots_per_rank, int current_experts_per_rank, int layer_idx);
+    std::vector<int> generate_layer_placement(
+        const std::vector<std::vector<ExpertInformation>> &layer_experts,
+        int layer_idx, int num_ranks, int num_experts_per_rank,
+        int num_redundant_per_rank, int expert_redundant_limit,
+        int budget_limit);
+    std::vector<int> select_best_layer_placement(
         const std::vector<std::vector<ExpertInformation>> &layer_experts,
         const std::vector<int> &input_placement,
         const std::vector<int64_t> &input_activations, int layer_idx,
         int num_ranks, int num_experts_per_rank, int num_redundant_per_rank,
-        int expert_redundant_limit, int diff_limit,
-        std::vector<ChangeInstruction> &instructions,
-        std::vector<std::tuple<double, int, ChangeInstruction>>
-            &candidate_adjustments);
+        int expert_redundant_limit);
 
-    std::vector<std::tuple<int, int, int, int, int, int, int, double, int,
-                           ChangeInstruction>>
-    find_next_candidate(std::vector<int> &g, int layer_idx,
-                        std::vector<double> &rank_loads,
-                        std::unordered_map<int, double> &expert_loads,
-                        std::unordered_map<int, int> &expert_deployments,
-                        std::unordered_map<int, int> &expert_counts,
-                        std::vector<int> &rank_expert_counts,
-                        std::vector<int> &rank_comm_counts, int num_ranks,
-                        int max_slots_per_rank, int num_experts,
-                        int num_experts_per_rank, int num_redundant_per_rank,
-                        int expert_redundant_limit, int comm_limit,
-                        int total_diff_count, int diff_limit);
+    std::pair<std::vector<ChangeInstruction>, std::vector<int>>
+    generate_layer_instructions(std::vector<int> &current_f,
+                                const std::vector<int> &g, int layer_idx,
+                                int num_ranks, int max_slots_per_rank,
+                                int num_experts);
 
     void print_placement(const std::vector<int> &placement, int layer_idx,
                          const std::string &label);
-    void print_instruction(const ChangeInstruction &instr, int depth = -1);
+    void print_instruction(const ChangeInstruction &instr);
     void print_activations(const std::vector<int64_t> &activations,
                            int layer_idx);
-
-    // 新增：transfer 函数，用于对指令进行优先级排序
-    void transfer(std::vector<ChangeInstruction> &changeInstructions);
 };
 
 #endif // EXPERT_LOAD_BALANCER_H
