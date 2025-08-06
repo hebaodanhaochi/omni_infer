@@ -182,7 +182,7 @@ class LLMDataDistConnector(KVConnectorBase_V1):
                       **kwargs) -> None:
         if self.connector_worker is None:
             raise RuntimeError("self.connector_worker cannot be None")
-        if not isinstance(self._connector_metadata, Union(DatadistConnectorMetadata, DatadistConnectorMetadataPrefill)):
+        if not isinstance(self._connector_metadata, Union[DatadistConnectorMetadata, DatadistConnectorMetadataPrefill]):
             raise RuntimeError("self._connector_metadata must be an instance of DatadistConnectorMetadata or DatadistConnectorMetadataPrefill")
         self.connector_worker.start_load_kv(self._connector_metadata)
 
