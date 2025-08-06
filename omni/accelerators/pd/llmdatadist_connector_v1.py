@@ -50,7 +50,7 @@ logger = init_logger(__name__)
 # This variable should not be set separately unless specifically required for this scenario.
 VLLM_LLMDATADIST_ZMQ_PORT = int(os.environ.get("VLLM_LLMDATADIST_ZMQ_PORT", "5568"))
 thread_dump_path = os.environ.get("VLLM_THREAD_DUMP_PATH", "/tmp/vllm_thread_info")
-ECLIPSE_TIME = 5  # seconds, use to free blocks when the request is finished for a long time 
+BLOCK_RELEASE_DELAY = 5  # seconds, use to free blocks when the request is finished for a long time 
 
 from omni.accelerators.pd.llmdatadist_manager import LLMDataDistManager, LLMDataDistConfig
 
@@ -308,10 +308,10 @@ class PrefillConnectorWorker:
                     {req_id: meta.finish_time for req_id, meta in metadata.requests.items()}
                 )
                 current_time = time.monotonic()
-                # Identify requests whose finish time exceeds ECLIPSE_TIME
+                # Identify requests whose finish time exceeds BLOCK_RELEASE_DELAY
                 out_date_reqs = []
                 for req_id, finish_time in self.requests_finish_time.items():
-                    if current_time - finish_time > ECLIPSE_TIME:
+                    if current_time - finish_time > BLOCK_RELEASE_DELAY:
                         out_date_reqs.append(req_id)
                     else:
                         # Since the dict is ordered by finish_time, we can break early
@@ -735,7 +735,7 @@ class DecodeConnectorWorker:
         except Exception as e:
             logger.error(f"Failed to send reqest_id {json_data} to prefill: {e}")
 
-    def get_finished(self) -> tuple[set[str], set[str]]:
+    def get_finished(self, metadata: DatadistConnectorMetadata) -> tuple[set[str], set[str]]:
         # for decode size, done_sending is no need
         all_done_sending: set[str] = set()
         with self._transfer_lock:
