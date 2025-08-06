@@ -331,7 +331,8 @@ class PrefillConnectorWorker:
                     logger.debug(f"Get_finished: request {req_id}")
                     all_done_sending.add(req_id)
                     # if the request's kv has been received, remove it from requests_finish_time
-                    del self.requests_finish_time[req_id]
+                    if req_id in self.requests_finish_time:
+                        del self.requests_finish_time[req_id]
                 self.receive_req_list.clear()
 
         return all_done_sending, all_done_recving
