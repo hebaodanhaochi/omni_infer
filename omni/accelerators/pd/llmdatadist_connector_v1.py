@@ -50,7 +50,7 @@ logger = init_logger(__name__)
 # This variable should not be set separately unless specifically required for this scenario.
 VLLM_LLMDATADIST_ZMQ_PORT = int(os.environ.get("VLLM_LLMDATADIST_ZMQ_PORT", "5568"))
 thread_dump_path = os.environ.get("VLLM_THREAD_DUMP_PATH", "/tmp/vllm_thread_info")
-BLOCK_RELEASE_DELAY = 5  # seconds, use to free blocks when the request is finished for a long time 
+BLOCK_RELEASE_DELAY = 30  # seconds, use to free blocks when the request is finished for a long time 
 
 from omni.accelerators.pd.llmdatadist_manager import LLMDataDistManager, LLMDataDistConfig
 
