@@ -441,7 +441,7 @@ ngx_http_pd_score_prefill_strategy(ngx_http_request_t *r,
         }
         pd_shm->running_requests_P[i].id_ptr = pdata;
         pd_shm->running_requests_P[i].inque_time = now;
-        pd_shm->running_requests_P[i]->request_length = (ngx_uint_t)r->request_length;
+        pd_shm->running_requests_P[i].request_length = (ngx_uint_t)r->request_length;
         
         ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                       "[PDScore-PREFILL] request %p add to queue", pdata);
@@ -484,18 +484,17 @@ ngx_http_pd_score_decode_strategy(ngx_http_request_t *r,
 
     ngx_shmtx_lock(&shpool->mutex);
 
-    ngx_uint_t filtered_req_lengths[MAX_TOTAL_ACTIVE_REQS];
+    ngx_uint_t filtered_req_lengths[MAX_PREDICT_REQS + 1];
 
     ngx_uint_t filtered_count = pd_shm->total_active_request_count < MAX_PREDICT_REQS ?
                                 pd_shm->total_active_request_count : MAX_PREDICT_REQS;
     ngx_uint_t j = 0;
     for (j = 0; j < filtered_count; j++) {
-        filtered_req_lengths[j] = pd_shm->running_requests_P[j].request_lengths;
+        filtered_req_lengths[j] = pd_shm->running_requests_P[j].request_length;
     }
-    filtered_req_lengths[pd_shm->total_active_request_count] =
-        (ngx_uint_t)r->request_length;
-    qsort(filtered_req_lengths, filtered_count, sizeof(ngx_uint_t), cmp_desc);
-    for (j = 0; j < filtered_count; j++) {
+    filtered_req_lengths[filtered_count] = (ngx_uint_t)r->request_length;
+    qsort(filtered_req_lengths, filtered_count + 1, sizeof(ngx_uint_t), cmp_desc);
+    for (j = 0; j < filtered_count + 1; j++) {
         ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                       "sorted filtered_req_lengths[%ui]: %ui", j,
                       filtered_req_lengths[j]);
