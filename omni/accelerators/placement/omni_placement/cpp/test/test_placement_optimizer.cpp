@@ -32,6 +32,8 @@ class PlacementOptimizerTest : public ::testing::Test {
     const int max_redundant_per_expert = 2;
     const int64_t max_activation_count = 1000000;
     const int activation_window_size = 10;
+    const std::string pattern_file =
+        "./test_data/test_placement_pattern_for_optimizer.txt";
 
     void SetUp() override {
         // 1. Initialize ACL and NPU device context (required for unit tests)
@@ -40,13 +42,15 @@ class PlacementOptimizerTest : public ::testing::Test {
         aclrtCreateContext(&context, 0);
         aclrtSetCurrentContext(context);
 
-        // 2. Initialize a simplified PlacementMapping
-        // Note: The constructor call here is a simplified version based on the
-        // header file. In actual tests, we need a way to successfully create
-        // the object. We use a test file to simulate a valid pattern.
-        const std::string pattern_file =
-            "./test_data/test_placement_pattern_for_optimizer.txt";
-        // Create a dummy selector tensor, as the constructor requires it
+        // 2. Create placement pattern file
+        std::ofstream pattern_file_stream(pattern_file);
+        pattern_file_stream << world_size << " " << num_layers << " "
+                            << num_experts << std::endl;
+        pattern_file_stream << "1 1 0 0" << std::endl; // Rank 0: experts 0, 1
+        pattern_file_stream << "0 0 1 1" << std::endl; // Rank 1: experts 2, 3
+        pattern_file_stream.close();
+
+        // 3. Initialize a simplified PlacementMapping
         size_t selector_len = num_layers * num_experts;
         void *selector_ptr_hbm;
         aclrtMalloc(&selector_ptr_hbm, selector_len * sizeof(int32_t),
@@ -55,7 +59,7 @@ class PlacementOptimizerTest : public ::testing::Test {
             pattern_file, rank, num_devices_per_host, max_redundant_per_expert,
             num_deploy_experts, 0, {}, (size_t)selector_ptr_hbm);
 
-        // 3. Initialize a simplified ClusterActivation
+        // 4. Initialize a simplified ClusterActivation
         size_t npu_count_len = num_layers * num_deploy_experts_per_rank;
         void *npu_count_ptr_hbm;
         aclrtMalloc(&npu_count_ptr_hbm, npu_count_len * sizeof(int64_t),
@@ -68,7 +72,7 @@ class PlacementOptimizerTest : public ::testing::Test {
             world_size, rank);
         cluster_activation->set_params(num_experts);
 
-        // 4. Initialize PlacementOptimizer
+        // 5. Initialize PlacementOptimizer
         optimizer =
             new PlacementOptimizer(placement_mapping, cluster_activation);
     }
@@ -77,6 +81,7 @@ class PlacementOptimizerTest : public ::testing::Test {
         delete optimizer;
         delete cluster_activation;
         delete placement_mapping;
+        remove(pattern_file.c_str());
         aclrtResetDevice(0);
         aclFinalize();
     }
@@ -84,10 +89,9 @@ class PlacementOptimizerTest : public ::testing::Test {
 
 // Test the core optimization logic
 TEST_F(PlacementOptimizerTest, OptimizeSimpleImbalance) {
-    // Based on test_placement_pattern_for_optimizer.txt and
-    // test_activations.txt, manually construct input layout: Rank 0: pos 0
-    // (expert 0), pos 1 (expert 1), pos 2 (empty, -1) Rank 1: pos 3 (expert 2),
-    // pos 4 (expert 3), pos 5 (empty, -1)
+    // Based on the generated pattern:
+    // Rank 0: pos 0 (expert 0), pos 1 (expert 1), pos 2 (empty, -1)
+    // Rank 1: pos 3 (expert 2), pos 4 (expert 3), pos 5 (empty, -1)
     std::vector<int> placement = {0, 1, -1, 2, 3, -1};
 
     // Activation values: expert 0 is very hot, causing imbalanced load
@@ -121,19 +125,21 @@ TEST_F(PlacementOptimizerTest, OptimizeSimpleImbalance) {
 // Modified test case: Indirectly verify extract_input_data method by calling
 // optimize()
 TEST_F(PlacementOptimizerTest, ExtractInputDataThroughOptimize) {
-    // 1. Preparation: Populate ClusterActivation state using test file
-    // `collect_from_txt` is a convenient test interface to directly load
-    // activation data
-    cluster_activation->collect_from_txt(
-        "./test_data/test_activations_for_extract.txt");
+    // 1. Preparation: Populate ClusterActivation state
+    // Note: Since test_activations_for_extract.txt is not used, simulate the
+    // same activation data directly
+    std::vector<int64_t> activations = {1000, 50, 0, 20, 30, 0};
+    size_t npu_count_len = num_layers * num_deploy_experts_per_rank;
+    aclrtMemcpy(cluster_activation->get_npu_count().get_data_ptr(),
+                npu_count_len * sizeof(int64_t), activations.data(),
+                npu_count_len * sizeof(int64_t), ACL_MEMCPY_HOST_TO_DEVICE);
 
     // 2. Execution: Call parameterless optimize(), which internally calls
     // extract_input_data
     std::vector<ChangeInstruction> instructions = optimizer->optimize();
 
     // 3. Verify results match expectations for manual input (indirectly
-    // verifying extract_input_data correctness) Expected: Same result as
-    // OptimizeSimpleImbalance for activations and placement
+    // verifying extract_input_data correctness)
     ASSERT_EQ(instructions.size(), 1);
 
     const auto &instr = instructions[0];
@@ -194,6 +200,7 @@ TEST_F(PlacementOptimizerTest, OptimizeMultipleHotExperts) {
     ASSERT_EQ(instructions.size(), 0);
 }
 
+// Test case: Verify optimization for duplicate experts
 TEST_F(PlacementOptimizerTest, OptimizeInvalidPlacementDuplicateExperts) {
     std::vector<int> placement = {0, 1, -1, 2, 0, 3}; // Duplicate expert 0
     std::vector<int64_t> activations = {1000, 50, 0, 20, 30, 0};

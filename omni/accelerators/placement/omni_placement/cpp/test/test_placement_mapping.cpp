@@ -213,6 +213,14 @@ class PlacementMappingComplexTest : public PlacementMappingTest {
             max_redundant_per_expert_, num_deploy_experts_, 0, {},
             (size_t)selector_ptr_hbm_);
     }
+
+    void TearDown() override {
+        delete pm_;
+        aclrtFree(selector_ptr_hbm_);
+        remove(pattern_filename_.c_str()); // Delete the complex pattern file
+        aclrtResetDevice(0);
+        aclFinalize();
+    }
 };
 
 TEST_F(PlacementMappingComplexTest, GetRedundantCountComplex) {
