@@ -71,9 +71,6 @@ class LLMDataDistConfig:
         self.global_rank_table = GlobalRankTable(ranktable_config)
         self.local_group = self.global_rank_table.find_group_by_local_info(LocalInfo(ranktable_config))
 
-        self.local_info = LocalInfo()
-        self.global_rank_table = GlobalRankTable()
-
         kv_role_tmp = self.kv_transfer_config.kv_role
         server_role_tmp = self.global_rank_table.get_server_role(self.local_group.group_id)
 
