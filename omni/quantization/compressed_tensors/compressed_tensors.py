@@ -223,8 +223,8 @@ class AscendCompressedTensorsConfig(CompressedTensorsConfig):
     @classmethod
     def override_quantization_method(cls, hf_quant_cfg,
                                      user_quant) -> Optional[str]:
-        if torch.npu.is_available():
-            return ASCEND_COMPRESSED_TENSORS
+        # if torch.npu.is_available():
+        #     return ASCEND_COMPRESSED_TENSORS
         return None
 
     def get_moe_method(self, prefix):

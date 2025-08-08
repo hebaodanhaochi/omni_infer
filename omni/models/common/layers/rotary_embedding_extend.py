@@ -62,7 +62,7 @@ class RotaryEmbedding(torch.nn.Module):
         sin = torch.sin(emb).to(dtype=torch.get_default_dtype())
 
         return cos, sin
-    
+
     @staticmethod
     def compute_inv_freq(base: Union[int, float], rotary_dim: int) -> torch.Tensor:
         """Compute the inverse frequency."""
@@ -76,6 +76,12 @@ class RotaryEmbedding(torch.nn.Module):
         x_new = torch.cat((-x2, x1), dim=-1)
         output = cos * x + sin * x_new
         return output
+
+    def get_cos_sin(self, positions: torch.Tensor, offsets: Optional[torch.Tensor] = None):
+        positions = torch.add(positions, offsets) if offsets is not None else positions
+        cos = self.cos[positions].view(-1, self.cos.shape[-1])
+        sin = self.sin[positions].view(-1, self.sin.shape[-1])
+        return cos, sin
 
     def forward(self, position_ids, query, key, cos, sin):
         """

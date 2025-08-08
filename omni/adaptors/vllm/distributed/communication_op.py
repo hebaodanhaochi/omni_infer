@@ -3,9 +3,9 @@
 
 import torch
 import torchair as tng
-from typing import Optional
-from vllm.distributed import get_tp_group
-    
+from typing import Optional, List
+from vllm.distributed import get_tp_group, get_dp_group, get_ep_group
+
 from omni.adaptors.vllm.distributed.parallel_state import (
     get_world_group_from_list,
     get_local_group_from_list,
@@ -268,3 +268,38 @@ def all_gather_round_pipeline(input_: torch.Tensor, idx: int, node_rank: int, di
 
 def all_to_all_local(input_: torch.Tensor, idx: int) -> torch.Tensor:
     return get_local_group_from_list(idx).all_to_all(input_)
+
+
+def expert_parallel_reduce_scatter(input_: torch.Tensor) -> torch.Tensor:
+    """Reduce-scatter the input tensor across model parallel group."""
+    return get_ep_group().reduce_scatter(input_)
+
+
+def expert_parallel_reduce_scatter_v(output_: torch.Tensor, input_list_: List[torch.Tensor]) -> None:
+    """Reduce-scatter the input tensor across model parallel group."""
+    return get_ep_group().reduce_scatter_v(output_, input_list_)
+
+
+def expert_parallel_all_gather(input_: torch.Tensor, dim = -1) -> torch.Tensor:
+    """All-gather the input tensor across model parallel group."""
+    return get_ep_group().all_gather(input_, dim)
+
+
+def expert_parallel_all_gather_v(output_list_: List[torch.Tensor], input_: torch.Tensor) -> None:
+    """All-gather the input tensor across model parallel group."""
+    return get_ep_group().all_gather_v(output_list_, input_)
+
+
+def module_parallel_reduce_scatter(input_: torch.Tensor, module_name: str) -> torch.Tensor:
+    """Reduce-scatter the input tensor within the module parallel group."""
+    return get_tp_group().reduce_scatter(input_)
+
+
+def module_parallel_x_all_gather(input_: torch.Tensor, module_name: str, dim = -1) -> torch.Tensor:
+    """All-gather the input tensor within the module x transform parallel group."""
+    return get_tp_group().all_gather(input_, dim)
+
+
+def module_parallel_x_all_to_all(input_: torch.Tensor, module_name: str, transpose: bool = True) -> torch.Tensor:
+    """All-to-all the input tensor within the module x transform parallel group."""
+    return get_tp_group().all_to_all(input_, transpose=transpose)
