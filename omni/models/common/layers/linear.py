@@ -31,6 +31,9 @@ from vllm.distributed import (
 )
 
 from omni.adaptors.vllm.distributed.communication_op import mla_tensor_model_parallel_reduce_scatter
+from omni.adaptors.vllm.distributed.communication_op import (module_parallel_reduce_scatter,
+                                                             module_parallel_x_all_gather,
+                                                             module_parallel_x_all_to_all)
 from omni.adaptors.vllm.distributed.parallel_state import (
     get_mlp_tp_group,
     get_o_proj_tp_group,
@@ -899,6 +902,12 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
               module_name: Optional[str] = "",
               x_transform: Optional[str] = None,
               is_prefill: Optional[bool] = True) -> torch.Tensor:
+        
+        if x_transform == "AG":
+            x = module_parallel_x_all_gather(x, module_name, dim=0)
+        elif x_transform == "A2A":
+            x = module_parallel_x_all_to_all(x, module_name)
+
         if bias is not None:
             # return F.linear(x, layer.weight, bias)
             return torch.addmm(bias, x, layer.weight)
@@ -1011,6 +1020,8 @@ class RowParallelFlashCommLinear(FlashCommLinearBase):
         if self.tp_size > 1:
             if reduce_type == "AR":
                 output = tensor_model_parallel_all_reduce(output_parallel)
+            elif reduce_type == "RS":
+                output = module_parallel_reduce_scatter(output_parallel, self.prefix)
             else:
                 output = output_parallel
         else:
