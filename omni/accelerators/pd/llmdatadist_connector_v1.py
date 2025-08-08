@@ -432,25 +432,6 @@ class DecodeConnectorWorker:
         self._pull_kv_lock = threading.Lock()
         self.queues = {} # cluster_id -> queue.Queue
         self.threads = {} # cluster_id -> threading.Thread
-        if not self.multi_rank_pull_kv:
-            if self.multi_thread_pull_kv:
-                num_threads = int(os.environ.get("PREFILL_POD_NUM", "1"))
-                for pod_idx in range(num_threads):
-                    cluster_id = 16 * pod_idx  # Use 16 as the base for cluster_id
-                    with self._pull_kv_lock:
-                        q = queue.Queue()
-                        self.queues[cluster_id] = q
-                        thread_name = f"thread_pull_kv_dp_rank_{self.dp_rank}_cluster_id_{cluster_id}"
-                        t = threading.Thread(target=self.worker, args=(cluster_id,), daemon=True, name=thread_name)
-                        t.start()
-                        self.threads[cluster_id] = t  # Store the thread for this cluster_id
-                        logger.debug(f" ***** Created a new thread for pulling kv from cluster {cluster_id}.")
-
-                        # Write thread name and native_id to file
-                        dump_thread_to_file(t, thread_name, thread_dump_path)
-            else:
-                max_concurrents = 1
-                self.executor = ThreadPoolExecutor(max_workers=max_concurrents)
 
         self._transfer_lock = threading.Lock()
 
@@ -504,8 +485,10 @@ class DecodeConnectorWorker:
 
     def register_kv_caches(self, kv_caches: dict[str, torch.Tensor]):
         self.datadist_manager.register_memory(kv_caches)
+        self.registed_link_infos, _ = self.datadist_manager.register_link()
+        # put multi-thread_pull_kv and multi_rank_pull_kv related registed_link_infos into queues
         if self.multi_rank_pull_kv:
-            self.registed_link_infos, _ = self.datadist_manager.register_link()
+            # In multi_rank_pull_kv mode, we create a thread for each P rank's cluster_id
             logger.info(f" ***** registed_link_infos: {self.registed_link_infos}")
             for remote_cluster_id, cluster_ids_dict in self.registed_link_infos.items():
                 cluster_ids = cluster_ids_dict[self.cluster_id + self.datadist_manager.local_rank]
@@ -521,8 +504,26 @@ class DecodeConnectorWorker:
                         self.threads[cluster_id] = t
                         logger.debug(f" ***** Created a new thread for pulling kv from cluster {cluster_id}.")
                         dump_thread_to_file(t, thread_name, thread_dump_path)
+        elif self.multi_thread_pull_kv:
+            # In multi_thread_pull_kv mode, we create a thread for each cluster_id
+            logger.info(f" ***** registed_link_infos: {self.registed_link_infos}")
+            for cluster_id in self.registed_link_infos:
+                with self._pull_kv_lock:
+                    q = queue.Queue()
+                    self.queues[cluster_id] = q
+                    thread_name = f"thread_pull_kv_dp_rank_{self.dp_rank}_cluster_id_{cluster_id}"
+                    t = threading.Thread(target=self.worker, args=(cluster_id,), daemon=True, name=thread_name)
+                    t.start()
+                    self.threads[cluster_id] = t  # Store the thread for this cluster_id
+                    logger.debug(f" ***** Created a new thread for pulling kv from cluster {cluster_id}.")
+
+                    # Write thread name and native_id to file
+                    dump_thread_to_file(t, thread_name, thread_dump_path)
         else:
-            self.datadist_manager.register_link()
+            # In single thread pull kv mode, we use a single thread to pull kv
+            logger.info(" ***** Using single thread to pull kv.")
+            max_concurrents = 1
+            self.executor = ThreadPoolExecutor(max_workers=max_concurrents)
 
     # Now go asynchronous pull_kv
     def start_load_kv(self, metadata: DatadistConnectorMetadata):
