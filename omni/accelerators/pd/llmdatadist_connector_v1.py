@@ -491,7 +491,7 @@ class DecodeConnectorWorker:
             # In multi_rank_pull_kv mode, we create a thread for each P rank's cluster_id
             logger.info(f" ***** registed_link_infos: {self.registed_link_infos}")
             for remote_cluster_id, cluster_ids_dict in self.registed_link_infos.items():
-                cluster_ids = cluster_ids_dict[self.cluster_id + self.datadist_manager.local_rank]
+                cluster_ids = cluster_ids_dict[self.datadist_manager.data_dist_config.cluster_id]
                 for idx_count, cluster_id in enumerate(cluster_ids):
                     with self._pull_kv_lock:
                         if cluster_id in self.queues:
@@ -588,7 +588,7 @@ class DecodeConnectorWorker:
                 # If multi_rank_pull_kv is enabled, each DP rank will pull kv from multiple P ranks
                 # and the cluster_ids are obtained from registed_link_infos
                 cluster_ids = self.registed_link_infos[meta.remote_cluster_id][
-                    self.cluster_id + self.datadist_manager.local_rank]
+                    self.datadist_manager.data_dist_config.cluster_id]
                 # If the local_block_ids is a flat list of int, we can directly use it
                 # As multi_rank_pull_kv is designed to pull kv from two P ranks,
                 # we split the local_block_ids and remote_block_ids into two parts

@@ -218,8 +218,6 @@ class LLMDataDistManager:
         link_num = 0
         registed_link_infos = {}
         for prefill_server_group in prefill_server_groups:
-            # count the number of devices in the prefill server
-            num_cards_in_server = len(prefill_server_group.server_list[0])
             registed_link_info = {}
             for decode_server_group in decode_server_groups:
                 decode_id = 0
@@ -235,16 +233,12 @@ class LLMDataDistManager:
 
                     if self.multi_rank_pull_kv:
                         # first kv link
-                        # Quick fix: ensure p_rank is within the range of prefill master server devices
-                        p_rank = p_rank % num_cards_in_server
                         prefill_cluster_id = prefill_server_group.device_list[p_rank].cluster_id
 
                         link_num = self._create_kv_link(prefill_server_group, decode_server_group, p_rank, d_rank,
                                                         prefill_cluster_id, decode_cluster_id, link_num)
                         # second kv link
                         second_p_rank = (p_rank + 1) % prefill_tp_size
-                        # Quick fix: ensure second_p_rank is within the range of prefill master server devices
-                        second_p_rank = second_p_rank % num_cards_in_server
                         second_prefill_cluster_id = prefill_server_group.device_list[second_p_rank].cluster_id
 
                         link_num = self._create_kv_link(prefill_server_group, decode_server_group, second_p_rank, d_rank,
