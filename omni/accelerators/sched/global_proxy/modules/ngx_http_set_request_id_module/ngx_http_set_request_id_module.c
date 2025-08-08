@@ -19,6 +19,7 @@ static void *ngx_http_set_request_id_create_loc_conf(ngx_conf_t *cf);
 static char *ngx_http_set_request_id_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
 static ngx_int_t ngx_http_set_request_id_post_config(ngx_conf_t *cf);
 static ngx_int_t ngx_http_set_request_id_handler(ngx_http_request_t *r);
+static char *ngx_http_set_request_id_set_slot(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
 
 
 static ngx_command_t ngx_http_set_request_id_commands[] = {
