@@ -93,6 +93,5 @@ class TorchNpuCompilerWrapperWithCustomDispatcher:
     def forward(self, *args, **kwargs):
         ...
 
-    @abstractmethod
     def should_use_eager_mode(self, *args, **kwargs):
-        ...
+        return True
