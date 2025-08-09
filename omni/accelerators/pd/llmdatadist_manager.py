@@ -293,7 +293,7 @@ class LLMDataDistManager:
 
     def _build_device_link(self, comm_names, cluster_rank_infos, rank_tables):
         if self.rank in comm_names and self.rank in cluster_rank_infos and self.rank in rank_tables:
-            logger.warning(f"create link:{comm_names}")
+            logger.warning(f"Current cluster id is {self.data_dist_config.cluster_id}, create link:{comm_names}")
             comm_name = comm_names[self.rank]
 
             cluster_rank_info = cluster_rank_infos[self.rank]
