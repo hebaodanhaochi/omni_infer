@@ -346,8 +346,9 @@ class DeepseekMoE(nn.Module):
                                          device=current_platform.device_type)
             self.w13_prefetch_size = 70 * 1024 * 1024
             self.w2_prefetch_size = 0 if self.ep_size <= 64 else 14 * 2 * 1024 * 1024
-
-        self.tuning_config = None
+        
+        # fix bug in w4a8 gmm nz
+        self.tuning_config = None  
         if model_extra_config.operator_opt_config.gmm_nz:
             self.tuning_config = model_extra_config.operator_opt_config.decode_gear_list[:1]
 
