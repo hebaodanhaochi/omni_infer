@@ -23,10 +23,9 @@ from vllm.distributed import (
     parallel_state,
     init_model_parallel_group,
     get_world_group,
-    get_ep_group,
-    get_dp_group,
-    get_tp_group
+    get_ep_group
 )
+from vllm.logger import logger
 from omni.models.common.config.model_config import model_extra_config
 import os
 
@@ -666,35 +665,3 @@ def initialize_near_cross_comm_group_list(backend) -> None:
                                     get_world_group().local_rank,
                                     backend,
                                     group_name="world_near_cross"))
-
-
-def get_expert_parallel_world_size():
-    """Return world size for the tensor model parallel group."""
-    return get_ep_group().world_size
-
-
-def get_expert_parallel_rank():
-    """Return my rank for the tensor model parallel group."""
-    return get_ep_group().rank_in_group
-
-
-def get_module_parallel_size(module_name: str):
-    """Return my rank for the tensor model parallel group."""
-    return get_tp_group().world_size
-
-
-def get_module_parallel_rank(module_name: str):
-    """Return my rank for the module TP group."""
-    return get_tp_group().rank_in_group
-
-
-def get_tp_slice(x: torch.Tensor, layer_name: str, dim: int = 0):
-    assert dim == 0, "Only support slice along dim 0"
-    tp_size = get_module_parallel_size(layer_name)
-    tp_rank = get_module_parallel_rank(layer_name)
-
-    assert x.shape[0] % tp_size == 0, f"x can't be divided along dim {dim}!"
-    slice_size = x.shape[0] // tp_size
-    x_slice = x[tp_rank * slice_size : (tp_rank + 1) * slice_size]
-
-    return x_slice

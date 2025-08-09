@@ -9,18 +9,11 @@ from typing import Callable, List, Optional, Tuple
 import torch
 import torch_npu
 from vllm.distributed import get_pp_group, get_world_group
+from vllm.distributed import get_tp_group, get_dp_group, get_ep_group
 from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.layers.quantization.base_config import QuantizeMethodBase
 from vllm.model_executor.utils import set_weight_attrs
-from omni.adaptors.vllm.distributed.communication_op import (
-    expert_parallel_all_gather,
-    expert_parallel_all_gather_v,
-    expert_parallel_reduce_scatter,
-    expert_parallel_reduce_scatter_v)
-from omni.adaptors.vllm.distributed.parallel_state import (
-    get_expert_parallel_rank,
-    get_expert_parallel_world_size,
-    get_module_parallel_size)
+
 import os
 
 
@@ -41,8 +34,8 @@ class FusedMoEParallelConfig:
 
     @staticmethod
     def make(tp_size_: int, dp_size_: int) -> 'FusedMoEParallelConfig':
-        rank = get_expert_parallel_rank()
-        world_size = get_expert_parallel_world_size()
+        rank = get_ep_group().rank_in_group
+        world_size = get_ep_group().world_size
         return FusedMoEParallelConfig(tp_size=1,
                                       tp_rank=0,
                                       dp_size=world_size,
@@ -182,16 +175,16 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
             assert len(router_logits.shape) == 2
             n_tokens = x.shape[0]
             n_tokens_tensor = torch.Tensor([n_tokens]).int().npu()
-            n_tokens_list = expert_parallel_all_gather(n_tokens_tensor, dim=0).tolist()
+            n_tokens_list = get_ep_group().all_gather(n_tokens_tensor, dim=0).tolist()
             x_output_list = [torch.empty((n, x.shape[1]), dtype=x.dtype, device=x.device) for n in n_tokens_list]
             router_logits_output_list = [torch.empty((n, router_logits.shape[1]), dtype=router_logits.dtype, device=router_logits.device) for n in n_tokens_list]
-            expert_parallel_all_gather_v(x_output_list, x)
-            expert_parallel_all_gather_v(router_logits_output_list, router_logits)
+            get_ep_group().all_gather_v(x_output_list, x)
+            get_ep_group().all_gather_v(router_logits_output_list, router_logits)
             x = torch.cat(x_output_list)
             router_logits = torch.cat(router_logits_output_list)
         else:
-            x = expert_parallel_all_gather(x, dim=0)
-            router_logits = expert_parallel_all_gather(router_logits, dim=0)
+            x = get_ep_group().all_gather(x, dim=0)
+            router_logits = get_ep_group().all_gather(router_logits, dim=0)
 
         topk_weights, topk_ids = FusedMoE.select_experts(
             hidden_states=x,
@@ -270,10 +263,10 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
             assert len(y.shape) == 2
             y_list = list(torch.split(y, n_tokens_list))
             y_output = torch.empty((n_tokens, y.shape[1]), dtype=y.dtype, device=y.device)
-            expert_parallel_reduce_scatter_v(y_output, y_list)
+            get_ep_group().reduce_scatter_v(y_output, y_list)
             y = y_output
         else:
-            y = expert_parallel_reduce_scatter(y)
+            y = get_ep_group().reduce_scatter(y)
 
         return y
 
@@ -358,7 +351,7 @@ class FusedMoE(torch.nn.Module):
             FusedMoEParallelConfig.make(
                 tp_size_ = 1,
                 dp_size_=(dp_size if dp_size is not None else
-                          get_module_parallel_size(prefix))
+                          get_tp_group().world_size)
             )
         )
 
@@ -367,7 +360,7 @@ class FusedMoE(torch.nn.Module):
         moe_dispatch_combine = os.environ.get('MOE_DISPATCH_COMBINE', '0') == '1'
         if moe_dispatch_combine:
             # 适配dispatch_combine算子
-            self.all2all_ep_size = get_expert_parallel_world_size()
+            self.all2all_ep_size = get_ep_group().world_size
             self.all2all_global_rank = get_world_group().rank_in_group
             self.all2all_world_size = get_world_group().world_size
 

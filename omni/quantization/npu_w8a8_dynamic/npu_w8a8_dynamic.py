@@ -36,16 +36,8 @@ from vllm.model_executor.parameter import (
     ChannelQuantScaleParameter
 )
 from vllm.model_executor.utils import set_weight_attrs
+from vllm.distributed import get_tp_group, get_dp_group, get_ep_group
 
-from omni.adaptors.vllm.distributed.communication_op import (
-    module_parallel_x_all_gather,
-    module_parallel_x_all_to_all,
-    expert_parallel_all_gather,
-    expert_parallel_all_gather_v,
-    expert_parallel_reduce_scatter,
-    expert_parallel_reduce_scatter_v
-)
-from omni.adaptors.vllm.distributed.parallel_state import get_expert_parallel_world_size
 from omni.models.common.layers.fused_mlp import FusedMLP, FusedMLPMethodBase
 from omni.models.common.layers.linear import (
     FlashCommLinearMethodBase,
@@ -185,18 +177,18 @@ class NpuW8A8DynamicLinearMethod(FlashCommLinearMethodBase):
         scale_parallel = os.environ.get('SCALE_PARALLEL', '0') == '1'
         if x_transform == 'AG':
             if is_prefill or (not scale_parallel):
-                x_scale = module_parallel_x_all_gather(x_scale, module_name, dim=0)
+                x_scale = get_tp_group().all_gather(x_scale, dim=0)
             else:
                 with torchair.ops.NpuStreamSwitch('11'):  # CANN包多流接口
-                    x_scale = module_parallel_x_all_gather(x_scale, 'scale', dim=0)
-            x = module_parallel_x_all_gather(x, module_name, dim=0)
+                    x_scale = get_tp_group().all_gather(x_scale, dim=0)
+            x = get_tp_group().all_gather(x, dim=0)
         elif x_transform == 'A2A':
             if is_prefill or (not scale_parallel):
-                x_scale = module_parallel_x_all_to_all(x_scale, module_name, transpose=False)
+                x_scale = get_tp_group().all_to_all(x_scale, transpose=False)
             else:
                 with torchair.ops.NpuStreamSwitch('11'):  # CANN包多流接口
-                    x_scale = module_parallel_x_all_to_all(x_scale, 'scale', transpose=False)
-            x = module_parallel_x_all_to_all(x, module_name)
+                    x_scale = get_tp_group().all_to_all(x_scale, transpose=False)
+            x = get_tp_group().all_to_all(x)
         y = torch_npu.npu_quant_matmul(
             x1=x,
             x2=layer.weight,
@@ -235,18 +227,18 @@ class NpuW8A8DynamicFusedMLPMethod(FusedMLPMethodBase):
         if x_transform is not None:
             if x_transform == 'AG':
                 if is_prefill or (not scale_parallel):
-                    x_scale = module_parallel_x_all_gather(x_scale, layer.gate_up_proj.prefix, dim=0)
+                    x_scale = get_tp_group().all_gather(x_scale, dim=0)
                 else:
                     with torchair.ops.NpuStreamSwitch('scale'):  # CANN包多流接口
-                        x_scale = module_parallel_x_all_gather(x_scale, 'scale', dim=0)
-                x = module_parallel_x_all_gather(x, layer.gate_up_proj.prefix, dim=0)
+                        x_scale = get_tp_group().all_gather(x_scale, dim=0)
+                x = get_tp_group().all_gather(x, dim=0)
             elif x_transform == 'A2A':
                 if is_prefill or (not scale_parallel):
-                    x_scale = module_parallel_x_all_to_all(x_scale, layer.gate_up_proj.prefix, transpose=False)
+                    x_scale = get_tp_group().all_to_all(x_scale, transpose=False)
                 else:
                     with torchair.ops.NpuStreamSwitch('scale'):  # CANN包多流接口
-                        x_scale = module_parallel_x_all_to_all(x_scale, 'scale', transpose=False)
-                x = module_parallel_x_all_to_all(x, layer.gate_up_proj.prefix)
+                        x_scale = get_tp_group().all_to_all(x_scale, transpose=False)
+                x = get_tp_group().all_to_all(x)
         y_int32 = torch_npu.npu_quant_matmul(
             x1=x,
             x2=layer.gate_up_proj.weight,
@@ -462,7 +454,7 @@ class NpuW8A8DynamicFusedMoEMethod(FusedMoEMethodBase):
             dist.all_to_all_single(tokens_per_expert_group, tokens_per_expert)
 
             combine_tokens = torch.stack([tokens_per_expert_group, tokens_per_expert], dim=0)
-            ep_size = get_expert_parallel_world_size()
+            ep_size = get_ep_group().world_size
 
             combine_tokens = combine_tokens.view(2, ep_size, -1).sum(2)
             all_tokens = combine_tokens[0].sum()
@@ -677,33 +669,33 @@ class NpuW8A8DynamicFusedMoEMethod(FusedMoEMethodBase):
             assert len(x_int8.shape) == 2
             n_tokens = x_int8.shape[0]
             n_tokens_tensor = torch.Tensor([n_tokens]).int().npu()
-            n_tokens_list = expert_parallel_all_gather(n_tokens_tensor, dim=0).tolist()
+            n_tokens_list = get_ep_group().all_gather(n_tokens_tensor, dim=0).tolist()
 
             x_int8_output_list = [torch.empty((n, x_int8.shape[1]), dtype=x_int8.dtype, device=x_int8.device) for n in
                                   n_tokens_list]
-            expert_parallel_all_gather_v(x_int8_output_list, x_int8)
+            get_ep_group().all_gather_v(x_int8_output_list, x_int8)
             x_int8 = torch.cat(x_int8_output_list)
 
             x_scale_output_list = [torch.empty((n,), dtype=x_scale.dtype, device=x_scale.device) for n in n_tokens_list]
-            expert_parallel_all_gather_v(x_scale_output_list, x_scale)
+            get_ep_group().all_gather_v(x_scale_output_list, x_scale)
             x_scale = torch.cat(x_scale_output_list)
 
             topk_weights_output_list = [
                 torch.empty((n, topk_weights.shape[1]), dtype=topk_weights.dtype, device=topk_weights.device) for n in
                 n_tokens_list
             ]
-            expert_parallel_all_gather_v(topk_weights_output_list, topk_weights)
+            get_ep_group().all_gather_v(topk_weights_output_list, topk_weights)
             topk_weights = torch.cat(topk_weights_output_list)
 
             topk_ids_output_list = [torch.empty((n, topk_ids.shape[1]), dtype=topk_ids.dtype, device=topk_ids.device)
                                     for n in n_tokens_list]
-            expert_parallel_all_gather_v(topk_ids_output_list, topk_ids)
+            get_ep_group().all_gather_v(topk_ids_output_list, topk_ids)
             topk_ids = torch.cat(topk_ids_output_list)
         else:
-            x_int8 = expert_parallel_all_gather(x_int8, dim=0)
-            x_scale = expert_parallel_all_gather(x_scale, dim=0)
-            topk_weights = expert_parallel_all_gather(topk_weights, dim=0)
-            topk_ids = expert_parallel_all_gather(topk_ids, dim=0)
+            x_int8 = get_ep_group().all_gather(x_int8, dim=0)
+            x_scale = get_ep_group().all_gather(x_scale, dim=0)
+            topk_weights = get_ep_group().all_gather(topk_weights, dim=0)
+            topk_ids = get_ep_group().all_gather(topk_ids, dim=0)
 
         sorted_tokens, expanded_x_idx, expert_tokens, expanded_scale = torch_npu.npu_moe_init_routing_v2(
                 x_int8,
@@ -774,9 +766,9 @@ class NpuW8A8DynamicFusedMoEMethod(FusedMoEMethodBase):
             assert len(y.shape) == 2
             y_list = list(torch.split(y, n_tokens_list))
             y_output = torch.empty((n_tokens, y.shape[1]), dtype=y.dtype, device=y.device)
-            expert_parallel_reduce_scatter_v(y_output, y_list)
+            get_ep_group().reduce_scatter_v(y_output, y_list)
             y = y_output
         else:
-            y = expert_parallel_reduce_scatter(y)
+            y = get_ep_group().reduce_scatter(y)
 
         return y

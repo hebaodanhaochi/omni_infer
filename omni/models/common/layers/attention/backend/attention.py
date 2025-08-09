@@ -119,7 +119,6 @@ class AscendMetadata:
     attn_mask: Optional[torch.Tensor] = None
     cos: Optional[torch.Tensor] = None
     sin: Optional[torch.Tensor] = None
-    is_prefill: bool = True
     is_pd_seperate_d: bool = False
 
 

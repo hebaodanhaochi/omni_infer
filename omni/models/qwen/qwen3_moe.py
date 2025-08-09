@@ -30,7 +30,7 @@ from torch import nn
 from transformers import PretrainedConfig
 from vllm.attention import Attention, AttentionMetadata
 from vllm.config import CacheConfig, VllmConfig
-from vllm.distributed import get_pp_group
+from vllm.distributed import get_pp_group, get_tp_group
 from vllm.forward_context import ForwardContext, get_forward_context
 from vllm.logger import init_logger
 from vllm.model_executor.layers.layernorm import RMSNorm
@@ -44,8 +44,6 @@ from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 from vllm.model_executor.models.interfaces import SupportsPP
-from omni.adaptors.vllm.distributed.parallel_state import (get_tp_slice, 
-                get_module_parallel_size, get_module_parallel_rank)
 from omni.adaptors.vllm.worker.npu_model_runner import GraphCompileConfiguration
 from omni.models.common.layers.layernorm import RMSNormFlashComm
 from omni.models.common.layers.linear import (RowParallelFlashCommLinear, 
@@ -115,7 +113,7 @@ class Qwen3MoeAttention(nn.Module):
     ) -> None:
         super().__init__()
         self.hidden_size = hidden_size
-        tp_size = get_module_parallel_size(prefix)
+        tp_size = get_tp_group().world_size
         self.total_num_heads = num_heads
         assert self.total_num_heads % tp_size == 0
         self.num_heads = self.total_num_heads // tp_size
@@ -135,8 +133,7 @@ class Qwen3MoeAttention(nn.Module):
         self.scaling = self.head_dim**-0.5
         self.rope_theta = rope_theta
         self.max_position_embeddings = max_position_embeddings
-        tp_rank = get_module_parallel_rank(f"{prefix}.qkv_proj")
-        tp_size = get_module_parallel_size(f"{prefix}.qkv_proj")
+        tp_rank = get_tp_group().rank_in_group
 
         self.qkv_proj = QKVParallelFlashCommLinear(
             hidden_size,
@@ -335,6 +332,16 @@ class Qwen3MoeModel(nn.Module):
         if attn_metadata.prefill_metadata is not None:
             pass
 
+    def get_tp_slice(self, x: torch.Tensor):
+        tp_size = get_tp_group().world_size
+        tp_rank = get_tp_group().rank_in_group
+
+        assert x.shape[0] % tp_size == 0, f"x can't be divided along tp_size {tp_size}!"
+        slice_size = x.shape[0] // tp_size
+        x_slice = x[tp_rank * slice_size: (tp_rank + 1) * slice_size]
+
+        return x_slice
+
     def forward(
         self,
         input_ids: torch.Tensor,
@@ -356,7 +363,7 @@ class Qwen3MoeModel(nn.Module):
             residual = intermediate_tensors["residual"]
 
         # 采用FlashComm1.0, 通过slice使用hidden_states转为DP
-        hidden_states = get_tp_slice(hidden_states, self.layers[0].self_attn.qkv_proj)
+        hidden_states = self.get_tp_slice(hidden_states)
 
         for i in range(self.start_layer, self.end_layer):
             layer = self.layers[i]
