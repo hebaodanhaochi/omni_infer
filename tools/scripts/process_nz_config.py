@@ -1,6 +1,13 @@
 import json
+import sys
 
-config_file = "/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json"
+config_file = ""
+if len(sys.argv) > 1:
+    config_file = sys.argv[1]
+else:
+    print("file name is empty")
+    exit()
+# config_file = "/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json"
 
 with open(config_file, 'r')as f:
     config = json.load(f)
