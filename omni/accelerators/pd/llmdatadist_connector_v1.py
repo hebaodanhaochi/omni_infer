@@ -103,7 +103,7 @@ class LLMDataDistConnector(KVConnectorBase_V1):
 
         if role == KVConnectorRole.SCHEDULER:
             if self.is_prefill:
-                self.connector_scheduler = PrefillConnectorScheduler(vllm_config, self.cluster_id, self.host_ip,
+                self.connector_scheduler = PrefillConnectorScheduler(vllm_config, self.cluster_id_start, self.host_ip,
                                                                      str(self.host_port))
             else:
                 self.connector_scheduler = DecodeConnectorScheduler(vllm_config)
