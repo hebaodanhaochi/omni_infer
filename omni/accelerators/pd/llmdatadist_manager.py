@@ -90,8 +90,7 @@ class LLMDataDistConfig:
         else:
             self.rank = get_world_group().rank_in_group
             self.local_rank = get_world_group().local_rank
-            self.cluster_id = self.local_group.device_list[0].cluster_id
-
+            self.cluster_id = self.local_group.device_list[self.rank].cluster_id
         self.kv_parallel_size = self.kv_transfer_config.kv_parallel_size
         self.kv_producer_dp_size = self.kv_transfer_config.kv_connector_extra_config.get("kv_producer_dp_size", 1)
 
