@@ -282,7 +282,7 @@
       cd ${CODE_PATH}/omniinfer/omni/accelerators/placement && python setup.py bdist_wheel > ${LOG_PATH}/pip.log
       rm -rf *.egg-info/
       pip install ${CODE_PATH}/omniinfer/omni/accelerators/placement/dist/omni_*.whl >> ${LOG_PATH}/pip.log
-      python ${CODE_PATH}/omniinfer/tools/scripts/process_nz_config.sh
+      python ${CODE_PATH}/omniinfer/tools/scripts/process_nz_config.py
 
       cd ${CODE_PATH}/omniinfer/tools/scripts
       bash ${CODE_PATH}/omniinfer/tools/scripts/pd_run.sh \
