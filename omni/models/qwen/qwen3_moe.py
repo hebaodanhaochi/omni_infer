@@ -30,6 +30,7 @@ from torch import nn
 from transformers import PretrainedConfig
 from vllm.attention import Attention, AttentionMetadata
 from vllm.config import CacheConfig, VllmConfig
+from vllm.compilation.decorators import support_torch_compile
 from vllm.distributed import get_pp_group, get_tp_group
 from vllm.forward_context import ForwardContext, get_forward_context
 from vllm.logger import init_logger
@@ -49,6 +50,7 @@ from omni.models.common.layers.layernorm import RMSNormFlashComm
 from omni.models.common.layers.linear import (RowParallelFlashCommLinear, 
                                               QKVParallelFlashCommLinear)
 from omni.models.common.layers.rotary_embedding_extend import get_rope
+from omni.models.common.layers.attention.backend.attention import AscendAttentionState
 from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer, is_pp_missing_parameter,
                     make_empty_intermediate_tensors_factory, make_layers,
                     maybe_prefix)
@@ -448,7 +450,7 @@ class Qwen3MoeModel(nn.Module):
             loaded_params.add(name)
         return loaded_params
 
-
+@support_torch_compile
 class Qwen3MoeForCausalLM(nn.Module, SupportsPP, GraphCompileConfiguration):
     packed_modules_mapping = {
         "qkv_proj": [
@@ -494,7 +496,6 @@ class Qwen3MoeForCausalLM(nn.Module, SupportsPP, GraphCompileConfiguration):
             kv_caches: List[torch.Tensor] = None,
             attn_metadata: AttentionMetadata = None,
             selected_indices: Optional[torch.Tensor] = None,
-            prefill_padding_or_selected_indices: Optional[torch.Tensor] = None,
             intermediate_tensors: Optional[IntermediateTensors] = None,
             inputs_embeds = None
     ) -> Optional[torch.Tensor]:
@@ -532,3 +533,13 @@ class Qwen3MoeForCausalLM(nn.Module, SupportsPP, GraphCompileConfiguration):
                 torch._dynamo.mark_static(kv_caches[i][0])
             if kv_caches[i][1] is not None:
                 torch._dynamo.mark_static(kv_caches[i][1])
+
+    def should_use_eager_mode(self, *args, **kwargs):
+        attn_metadata = kwargs.get("attn_metadata", None)
+        if not attn_metadata:
+            return True
+
+        if isinstance(attn_metadata, dict):
+            attn_metadata = attn_metadata[self.model.layers[self.model.start_layer].layer_name]
+
+        return attn_metadata.attn_state != AscendAttentionState.DecodeOnly
