@@ -803,7 +803,7 @@ class SimpleSampler(RejectionSamplerV1):
                 and sampling_metadata.top_k is None \
                 and sampling_metadata.top_p is None:
                 old_temperature = sampling_metadata.temperature
-                samping_metadata.temperature = sampling_metadata.temperature.repeat_interleave(num_sampling_tokens_per_req)
+                sampling_metadata.temperature = sampling_metadata.temperature.repeat_interleave(num_sampling_tokens_per_req)
                 sampler_output = self.main_sampler(logits, sampling_metadata)
                 forward_tokens = sampler_output.sampled_token_ids.view(batch_size, -1)
                 sampler_output.sampled_token_ids = None
@@ -820,12 +820,6 @@ class SimpleSampler(RejectionSamplerV1):
                     forward_tokens[:, i] = sampler_output.sampled_token_ids.view(-1)
                     sampler_output.sampled_token_ids = None
                     
-        if num_prefills > 0:
-            mtp_input_tokens = torch.empty_like(input_ids)
-            mtp_input_tokens[:-1] = input_ids[1:] # for prefill
-        else:
-            mtp_input_tokens = input_ids.clone()
-        mtp_input_tokens[logits_indices] = forward_tokens.view(-1)
         # Create output buffer.
         # output_token_ids: 
         # if accepted [input_ids[-1], forward_tokens_result]
@@ -854,7 +848,7 @@ class SimpleSampler(RejectionSamplerV1):
             logprobs_tensors = None
         )
 
-        return sampler_output, mtp_input_tokens, last_accepted_index, accepted_num
+        return sampler_output, forward_tokens, last_accepted_index, accepted_num
 
 def _multinomial(
     probs: torch.Tensor,
