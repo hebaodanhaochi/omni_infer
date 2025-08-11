@@ -340,7 +340,7 @@ class Qwen2Model(nn.Module):
 
         attn_metadata = get_forward_context().attn_metadata
         if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache and self.tp_size > 1:
-            hidden_states, residual = self.forward_layers_prefill_microbatch_tp8_allreduce(positions, hidden_states, residual, kv_caches, cos, sin)
+            hidden_states, residual = self.forward_layers_prefill_microbatch_allreduce(positions, hidden_states, residual, kv_caches, cos, sin)
         else:
             hidden_states, residual = self.forward_layers(positions, hidden_states, residual, kv_caches, cos, sin)
 
@@ -352,7 +352,7 @@ class Qwen2Model(nn.Module):
         hidden_states, _ = self.norm(hidden_states, residual, y_transform=None)
         return hidden_states
 
-    def forward_layers_prefill_microbatch_tp8_allreduce(self, positions, hidden_states, residual, kv_caches, cos, sin):
+    def forward_layers_prefill_microbatch_allreduce(self, positions, hidden_states, residual, kv_caches, cos, sin):
         n_tokens = hidden_states.shape[0]
         if n_tokens % 2 == 0:
             split_sizes = [n_tokens // 2, n_tokens // 2]

@@ -3,6 +3,8 @@ from abc import abstractmethod
 from typing import Optional
 from vllm.model_executor.layers.quantization.base_config import (QuantizationConfig, 
                                                                  QuantizeMethodBase)
+from vllm.distributed import (get_tensor_model_parallel_world_size, 
+                              get_tensor_model_parallel_rank)
 from vllm.model_executor.layers.activation import SiluAndMul
 from vllm.distributed import (get_tensor_model_parallel_world_size, 
                               get_tensor_model_parallel_rank)
