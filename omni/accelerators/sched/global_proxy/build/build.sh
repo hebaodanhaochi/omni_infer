@@ -33,7 +33,7 @@ ARCH=$(uname -m)
 echo "RPM Packages has been built in $RPMBUILD/RPMS/$ARCH/"
 ls -lh $RPMBUILD/RPMS/$ARCH/
 
-DIST_DIR="$(cd "$(dirname "$0")"/../../.. && pwd)/dist"
+DIST_DIR="$(cd "$(dirname "$0")"/../../../../.. && pwd)/build/dist"
 
 cp $RPMBUILD/RPMS/$ARCH/*.rpm "$DIST_DIR"
 echo "RPM packages copied to $DIST_DIR"
