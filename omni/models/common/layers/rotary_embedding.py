@@ -587,7 +587,7 @@ def get_rope(
     return rotary_emb
 
 
-class QwenMoeRotaryEmbedding(torch.nn.Module):
+class QwenRotaryEmbedding(torch.nn.Module):
 
     def __init__(self,
                  head_size: int,
@@ -605,7 +605,7 @@ class QwenMoeRotaryEmbedding(torch.nn.Module):
         self.is_neox_style = is_neox_style
 
         self.head_size = head_size
-        cos, sin = QwenMoeRotaryEmbedding.compute_full_cos_sin(self.base, self.rotary_dim, self.max_len)
+        cos, sin = QwenRotaryEmbedding.compute_full_cos_sin(self.base, self.rotary_dim, self.max_len)
         self.register_buffer("cos", cos, persistent=False)
         self.register_buffer("sin", sin, persistent=False)
 
@@ -613,7 +613,7 @@ class QwenMoeRotaryEmbedding(torch.nn.Module):
     def compute_full_cos_sin(base: Union[int, float], rotary_dim: int, max_len: int) -> Tuple[
         torch.Tensor, torch.Tensor]:
         """Compute the cos and sin cache."""
-        inv_freq = QwenMoeRotaryEmbedding.compute_inv_freq(base, rotary_dim)
+        inv_freq = QwenRotaryEmbedding.compute_inv_freq(base, rotary_dim)
         t = torch.arange(max_len, device=inv_freq.device, dtype=inv_freq.dtype)
         freqs = torch.einsum("i,j->ij", t, inv_freq)
         emb = torch.cat((freqs, freqs), dim=-1)
@@ -710,7 +710,7 @@ class QwenMoeRotaryEmbedding(torch.nn.Module):
 _ROPE_DICT: Dict[Tuple, nn.Module] = {}
 
 
-def qwen_moe_get_rope(
+def qwen_get_rope(
         head_size: int,
         rotary_dim: int,
         max_position: int,
@@ -726,8 +726,8 @@ def qwen_moe_get_rope(
     if key in _ROPE_DICT:
         return _ROPE_DICT[key]
 
-    rotary_emb = QwenMoeRotaryEmbedding(head_size, rotary_dim, max_position, base,
-                                        is_neox_style)
+    rotary_emb = QwenRotaryEmbedding(head_size, rotary_dim, max_position, base,
+                                     is_neox_style)
 
     _ROPE_DICT[key] = rotary_emb
     return rotary_emb
