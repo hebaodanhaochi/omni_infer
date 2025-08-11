@@ -77,12 +77,6 @@ class RotaryEmbedding(torch.nn.Module):
         output = cos * x + sin * x_new
         return output
 
-    def get_cos_sin(self, positions: torch.Tensor, offsets: Optional[torch.Tensor] = None):
-        positions = torch.add(positions, offsets) if offsets is not None else positions
-        cos = self.cos[positions].view(-1, self.cos.shape[-1])
-        sin = self.sin[positions].view(-1, self.sin.shape[-1])
-        return cos, sin
-
     def forward(self, position_ids, query, key, cos, sin):
         """
         Args: 
