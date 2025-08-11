@@ -515,78 +515,6 @@ class DeepseekScalingRotaryEmbedding(DeepseekScalingRotaryEmbeddingGPU):
         return query, key
 
 
-_ROPE_DICT: Dict[Tuple, nn.Module] = {}
-
-
-def get_rope(
-        head_size: int,
-        rotary_dim: int,
-        max_position: int,
-        base: int,
-        is_neox_style: bool = True,
-        rope_scaling: Optional[Dict[str, Any]] = None,
-        dtype: Optional[torch.dtype] = None,
-        dual_chunk_attention_config: Optional[dict[str, Any]] = None,
-):
-    if dtype is None:
-        dtype = torch.get_default_dtype()
-    key = (head_size, rotary_dim, max_position, base, is_neox_style,
-           tuple(rope_scaling.items()) if rope_scaling is not None else None)
-    if key in _ROPE_DICT:
-        return _ROPE_DICT[key]
-    # Adapt:
-    # 1. do not support su
-    # 2. support llama3.1 and deepseek_v2
-    if rope_scaling is not None:
-        # adapt Replacing legacy 'type' key with 'rope_type' in 0.6.3
-        scaling_type = rope_scaling["rope_type"]
-        if scaling_type != "su":
-            scaling_factor = rope_scaling["factor"]
-        if scaling_type == "linear":
-            rotary_emb = LinearScalingRotaryEmbedding(head_size, rotary_dim,
-                                                      max_position, base,
-                                                      is_neox_style,
-                                                      scaling_factor, dtype)
-        elif scaling_type == "yarn":
-            original_max_position = rope_scaling[
-                "original_max_position_embeddings"]
-            extra_kwargs = {
-                k: v
-                for k, v in rope_scaling.items()
-                if k in ("extrapolation_factor", "attn_factor", "beta_fast",
-                         "beta_slow")
-            }
-            rotary_emb = YaRNScalingRotaryEmbedding(head_size, rotary_dim,
-                                                    original_max_position,
-                                                    base, is_neox_style,
-                                                    scaling_factor, dtype,
-                                                    **extra_kwargs)
-        elif scaling_type == "deepseek_yarn":
-            original_max_position = rope_scaling[
-                "original_max_position_embeddings"]
-            extra_kwargs = {
-                k: v
-                for k, v in rope_scaling.items()
-                if k in ("extrapolation_factor", "attn_factor", "beta_fast",
-                         "beta_slow", "mscale", "mscale_all_dim")
-            }
-            rotary_emb = DeepseekScalingRotaryEmbedding(
-                head_size, rotary_dim, original_max_position, base,
-                is_neox_style, scaling_factor, dtype, **extra_kwargs)
-        elif scaling_type == "llama3":
-            rotary_emb = ExtendedRotaryEmbedding(head_size, rotary_dim,
-                                                     max_position, base,
-                                                     is_neox_style, dtype)
-        else:
-            scaling_type = rope_scaling["type"]
-            raise ValueError(f"Unknown RoPE scaling type {scaling_type}, only support linear and dynamic now")
-    else:
-        rotary_emb = RotaryEmbeddingTorchNpu(head_size, rotary_dim, max_position, base,
-                                             is_neox_style)
-    _ROPE_DICT[key] = rotary_emb
-    return rotary_emb
-
-
 class QwenRotaryEmbedding(torch.nn.Module):
 
     def __init__(self,
@@ -710,7 +638,7 @@ class QwenRotaryEmbedding(torch.nn.Module):
 _ROPE_DICT: Dict[Tuple, nn.Module] = {}
 
 
-def qwen_get_rope(
+def get_rope(
         head_size: int,
         rotary_dim: int,
         max_position: int,
@@ -718,6 +646,7 @@ def qwen_get_rope(
         is_neox_style: bool = True,
         rope_scaling: Optional[Dict[str, Any]] = None,
         dtype: Optional[torch.dtype] = None,
+        dual_chunk_attention_config: Optional[dict[str, Any]] = None,
 ):
     if dtype is None:
         dtype = torch.get_default_dtype()
@@ -725,10 +654,58 @@ def qwen_get_rope(
            tuple(rope_scaling.items()) if rope_scaling is not None else None)
     if key in _ROPE_DICT:
         return _ROPE_DICT[key]
-
-    rotary_emb = QwenRotaryEmbedding(head_size, rotary_dim, max_position, base,
-                                     is_neox_style)
-
+    # Adapt:
+    # 1. do not support su
+    # 2. support llama3.1 and deepseek_v2
+    if rope_scaling is not None:
+        # adapt Replacing legacy 'type' key with 'rope_type' in 0.6.3
+        scaling_type = rope_scaling["rope_type"]
+        if scaling_type != "su":
+            scaling_factor = rope_scaling["factor"]
+        if scaling_type == "linear":
+            rotary_emb = LinearScalingRotaryEmbedding(head_size, rotary_dim,
+                                                      max_position, base,
+                                                      is_neox_style,
+                                                      scaling_factor, dtype)
+        elif scaling_type == "yarn":
+            original_max_position = rope_scaling[
+                "original_max_position_embeddings"]
+            extra_kwargs = {
+                k: v
+                for k, v in rope_scaling.items()
+                if k in ("extrapolation_factor", "attn_factor", "beta_fast",
+                         "beta_slow")
+            }
+            rotary_emb = YaRNScalingRotaryEmbedding(head_size, rotary_dim,
+                                                    original_max_position,
+                                                    base, is_neox_style,
+                                                    scaling_factor, dtype,
+                                                    **extra_kwargs)
+        elif scaling_type == "deepseek_yarn":
+            original_max_position = rope_scaling[
+                "original_max_position_embeddings"]
+            extra_kwargs = {
+                k: v
+                for k, v in rope_scaling.items()
+                if k in ("extrapolation_factor", "attn_factor", "beta_fast",
+                         "beta_slow", "mscale", "mscale_all_dim")
+            }
+            rotary_emb = DeepseekScalingRotaryEmbedding(
+                head_size, rotary_dim, original_max_position, base,
+                is_neox_style, scaling_factor, dtype, **extra_kwargs)
+        elif scaling_type == "llama3":
+            rotary_emb = ExtendedRotaryEmbedding(head_size, rotary_dim,
+                                                     max_position, base,
+                                                     is_neox_style, dtype)
+        elif scaling_type == "qwen":
+            rotary_emb = QwenRotaryEmbedding(head_size, rotary_dim, max_position, base,
+                                             is_neox_style)
+        else:
+            scaling_type = rope_scaling["type"]
+            raise ValueError(f"Unknown RoPE scaling type {scaling_type}, only support linear and dynamic now")
+    else:
+        rotary_emb = RotaryEmbeddingTorchNpu(head_size, rotary_dim, max_position, base,
+                                             is_neox_style)
     _ROPE_DICT[key] = rotary_emb
     return rotary_emb
 
