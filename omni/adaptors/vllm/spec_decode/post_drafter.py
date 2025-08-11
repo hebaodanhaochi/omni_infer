@@ -34,6 +34,9 @@ class PostDrafter(EagleProposer):
         self.input_ids = torch.zeros(self.max_num_tokens,
                                      dtype=torch.int64,
                                      device=device)
+        self.positions = None
+        self.hidden_states = None
+        self.arange = None
         if self.method not in ('deepseek_mtp', 'eagle'):
             raise ValueError(f"Speculative method should be one of ('deepseek_mtp', 'eagle'), while get {self.method}.")
     
