@@ -10,7 +10,7 @@ from omni_planner import omni_placement
 from omni_planner.config import Config
 
 class ExpertMapping:
-    def __init__(self, config: Config, device: str = "npu", rank: int = 0, world_size: int = 1, num_devices_per_host: int = 8, enable_dynamic: bool = False, num_experts: int = 256, enable_topo_affinity: bool = False):
+    def __init__(self, config: Config, device: str = "npu", rank: int = 0, world_size: int = 1, num_devices_per_host: int = 8, enable_dynamic: bool = False, num_experts: int = 256, enable_rank_round_robin: bool = False):
         self.pattern_path = config.getattr("pattern_path", None)
         self.device = device
         self.rank = rank
@@ -18,7 +18,7 @@ class ExpertMapping:
         self.num_devices_per_host = num_devices_per_host
         self.max_moe_layer_num = config.max_moe_layer_num
         self.num_experts = num_experts
-        self.enable_topo_affinity = enable_topo_affinity
+        self.enable_rank_round_robin = enable_rank_round_robin
 
         self.placement_pattern = self._load_placement_pattern_with_validation()
 
@@ -37,7 +37,7 @@ class ExpertMapping:
 
         max_redundant_per_expert = self.get_max_redundant_per_expert()
         
-        if self.enable_topo_affinity:
+        if self.enable_rank_round_robin:
             self.selector = torch.zeros(num_layers,num_eps,1,dtype=torch.int32,device=self.device)
         else:
             self.selector = torch.zeros(num_layers,num_eps,max_redundant_per_expert,dtype=torch.int32,device=self.device) 
@@ -53,7 +53,7 @@ class ExpertMapping:
                                                                 self.placement_pattern_cpu.data_ptr(),
                                                                 list(self.placement_pattern_cpu.size()),
                                                                 self.selector.data_ptr(),
-                                                                self.enable_topo_affinity,
+                                                                self.enable_rank_round_robin,
                                                                 self.num_redundant_per_expert.data_ptr())
 
     def get_selector(self):

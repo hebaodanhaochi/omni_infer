@@ -563,7 +563,7 @@ PYBIND11_MODULE(omni_placement, m) {
              py::arg("filename"), py::arg("rank"), py::arg("num_devices"),
              py::arg("max_deployed_num"), py::arg("max_deployed_num"),
              py::arg("pattern"), py::arg("pattern_shape"), py::arg("selector"),
-             py::arg("enable_topo_affinity"),
+             py::arg("enable_rank_round_robin"),
              py::arg("num_redundant_per_expert"));
 
     // 3. 绑定 MoEWeights 类
