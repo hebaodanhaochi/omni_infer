@@ -132,6 +132,7 @@ class PostDrafter(EagleProposer):
                     torch._dynamo.mark_static(previous_hidden_states)
                     self.mark_static = True
             with set_forward_context(None, self.vllm_config, num_tokens = input_ids.shape[0]):
+                is_dummy = (last_accepted_index is None) or (sample_indices is None)
                 for layer_idx in range(self.speculative_config.num_speculative_tokens):
                     drafter_logits, previous_hidden_states = self.drafter_list[layer_idx](
                         input_ids=input_ids,
@@ -144,14 +145,17 @@ class PostDrafter(EagleProposer):
                         inputs_embeds=None,
                         require_hidden_states=True,
                     )
-                    if last_accepted_index is not None:
+                    if not is_dummy:
                         draft_forward_tokens = drafter_logits[last_accepted_index].argmax(dim=-1)
                         draft_forward_tokens_list.append(draft_forward_tokens)
                     if layer_idx == self.speculative_config.num_speculative_tokens - 1:
                         continue
-                    if sample_indices is not None:
+                    if not is_dummy:
                         input_ids = torch.roll(input_ids, -1, -1)
-                        input_ids[sample_indices] = draft_forward_tokens
+                        if attn_state == AscendAttentionState.DecodeOnly:
+                            input_ids[last_accepted_index] = draft_forward_tokens
+                        else: # prefill
+                            input_ids[sample_indices] = draft_forward_tokens
             if last_accepted_index is None:
                 return None
             else:
