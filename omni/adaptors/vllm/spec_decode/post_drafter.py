@@ -46,23 +46,11 @@ class PostDrafter(EagleProposer):
         target_attn_layer_names = set(
             get_layers_from_vllm_config(self.vllm_config, Attention).keys())
 
-
         if self.method == 'deepseek_mtp':
-            original_arch = draft_model_config.hf_config.architectures
-            architecture_list = ["DeepSeekMTPModel", "DeepSeekMTPModelDuo", "DeepSeekMTPModelTres"]
-            for mtp_layer_idx in range(draft_model_config.hf_config.num_nextn_predict_layers):
-                if self.speculative_config.num_speculative_tokens > mtp_layer_idx:
-                    draft_model_config.hf_config.architectures[0] = architecture_list[mtp_layer_idx]
-                    drafter = get_model(vllm_config=self.vllm_config, model_config=draft_model_config)
-                    drafter.embed_tokens = target_model.model.embed_tokens
-                    drafter.shared_head['head'] = target_model.lm_head
-                    self.drafter_list.append(drafter)
-                else:
-                    break
-            draft_model_config.hf_config.architectures = original_arch
+            self.model = get_model(vllm_config=self.vllm_config, model_config=draft_model_config)
+            self.model.set_share_weight(target_model)
         elif self.method == 'eagle':
             pass
-
 
         draft_attn_layer_names = (
             get_layers_from_vllm_config(self.vllm_config, Attention).keys() -
@@ -109,15 +97,13 @@ class PostDrafter(EagleProposer):
         if kv_caches is None:
             with set_forward_context(None, self.vllm_config, num_tokens = input_ids.shape[0]):
                 for layer_idx in range(self.speculative_config.num_speculative_tokens):
-                    self.drafter_list[layer_idx](
+                    self.model(
                         input_ids=input_ids,
                         positions=positions,
                         kv_caches=None,
                         attn_metadata=None,
                         previous_hidden_states=previous_hidden_states,
-                        intermediate_tensors=None,
-                        inputs_embeds=None,
-                        require_hidden_states=True,
+                        mtp_layer_idx=layer_idx,
                     )
                 return None
         else:
@@ -134,16 +120,14 @@ class PostDrafter(EagleProposer):
             with set_forward_context(None, self.vllm_config, num_tokens = input_ids.shape[0]):
                 is_dummy = (last_accepted_index is None) or (sample_indices is None)
                 for layer_idx in range(self.speculative_config.num_speculative_tokens):
-                    drafter_logits, previous_hidden_states = self.drafter_list[layer_idx](
+                    drafter_logits, previous_hidden_states = self.model(
                         input_ids=input_ids,
                         positions=positions,
-                        kv_caches=kv_caches[-self.speculative_config.num_speculative_tokens + layer_idx:] if kv_caches else None,
+                        kv_caches=kv_caches,
                         attn_metadata=attn_metadata,
                         previous_hidden_states=previous_hidden_states,
-                        intermediate_tensors=None,
                         selected_indices=None if attn_state == AscendAttentionState.DecodeOnly else sample_indices,
-                        inputs_embeds=None,
-                        require_hidden_states=True,
+                        mtp_layer_idx=layer_idx,
                     )
                     if not is_dummy:
                         draft_forward_tokens = drafter_logits[last_accepted_index].argmax(dim=-1)
