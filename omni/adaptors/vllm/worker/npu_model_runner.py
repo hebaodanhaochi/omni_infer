@@ -55,7 +55,7 @@ from vllm.v1.worker.gpu_input_batch import CachedRequestState, InputBatch
 from omni.models.common.layers.attention.attention import AttentionMaskBuilder
 from omni.models.common.layers.attention.attention import AscendAttentionState
 from omni.models.common.layers.attention.attention_dummy_builder import DummyAttentionMetadataBuilder
-from omni.models.common.layers.sampler import SimpleSampler
+from omni.models.common.layers.sampler import SimpleSampler, AscendSamplerV1
 from omni.adaptors.vllm.platform import NPUPlatform
 from omni.models.common.config.model_config import update_model_extra_config
 from vllm.distributed.parallel_state import get_dp_group
@@ -153,7 +153,8 @@ class NPUModelRunner(GPUModelRunner):
         self.max_num_reqs = self.scheduler_config.max_num_seqs
         if self.use_spec_decode:
             self.rejection_sampler = SimpleSampler(self.sampler)
-
+        else:
+            self.sampler = AscendSamplerV1()
         self._init_graph_options()
 
         self.slot_mapping_cpu = torch.zeros(self.max_num_tokens,
@@ -516,9 +517,9 @@ class NPUModelRunner(GPUModelRunner):
                                  num_tokens=num_input_tokens):
             start_setup_connector = time.time()
             self.maybe_setup_kv_connector(scheduler_output)
-            if omni_use_dsv3:
-                model_kwargs["kv_caches"] = self.kv_caches
-                model_kwargs["attn_metadata"] = attn_metadata
+            
+            model_kwargs["kv_caches"] = self.kv_caches
+            model_kwargs["attn_metadata"] = attn_metadata
             start_f = time.time()
 
             if model_config.model_extra_config.operator_opt_config.use_omni_placement:
@@ -563,6 +564,7 @@ class NPUModelRunner(GPUModelRunner):
                                 positions=positions,
                                 intermediate_tensors=intermediate_tensors,
                                 inputs_embeds=None,
+                                prefill_padding_or_selected_indices=None,
                                 **model_kwargs,
                             )
                             torch.npu.synchronize()
@@ -574,6 +576,7 @@ class NPUModelRunner(GPUModelRunner):
                                 positions=positions,
                                 intermediate_tensors=intermediate_tensors,
                                 inputs_embeds=None,
+                                prefill_padding_or_selected_indices=None,
                                 **model_kwargs,
                             )
                     if not omni_use_dsv3:
@@ -871,7 +874,7 @@ class NPUModelRunner(GPUModelRunner):
                         kv_caches=self.kv_caches[-self.speculative_config.num_speculative_tokens + layer_idx:],
                         attn_metadata=attn_metadata,
                         previous_hidden_states=raw_hidden_states,
-                        prefill_padding_or_selected_indices=sample_indices,
+                        prefill_padding_or_selected_indices=None if attn_state == AscendAttentionState.DecodeOnly else sample_indices,
                         intermediate_tensors=None,
                         inputs_embeds=None,
                         require_hidden_states=True,
@@ -970,9 +973,8 @@ class NPUModelRunner(GPUModelRunner):
                 if self.enable_torchair_graph_mode and (is_pd_seperate_d or is_not_pd_seperate_and_capture_model):
                     logger.debug("Start running dummy compiled model.")
                     model_kwargs = {}
-                    if omni_use_dsv3:
-                        model_kwargs["kv_caches"] = self.kv_caches
-                        model_kwargs["attn_metadata"] = attn_metadata
+                    model_kwargs["kv_caches"] = self.kv_caches
+                    model_kwargs["attn_metadata"] = attn_metadata
                     if isinstance(self.model, GraphCompileConfiguration):
                         self.model.mark_static_for_graph(input_ids, positions, attn_metadata, self.kv_caches)
                     else:
@@ -982,6 +984,7 @@ class NPUModelRunner(GPUModelRunner):
                         positions=positions,
                         intermediate_tensors=intermediate_tensors,
                         inputs_embeds=None,
+                        prefill_padding_or_selected_indices=None,
                         **model_kwargs,
                     )
                     if not omni_use_dsv3:

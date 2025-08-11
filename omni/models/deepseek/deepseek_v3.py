@@ -67,6 +67,7 @@ from omni.models.common.layers.linear import (
     AscendMergedColumnParallelLinear,
     AscendRowParallelLinear,
     DP2TPRowParallelLinear,
+    Tp2DpAndTpRowParallelLinear
 )
 from omni.models.common.layers.vocab_parallel_embedding import (
     ParallelLMHead, 
@@ -104,6 +105,9 @@ import copy
 import random
 from omni.models.common.layers.attention.mla import group_request_list
 
+if model_extra_config.operator_opt_config.unquant_bmm_nz:
+    # if use weight nz, this config must be True
+    torch.npu.config.allow_internal_format = True
 
 """MLP module activation split length, split by 64G VRAM, need to confirm the optimal split length based on sequence length and performance"""
 SEQ_SPLIT_LENGTH = 4096
@@ -232,7 +236,7 @@ class ParallelDeepseekMLP(nn.Module):
         is_prefill = attn_metadata is None or attn_metadata.prefill
         if not is_prefill:
             # P and D are both cut, and are concave at the node
-            x = mlp_all_gather(x, dim=0)
+            x = mlp_all_gather(x, dim=0) if model_extra_config.operator_opt_config.enable_node_mlp else x
         else:
             pad_size = 0
             # pd mix use
@@ -246,14 +250,14 @@ class ParallelDeepseekMLP(nn.Module):
                 x = torch.nn.functional.pad(
                     x, (0, 0, 0, pad_size)
                 )
-            x = mlp_all_gather(x, dim=0, comm_group=comm_group)
+            x = mlp_all_gather(x, dim=0, comm_group=comm_group) if model_extra_config.operator_opt_config.enable_node_mlp else x
 
         gate_up, _ = self.gate_up_proj.forward(x)
         x = self.act_fn(gate_up, self.quant_symbol)
         x, _ = self.down_proj.forward(x)
 
         # P and D are both cut, and are concave at the node (16)
-        x = mlp_reduce_scatter(x, comm_group=comm_group)
+        x = mlp_reduce_scatter(x, comm_group=comm_group) if model_extra_config.operator_opt_config.enable_node_mlp else x
         if is_prefill and pad_size > 0:
             x = x[:local_length, :]
         return x, residual
@@ -622,7 +626,7 @@ class DeepseekMoE(nn.Module):
 
         group_list = expert_token_nums.to(torch.int64)
         if model_extra_config.operator_opt_config.use_omni_placement:
-            layer.planner.record_activation(layer.moe_layer_idx, group_list, is_prefill)
+            layer.planner.record_activation(layer.moe_layer_idx, group_list, support_multi_stream=model_extra_config.operator_opt_config.moe_multi_stream_tune and (not is_prefill))
 
         # cal experts
         weight1_3 = self.experts.w13_weight
@@ -775,7 +779,7 @@ class DeepseekMoE(nn.Module):
 
             group_list = expert_token_nums.to(torch.int64)
             if model_extra_config.operator_opt_config.use_omni_placement:
-                layer.planner.record_activation(layer.moe_layer_idx, group_list, is_prefill)
+                layer.planner.record_activation(layer.moe_layer_idx, group_list, support_multi_stream=model_extra_config.operator_opt_config.moe_multi_stream_tune and (not is_prefill))
 
             # cal experts
             weight1_3 = self.experts.w13_weight
@@ -1048,7 +1052,20 @@ class AscendDeepseekAttention_MLA(nn.Module):
             quant_config=None,
             prefix=f"{prefix}.kv_b_proj")
         # O projection.
-        if model_extra_config.parall_config.o_proj_tp_size > 1:
+        if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
+            if model_extra_config.parall_config.o_proj_tp_size > 1:
+                self.o_proj = Tp2DpAndTpRowParallelLinear(self.num_heads * self.v_head_dim,
+                                           hidden_size,
+                                           bias=False,
+                                           quant_config=quant_config,
+                                           prefix=f"{prefix}.o_proj")
+            else:
+                self.o_proj = ReplicatedLinear(self.num_heads * self.v_head_dim,
+                                            hidden_size,
+                                            bias=False,
+                                            quant_config=quant_config,
+                                            prefix=f"{prefix}.o_proj")
+        elif model_extra_config.parall_config.o_proj_tp_size > 1:
             self.o_proj = DP2TPRowParallelLinear(self.num_heads * self.v_head_dim,
                                                  hidden_size,
                                                  bias=False,
@@ -1217,6 +1234,9 @@ class DeepseekDecoderLayer(nn.Module):
             hidden_states, residual = self.input_layernorm(
                 hidden_states, residual, quant_symbol=(not model_extra_config.operator_opt_config.use_mlaprolog and self.quant_symbol))
             # Adapt end.
+        if model_extra_config.operator_opt_config.enable_combine_addrmsnorm_fusion:
+            hidden_states = hidden_states.view(-1, self.hidden_size)
+            residual = residual.view(-1, self.hidden_size)
         hidden_states = self.self_attn(
             positions=positions,
             hidden_states=hidden_states,
@@ -1264,7 +1284,11 @@ class DeepseekDecoderLayer(nn.Module):
                 if isinstance(hidden_states, (tuple, list)):
                     assert len(hidden_states) == 2
                     # 0 is the shared expert hidden_states, 1 is the routing expert hidden_states, add operation cannot be placed in the super kernel
-                    hidden_states = hidden_states[0] + hidden_states[1]
+                    if model_extra_config.operator_opt_config.enable_combine_addrmsnorm_fusion and layer_id and layer_id < 57:
+                        residual = residual.view(-1, 1, self.hidden_size)
+                        hidden_states = hidden_states[0].view(-1, 1, self.hidden_size) + hidden_states[1].view(-1, 1, self.hidden_size)
+                    else:
+                        hidden_states = hidden_states[0] + hidden_states[1]
             else:
                 hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata)
 
@@ -1378,7 +1402,7 @@ class DeepseekDecoderLayer(nn.Module):
         return gathered_tensors, start_index, end_index
 
 
-@support_torch_compile
+
 class DeepseekV3Model(nn.Module):
     fall_back_to_pt_during_load = False
 
@@ -1511,23 +1535,6 @@ class DeepseekV3Model(nn.Module):
         hidden_states = tensor_model_parallel_all_gather(hidden_states, dim=0)
 
         return hidden_states
-    def should_use_eager_mode(self, *args, **kwargs):
-        attn_metadata_index = 4
-
-        if len(args) < attn_metadata_index:
-           return True
-
-        attn_metadata = args[attn_metadata_index-1]
-        if not attn_metadata:
-            return True
-
-        if isinstance(attn_metadata, dict):
-            attn_metadata = attn_metadata[self.layers[self.start_layer].layer_name]
-
-        if attn_metadata.prefill:
-            return True
-
-        return False
 
     def forward_micro_batch(
             self,
@@ -1700,7 +1707,14 @@ class DeepseekV3Model(nn.Module):
         if not right:
             right.append(left.pop())
             split_index -= 1
-        return left, right, split_index
+        # try to make tokens processed by two streams as evently as possible
+        gap1 = abs(sum(left) - sum(right))
+        gap2 = abs(sum(left) - sum(right) - 2 * left[-1])
+        if gap1 < gap2:
+            return left, right, split_index
+        else:
+            right.insert(0, left.pop())
+            return left, right, split_index - 1
 
     def pad_tensor(self, tensor, pad_size, pad_value=0):
         """Pad tensor with specified value along first dimension."""
@@ -1764,7 +1778,7 @@ class DeepseekV3Model(nn.Module):
             metadata_out.prefill.seq_kvlen_group = seq_kvlen_group_2
         return metadata_out
 
-
+@support_torch_compile
 class DeepseekV3ForCausalLM(nn.Module, GraphCompileConfiguration):
 
     packed_modules_mapping = {
@@ -1981,3 +1995,16 @@ class DeepseekV3ForCausalLM(nn.Module, GraphCompileConfiguration):
         # if hasattr(self.model.layers[0].self_attn, "rotary_emb") and self.config.architectures[0] not in  ['DeepseekV2ForCausalLM', 'DeepseekV3ForCausalLM']:
         #     torch._dynamo.mark_static(self.model.layers[0].self_attn.rotary_emb.sin)
         #     torch._dynamo.mark_static(self.model.layers[0].self_attn.rotary_emb.cos)
+
+    def should_use_eager_mode(self, *args, **kwargs):
+        attn_metadata = kwargs.get("attn_metadata", None)
+        if not attn_metadata:
+            return True
+
+        if isinstance(attn_metadata, dict):
+            attn_metadata = attn_metadata[self.model.layers[self.model.start_layer].layer_name]
+
+        if attn_metadata.prefill:
+            return True
+
+        return False

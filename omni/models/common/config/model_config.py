@@ -26,6 +26,7 @@ class ModelPrecisionDiffConfig:
 class ModelOperatorOptConfig:
     enable_kv_rmsnorm_rope_cache: bool = True
     prefill_dispatch_combine: bool = True
+    prefill_enable_mla_alltoall: bool = False
     enable_node_mlp: bool = False
     moe_multi_stream_tune: bool = False
     best_ep: bool = False
@@ -35,6 +36,7 @@ class ModelOperatorOptConfig:
     use_chunked_prefill: bool = False
     use_w8a8_dynamic_quant: bool = True
     gmm_nz: bool = False
+    unquant_bmm_nz: bool = False
     moe_dispatch_combine: bool = True
     use_omni_placement: bool = False
     omni_placement_config_path:str = None
@@ -46,6 +48,7 @@ class ModelOperatorOptConfig:
     opt_w2_scale_cast: bool = False
     enable_mc2_v2: bool = False
     decode_gear_list: list[int] = field(default_factory=lambda: [1])
+    enable_combine_addrmsnorm_fusion: bool = False
     control_accept_rate: float = -1 # <0 or >1 不控制, >=0 and <=1 控制MTP开启时接受率为该值，几乎必然导致输出结果异常，仅保证只投机1个token时满足这一数值
 
     enable_round_pipeline_comm: bool = False

@@ -24,7 +24,7 @@ from vllm.model_executor.layers.linear import (
 )
 from vllm.model_executor.layers.layernorm import RMSNorm
 from vllm.model_executor.layers.rotary_embedding import RotaryEmbedding
-from vllm.distributed import get_world_group
+from vllm.distributed import get_world_group, get_tp_group
 from vllm.distributed.communication_op import tensor_model_parallel_all_gather
 from vllm.distributed.parallel_state import (
     get_tensor_model_parallel_world_size,
@@ -45,6 +45,10 @@ if TYPE_CHECKING:
 
 from omni.accelerators.cache import OmniAttentionSpec, compute_omni_attn_metadata
 
+from omni.adaptors.vllm.distributed.parallel_state import (
+    get_o_proj_dp_world_group,
+    get_o_proj_tp_size
+)
 
 KVCACHE_NZ_DIM = 16
 
@@ -133,6 +137,9 @@ class AscendMLAPrefillMetadata:
     seq_qlen_group: Optional[list] = None
     seq_kvlen_group: Optional[list] = None
     kv_index_list: Optional[list] = None
+
+    cos: Optional[torch.Tensor] = None
+    sin: Optional[torch.Tensor] = None
 
 @dataclass
 class AscendMLADecodeMetadata:
@@ -407,16 +414,21 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             seq_qlen_group = [list(itertools.accumulate(sub_list)) for sub_list in seq_qlen_group]
             seq_kvlen_group = [list(itertools.accumulate(sub_list)) for sub_list in seq_kvlen_group]
 
+            tmp_input_position = input_positions[tokens_start:]
+            cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(tmp_input_position)
+
             prefill_metadata = AscendMLAPrefillMetadata(
                 attn_mask=self.runner.attn_mask,
                 query_lens=query_lens_list[reqs_start:],
                 seq_lens=seq_lens_list,
-                input_positions=input_positions[tokens_start:],
+                input_positions=tmp_input_position,
                 block_table=block_table[reqs_start:, ...],
                 max_query_len=max_query_len,
                 seq_qlen_group=seq_qlen_group,
                 seq_kvlen_group=seq_kvlen_group,
-                kv_index_list=kv_index_list
+                kv_index_list=kv_index_list,
+                sin=sin,
+                cos=cos
             )
 
         decode_metadata = None
@@ -678,7 +690,6 @@ class AscendMLAImpl(MLAAttentionImpl):
         #         functools.partial(flash_attn_varlen_func,
         #                           fa_version=self.vllm_flash_attn_version)
 
-        self.enable_graph_mode = False
         from vllm.config import get_current_vllm_config, CompilationLevel
         from vllm.utils import supports_dynamo
 
@@ -724,7 +735,7 @@ class AscendMLAImpl(MLAAttentionImpl):
         tp_size = get_tensor_model_parallel_world_size()
         self.norm_res = {}
         self.actual_seq_lengths = {}
-        if self.enable_graph_mode:
+        if model_extra_config.parall_config.dp_size > 1:
             for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
                 self.norm_res[batch_size] = torch.zeros([batch_size * tp_size, self.q_lora_rank], dtype=torch.bfloat16, device=current_platform.device_type)
                 self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
@@ -807,7 +818,10 @@ class AscendMLAImpl(MLAAttentionImpl):
         q_nope, q_pe = torch.split(q, [self.qk_nope_head_dim, self.qk_rope_head_dim],  dim=-1)
         # k_pe:BNS,64 kv_a:BNS, 512, kv_states:bnsd, cos,sin:bnsd, kv cache:bsnd
         q_pe = q_pe.unsqueeze(2)
-        cos, sin = self.rotary_emb.get_cos_sin(positions)
+        if attn_metadata is None or model_extra_config.operator_opt_config.enable_prefill_micro_batch:
+            cos, sin = self.rotary_emb.get_cos_sin(positions)
+        else:
+            cos, sin = attn_metadata.prefill.cos, attn_metadata.prefill.sin
         q_pe = torch_npu.npu_interleave_rope(q_pe, cos, sin) # BNSD
         q_pe = q_pe.squeeze(2) #BSH
         q[..., self.qk_nope_head_dim:] = q_pe
@@ -839,9 +853,13 @@ class AscendMLAImpl(MLAAttentionImpl):
             k_pe = k_pe.unsqueeze(2)
             k_pe = torch_npu.npu_interleave_rope(k_pe, cos, sin)
             k_pe = k_pe.squeeze(2)
+
+        is_attn_output_reshape = model_extra_config.operator_opt_config.prefill_enable_mla_alltoall and attn_metadata is None
+        o_proj_rank_size = get_o_proj_dp_world_group().world_size \
+            if model_extra_config.parall_config.o_proj_tp_size > 1 else get_tensor_model_parallel_world_size()
         attn_output = torch.empty(
-            q.shape[0],
-            self.num_heads,
+            q.shape[0] // o_proj_rank_size if is_attn_output_reshape else q.shape[0],
+            self.num_heads * o_proj_rank_size if is_attn_output_reshape else self.num_heads,
             self.v_head_dim,
             device=q_nope.device,
             dtype=q_nope.dtype)
@@ -902,11 +920,42 @@ class AscendMLAImpl(MLAAttentionImpl):
         else:
             attn_output.fill_(0)
 
-        attn_output = attn_output.view(-1, self.num_heads * self.v_head_dim)
-        if model_extra_config.parall_config.o_proj_tp_size > 1:
-            output, _ = self.o_proj.forward(attn_output, q.shape[0], 1, self.num_heads, self.v_head_dim)
+        # if only set prefill_enable_mla_alltoall means prefill o_proj tp to dp
+        # if also set o_proj_tp_size means prefill o_proj tp to dp + tp
+        if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
+            if attn_metadata is not None:
+                if model_extra_config.parall_config.o_proj_tp_size > 1:
+                    attn_output = attn_output.view(get_o_proj_dp_world_group().world_size, -1, self.num_heads,
+                                                   self.v_head_dim)
+                attn_output = attn_output.reshape(-1)
+                all_to_all_attn_output = torch.empty(
+                    [q.shape[0] * self.num_heads * self.v_head_dim],
+                    dtype=attn_output.dtype,
+                    device=current_platform.device_type
+                )
+                device_group = get_o_proj_dp_world_group().device_group \
+                    if model_extra_config.parall_config.o_proj_tp_size > 1 else get_tp_group().device_group
+                dist.all_to_all_single(all_to_all_attn_output, attn_output, group=device_group)
+                if model_extra_config.parall_config.o_proj_tp_size > 1:
+                    attn_output = all_to_all_attn_output.view(
+                        get_tensor_model_parallel_world_size() // get_o_proj_tp_size(),
+                        q.shape[0] // get_tensor_model_parallel_world_size() * get_o_proj_tp_size(),
+                        self.num_heads * self.v_head_dim
+                    ).transpose(0, 1).contiguous()
+                else:
+                    attn_output = all_to_all_attn_output.view(
+                        get_tensor_model_parallel_world_size(),
+                        q.shape[0] // get_tensor_model_parallel_world_size(),
+                        self.num_heads * self.v_head_dim
+                    ).transpose(0, 1).contiguous()
+            output, _ = self.o_proj.forward(
+                attn_output.reshape(-1, o_proj_rank_size * self.num_heads * self.v_head_dim))
         else:
-            output = self.o_proj.forward(attn_output, comm_group=comm_group)[0]
+            attn_output = attn_output.view(-1, self.num_heads * self.v_head_dim)
+            if model_extra_config.parall_config.o_proj_tp_size > 1:
+                output, _ = self.o_proj.forward(attn_output, q.shape[0], 1, self.num_heads, self.v_head_dim)
+            else:
+                output = self.o_proj.forward(attn_output, comm_group=comm_group)[0]
         return output
 
     def _forward_decode(

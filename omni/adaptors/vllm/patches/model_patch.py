@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 import os
+from omni.models.common.config.model_config import model_extra_config
 
 def patch_vllm_distributed():
     from vllm import distributed
@@ -44,6 +45,11 @@ def patch_compilation():
     decorators._support_torch_compile = _support_torch_compile
     print("+++++++++++++++++++++++patch_compilation+++++++++++++++++++++++++++")
 
+def patch_linear():
+    from vllm.model_executor.layers import linear
+    from omni.models.common.layers.linear import AscendUnquantizedLinearMethod
+    linear.UnquantizedLinearMethod = AscendUnquantizedLinearMethod
+
 _patch_done = False
 
 def patch_all():
@@ -55,6 +61,8 @@ def patch_all():
     patch_embedding()
     patch_sampler()
     patch_compilation()
+    if model_extra_config.operator_opt_config.unquant_bmm_nz:
+        patch_linear()
     _patch_done = True
 
 patch_all() 

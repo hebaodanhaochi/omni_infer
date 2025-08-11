@@ -98,6 +98,7 @@ KVCACHE_NZ_DIM = 16
 STREAM_TOPK_COMPUTE = 'topk_compute'
 STREAM_SHARED_EXPERT = 'shared_expert'
 STREAM_TOPK_COMM = 'topk_comm'
+STREAM_PREFETCH = 'prefetch'
 STREAM_INTERNODE_COMM_0 = 'internode_comm_0'
 STREAM_INTERNODE_COMM_1 = 'internode_comm_1'
 STREAM_INTERNODE_COMM_2 = 'internode_comm_2'
@@ -682,46 +683,101 @@ class DeepseekMoE(nn.Module):
 
             topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float), pertoken_scale.unsqueeze(-1)), dim=-1)
 
-        with tng.scope.npu_stream_switch(STREAM_SHARED_EXPERT):
-            if LARGE_BATCH or MEDIUM_BATCH:
+        ###### PIPELINE ALL_GATHER STARTS
+        if LARGE_BATCH:
+            with tng.scope.npu_stream_switch(STREAM_SHARED_EXPERT):
                 shared_output, _ = self.shared_experts(hidden_states_int8, residual=None, attn_metadata=attn_metadata,
-                                                    pertoken_scale=pertoken_scale)
-                if model_extra_config.operator_opt_config.enable_prefetch:
-                    torch_npu.npu_prefetch(self.experts.w13_weight, shared_output, MAX_PREFETCH_SIZE)
+                                                       pertoken_scale=pertoken_scale)
+
+            with tng.scope.npu_stream_switch(STREAM_PREFETCH):
+                torch_npu.npu_prefetch(self.experts.w13_weight, shared_output, MAX_PREFETCH_SIZE)
         
-        with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
-            topk_local_all = all_gather_local(topk_cat, idx=1, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
+                topk_local_all = all_gather_local(topk_cat, idx=1, dim=0)
 
-        input_ag = all_gather_local(hidden_states_int8, idx=0, dim=0)
-        with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_0):
-            round0_swp = tng.scope.npu_wait_tensor(hidden_states_int8, hidden_states_int8)
-            round0_swp = get_round_cross_group_from_list(round=0).swap(round0_swp, method="all2allv")
-        with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_1):
-            round1_swp = tng.scope.npu_wait_tensor(hidden_states_int8, input_ag)
-            round1_swp = get_round_cross_group_from_list(round=1).swap(round1_swp, method="all2allv")
-        with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_2):
-            round2_swp = tng.scope.npu_wait_tensor(hidden_states_int8, round1_swp)
-            round2_swp = get_round_cross_group_from_list(round=2).swap(round2_swp, method="all2allv")
-        
-        with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
-            topk_local_all_wait = tng.scope.npu_wait_tensor(topk_local_all, round0_swp)
-            topk_all = all_gather_cross(topk_local_all_wait, idx=1, dim=0)
-        round0_swp = tng.scope.npu_wait_tensor(round0_swp, input_ag)
-        round0_ag = all_gather_local(round0_swp, idx=0, dim=0)
-        round1_swp = tng.scope.npu_wait_tensor(round1_swp, round0_ag)
-        round1_ag = all_gather_local(round1_swp, idx=0, dim=0)
-        round2_swp = tng.scope.npu_wait_tensor(round2_swp, round1_ag)
-        round2_ag = all_gather_local(round2_swp, idx=0, dim=0)
+            input_ag = all_gather_local(hidden_states_int8, idx=0, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_0):
+                round0_swp = tng.scope.npu_wait_tensor(hidden_states_int8, hidden_states_int8)
+                round0_swp = get_round_cross_group_from_list(round=0).swap(round0_swp, method="all2allv")
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_1):
+                round1_swp = tng.scope.npu_wait_tensor(hidden_states_int8, input_ag)
+                round1_swp = get_round_cross_group_from_list(round=1).swap(round1_swp, method="all2allv")
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_2):
+                round2_swp = tng.scope.npu_wait_tensor(hidden_states_int8, round1_swp)
+                round2_swp = get_round_cross_group_from_list(round=2).swap(round2_swp, method="all2allv")
 
+            with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
+                topk_local_all_wait = tng.scope.npu_wait_tensor(topk_local_all, round0_swp)
+                topk_all = all_gather_cross(topk_local_all_wait, idx=1, dim=0)
 
-        with tng.scope.npu_stream_switch(STREAM_SHARED_EXPERT):
-            if SMALL_BATCH:
+            round0_swp = tng.scope.npu_wait_tensor(round0_swp, input_ag)
+            round0_ag = all_gather_local(round0_swp, idx=0, dim=0)
+            round1_swp = tng.scope.npu_wait_tensor(round1_swp, round0_ag)
+            round1_ag = all_gather_local(round1_swp, idx=0, dim=0)
+            round2_swp = tng.scope.npu_wait_tensor(round2_swp, round1_ag)
+            round2_ag = all_gather_local(round2_swp, idx=0, dim=0)
+
+        elif MEDIUM_BATCH:
+            with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
+                topk_local_all = all_gather_local(topk_cat, idx=1, dim=0)
+
+            input_ag = all_gather_local(hidden_states_int8, idx=0, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_0):
+                round0_swp = tng.scope.npu_wait_tensor(hidden_states_int8, hidden_states_int8)
+                round0_swp = get_round_cross_group_from_list(round=0).swap(round0_swp, method="all2allv")
+                round0_ag = all_gather_local(round0_swp, idx=-1, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_1):
+                round1_swp = tng.scope.npu_wait_tensor(hidden_states_int8, topk_weights)
+                round1_swp = get_round_cross_group_from_list(round=1).swap(round1_swp, method="all2allv")
+                round1_ag = all_gather_local(round1_swp, idx=-2, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_2):
+                round2_swp = tng.scope.npu_wait_tensor(hidden_states_int8, input_ag)
+                round2_swp = get_round_cross_group_from_list(round=2).swap(round2_swp, method="all2allv")
+                round2_ag = all_gather_local(round2_swp, idx=-3, dim=0)
+            
+            with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
+                topk_local_all_wait = tng.scope.npu_wait_tensor(topk_local_all, topk_local_all)
+                topk_all = all_gather_cross(topk_local_all_wait, idx=1, dim=0)
+
+            with tng.scope.npu_stream_switch(STREAM_PREFETCH):
+                torch_npu.npu_prefetch(self.experts.w13_weight, input_ag, MAX_PREFETCH_SIZE)
+
+            with tng.scope.npu_stream_switch(STREAM_SHARED_EXPERT):
                 hidden_states_int8 = tng.scope.npu_wait_tensor(hidden_states_int8, input_ag)
                 shared_output, _ = self.shared_experts(hidden_states_int8, residual=None, attn_metadata=attn_metadata,
-                                                    pertoken_scale=pertoken_scale)
-                if model_extra_config.operator_opt_config.enable_prefetch:
-                    torch_npu.npu_prefetch(self.experts.w13_weight, input_ag, MAX_PREFETCH_SIZE)
+                                                       pertoken_scale=pertoken_scale)
 
+        elif SMALL_BATCH:
+            with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
+                topk_local_all = all_gather_local(topk_cat, idx=1, dim=0)
+
+            input_ag = all_gather_local(hidden_states_int8, idx=0, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_0):
+                round0_swp = tng.scope.npu_wait_tensor(hidden_states_int8, hidden_states_int8)
+                round0_swp = get_round_cross_group_from_list(round=0).swap(round0_swp, method="all2allv")
+                round0_ag = all_gather_local(round0_swp, idx=-1, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_1):
+                round1_swp = tng.scope.npu_wait_tensor(hidden_states_int8, hidden_states_int8)
+                round1_swp = get_round_cross_group_from_list(round=1).swap(round1_swp, method="all2allv")
+                round1_ag = all_gather_local(round1_swp, idx=-2, dim=0)
+            with tng.scope.npu_stream_switch(STREAM_INTERNODE_COMM_2):
+                round2_swp = tng.scope.npu_wait_tensor(hidden_states_int8, input_ag)
+                round2_swp = get_round_cross_group_from_list(round=2).swap(round2_swp, method="all2allv")
+                round2_ag = all_gather_local(round2_swp, idx=-3, dim=0)
+            
+            with tng.scope.npu_stream_switch(STREAM_TOPK_COMM):
+                topk_local_all_wait = tng.scope.npu_wait_tensor(topk_local_all, topk_local_all)
+                topk_all = all_gather_cross(topk_local_all_wait, idx=1, dim=0)
+
+            with tng.scope.npu_stream_switch(STREAM_PREFETCH):
+                torch_npu.npu_prefetch(self.experts.w13_weight, input_ag, MAX_PREFETCH_SIZE)
+
+            with tng.scope.npu_stream_switch(STREAM_SHARED_EXPERT):
+                hidden_states_int8 = tng.scope.npu_wait_tensor(hidden_states_int8, input_ag)
+                shared_output, _ = self.shared_experts(hidden_states_int8, residual=None, attn_metadata=attn_metadata,
+                                                       pertoken_scale=pertoken_scale)
+                
+        ###### PIPELINE ALL_GATHER ENDS
 
         with tng.scope.npu_stream_switch(STREAM_TOPK_COMPUTE):
             topk_weights, topk_ids, global_pertoken_scale = torch.split(topk_all,
@@ -756,12 +812,14 @@ class DeepseekMoE(nn.Module):
         elif self.node_rank == 3:
             round2, round1, round0, input_self = torch.split(final_hidden_states, final_hidden_states.shape[0] // 4, dim=0)
 
+        ###### PIPELINE REDUCE_SCATTER STARTS
         round2 = round2.to(torch.bfloat16)
         with tng.scope.npu_stream_switch(STREAM_TOPK_COMPUTE):
             round1 = round1.to(torch.bfloat16)
             round0 = round0.to(torch.bfloat16)
             input_self = input_self.to(torch.bfloat16)
 
+        with tng.scope.npu_stream_switch(STREAM_PREFETCH):
             if self.attn_prefetch is not None:
                 torch_npu.npu_prefetch(self.attn_prefetch.q_a_proj.weight, input_self, MAX_PREFETCH_SIZE)
                 torch_npu.npu_prefetch(self.attn_prefetch.kv_a_proj_with_mqa.weight, input_self, MAX_PREFETCH_SIZE)
@@ -785,6 +843,7 @@ class DeepseekMoE(nn.Module):
             round0_swp = get_round_cross_group_from_list(round=0).swap(round0_rs, method="all2allv")
 
         final_hidden_states = input_rs + round0_swp + round1_swp + round2_swp + shared_output
+        ###### PIPELINE REDUCE_SCATTER ENDS
 
         return final_hidden_states, residual
 
@@ -1110,8 +1169,11 @@ class AscendDeepseekAttention_MLA(nn.Module):
             self.q_a_layernorm = RMSNorm(self.q_lora_rank,
                                          eps=config.rms_norm_eps)
             self.norm_res = {}
-            for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
-                self.norm_res[batch_size] = torch.zeros([batch_size * self.tp_size, self.q_lora_rank], dtype=torch.bfloat16, device="npu")
+            if not model_extra_config.operator_opt_config.pd_seperate_prefill:
+                for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
+                    self.norm_res[batch_size] = torch.zeros([batch_size * self.tp_size, self.q_lora_rank], dtype=torch.bfloat16, device="npu")
+                    torch._dynamo.mark_static(self.norm_res[batch_size])
+
             self.q_b_proj = ColumnParallelLinear(self.q_lora_rank,
                                                  self.num_heads *
                                                  self.qk_head_dim,
@@ -1147,12 +1209,6 @@ class AscendDeepseekAttention_MLA(nn.Module):
                                                 bias=False,
                                                 quant_config=quant_config,
                                                 prefix=f"{prefix}.o_proj")
-        elif model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
-            self.o_proj = ReplicatedLinear(self.num_heads * self.v_head_dim,
-                                           hidden_size,
-                                           bias=False,
-                                           quant_config=quant_config,
-                                           prefix=f"{prefix}.o_proj")
         else:
             self.o_proj = RowParallelLinearWithReduceScatter(self.num_heads * self.v_head_dim,
                                                              self.hidden_size,
@@ -1379,9 +1435,7 @@ class AscendDeepseekAttention_MLA(nn.Module):
                     kv_stream2.wait_stream(torch.npu.current_stream())
 
                 if prefill_metadata.max_query_len > 1:
-                    attn_mask = ~torch.tril(
-                    torch.ones((2048, 2048), dtype=torch.bool, device="npu")
-                ) #(self.attn_prefill.impl.SHARE_MASK_TRIL_SPARSE)
+                    attn_mask = self.attn_prefill.impl.attn_mask
                 else:
                     attn_mask = None
         
@@ -1441,8 +1495,7 @@ class AscendDeepseekAttention_MLA(nn.Module):
                         dim=-1)
 
                     if prefill_metadata.max_query_len > 1:
-                        attn_mask = ~torch.tril(torch.ones((2048, 2048), dtype=torch.bool, device="npu"))
-                        #attn_mask = (self.attn_prefill.impl.SHARE_MASK_TRIL_SPARSE)
+                        attn_mask = self.attn_prefill.impl.attn_mask
                     else:
                         attn_mask = None
 
@@ -1473,15 +1526,6 @@ class AscendDeepseekAttention_MLA(nn.Module):
                 attn_output = all_to_all_local(attn_output, idx=0)
                 output, _ = self.o_proj.forward(attn_output)
                 output = reduce_scatter_cross(output, idx=0)
-            elif model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
-                attn_output = attn_output.reshape(-1)
-                all_to_all_attn_output = torch.empty([sum(prefill_metadata.seq_lens) * self.num_local_heads * self.qk_nope_head_dim],
-                                                    dtype=attn_output.dtype, device="npu")
-                dist.all_to_all_single(all_to_all_attn_output, attn_output)
-                attn_output = all_to_all_attn_output.view(self.tp_size, sum(prefill_metadata.seq_lens) // self.tp_size,
-                                                        self.num_local_heads * self.qk_nope_head_dim) \
-                                                    .transpose(0,1).contiguous()
-                output, _ = self.o_proj.forward(attn_output.reshape(sum(prefill_metadata.seq_lens) // self.tp_size, -1))
             else:
                 attn_output = attn_output.view(-1, self.num_local_heads * self.v_head_dim)
                 output = self.o_proj.forward(attn_output)[0]
@@ -1593,8 +1637,8 @@ class AscendDeepseekAttention_MLA(nn.Module):
                         .index_select(0, prefill_metadata.kv_index_list[iter]).contiguous()
                 prefill_kv_a = kv_a[:actual_seq_kvlen[-1]]
                 prefill_k_pe = k_pe[:actual_seq_kvlen[-1]]
-                is_prefill = (attn_metadata is None or attn_metadata.prefill is not None)
-                if not is_prefill:
+
+                if model_extra_config.parall_config.dp_size > 1:
                     self.kv_b_proj.weight = torch.nn.Parameter(torch.cat((self.W_UK.permute(2,0,1), self.W_UV.transpose(0,1)), dim=-1) \
                                                                     .view(self.kv_lora_rank,-1).T, requires_grad=False)
                     kv = self.kv_b_proj.forward(prefill_kv_a)[0]
@@ -1609,8 +1653,7 @@ class AscendDeepseekAttention_MLA(nn.Module):
                 k_nope, prefill_k_pe = None, None
 
                 if prefill_metadata.max_query_len > 1:
-                    attn_mask = ~torch.tril(torch.ones((2048, 2048), dtype=torch.bool, device="npu"))
-                    #attn_mask = (self.attn_prefill.impl.SHARE_MASK_TRIL_SPARSE)
+                    attn_mask = self.attn_prefill.impl.attn_mask
                 else:
                     attn_mask = None
                 v = torch.nn.functional.pad(v, [0, self.qk_rope_head_dim], value=0)
@@ -1633,22 +1676,9 @@ class AscendDeepseekAttention_MLA(nn.Module):
         else:
             attn_output.fill_(0)
 
-        if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall and prefill_metadata is not None:
-            attn_output = attn_output.reshape(-1)
-            all_to_all_attn_output = torch.empty(
-                [sum(prefill_metadata.seq_lens) * self.num_local_heads * self.qk_nope_head_dim], dtype=attn_output.dtype,
-                device="npu")
-            dist.all_to_all_single(all_to_all_attn_output,
-                                   attn_output)
-            attn_output = all_to_all_attn_output.view(get_tensor_model_parallel_world_size(),
-                                                      sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(),
-                                                      self.num_local_heads * self.qk_nope_head_dim).transpose(0,
-                                                                                                              1).contiguous()
-            output, _ = self.o_proj.forward(
-                attn_output.reshape(sum(prefill_metadata.seq_lens) // get_tensor_model_parallel_world_size(), -1))
-        else:
-            attn_output = attn_output.view(-1, self.num_local_heads * self.v_head_dim)
-            output = self.o_proj.forward(attn_output)[0]
+        
+        attn_output = attn_output.view(-1, self.num_local_heads * self.v_head_dim)
+        output = self.o_proj.forward(attn_output)[0]
 
         attn_output = None
         return output
@@ -1678,7 +1708,7 @@ class AscendDeepseekAttention_MLA(nn.Module):
 
 
         if self.q_lora_rank is not None:
-            q = self.q_a_layernorm(q_lowrank)
+            q, _ = self.q_a_layernorm(q_lowrank, self.norm_res[q_lowrank.shape[0]])
             q = self.q_b_proj(q)[0]
         else:
             q = q_lowrank
@@ -1718,14 +1748,14 @@ class AscendDeepseekAttention_MLA(nn.Module):
         attn_output, _ = tng.ops.npu_fused_infer_attention_score(
             q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
             num_heads=self.num_local_heads,
-            num_key_value_heads=1, input_layout="BSND",
+            num_key_value_heads=1, input_layout="BSND_NBSD",
             scale=self.scaling,
             antiquant_mode=0, antiquant_scale=None,
             block_table=attn_metadata.decode.block_table,
             block_size=128,
             actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
         )
-        attn_output = attn_output.squeeze(1).transpose(0, 1)
+        attn_output = attn_output.view(self.num_local_heads, bsz * q_len, self.kv_lora_rank)
         attn_output = (
             torch.matmul(attn_output, self.W_UV)
             .transpose(1, 0)
@@ -1998,7 +2028,7 @@ class DeepseekV3Model(nn.Module):
             self.embed_tokens = VocabParallelEmbedding(
                 config.vocab_size,
                 config.hidden_size,
-                # parallel_lmhead=(model_extra_config.parall_config.dp_size > 1),
+                parallel_lmhead=(model_extra_config.parall_config.dp_size > 1),
             )
         else:
             self.embed_tokens = PPMissingLayer()
