@@ -44,7 +44,7 @@ from omni.models.common.layers.linear import (
     UnquantizedFlashCommLinearMethod,
     FlashCommLinearBase
 )
-from omni.models.qwen.fused_moe_qwen import FusedMoE, FusedMoEMethodBase
+from omni.models.qwen.fused_moe import FusedMoE, FusedMoEMethodBase
 from omni.adaptors.vllm.utils import NPU_W8A8_DYNAMIC
 import os
 
