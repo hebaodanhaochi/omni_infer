@@ -65,7 +65,7 @@ class PlacementMapping {
     std::vector<int32_t> expert_id_deployed_nums_host_;
     Tensor expert_id_deployed_nums_;
 
-    bool enable_topo_affinity_ = false;
+    bool enable_rank_round_robin_ = false;
 
   private:
     /**
@@ -105,7 +105,7 @@ class PlacementMapping {
                      int num_devices_per_host, int max_redundant_per_expert,
                      int max_num_deployed_expert, size_t placement_pattern_ptr,
                      std::vector<int64_t> pattern_shape, size_t selector_ptr,
-                     bool enable_topo_affinity,
+                     bool enable_rank_round_robin,
                      size_t num_redundant_per_expert_ptr);
 
     /**

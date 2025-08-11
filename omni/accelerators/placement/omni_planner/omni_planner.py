@@ -78,10 +78,13 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
 
         self.enable_dynamic = getattr(self.config, 'enable_dynamic', True)
 
-        self.enable_topo_affinity = self.config.getattr("enable_topo_affinity",False)
+        self.enable_rank_round_robin = self.config.getattr("enable_rank_round_robin",None)
+        if self.enable_rank_round_robin is None:
+            print(f"[Placement-Error]-enable_rank_round_robin is not defined in config.yaml")
+            exit(1)
 
         # Load and validate placement pattern
-        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.world_size, self.num_devices_per_host, self.enable_dynamic, num_experts, self.enable_topo_affinity)
+        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.world_size, self.num_devices_per_host, self.enable_dynamic, num_experts, self.enable_rank_round_robin)
         if (self.expert_mapping.get_world_size() != self.world_size):
             print(f"[Placement-Error]-Pattern world_size is {self.expert_mapping.get_world_size()} should be {self.world_size}.")
             exit(1)
@@ -99,7 +102,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         self._init_placement_manager()  
 
         # Get selector
-        if not self.enable_topo_affinity:
+        if not self.enable_rank_round_robin:
             max_num_tokens = 100000
             self.redundant_bias = torch.arange(max_num_tokens, dtype=torch.int32, device = self.device).view(-1,1)
 
@@ -276,7 +279,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         # Input validation check
         if not self.is_moe_layer(layer_idx_moe):
             return tokens, token_expert_ids, token_expert_scores
-        if self.enable_topo_affinity:
+        if self.enable_rank_round_robin:
             token_expert_ids = torch.nn.functional.embedding(token_expert_ids,expert_mapping).squeeze(-1)
         else:
             batch_size = token_expert_ids.shape[0]

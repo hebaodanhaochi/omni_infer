@@ -15,10 +15,10 @@ PlacementMapping::PlacementMapping(
     int num_devices_per_host, int max_redundant_per_expert,
     int max_num_deployed_expert, size_t placement_pattern_ptr,
     std::vector<int64_t> placement_shape, size_t selector_ptr,
-    bool enable_topo_affinity, size_t num_redundant_per_expert_ptr)
+    bool enable_rank_round_robin, size_t num_redundant_per_expert_ptr)
     : rank_(rank), num_devices_per_host_(num_devices_per_host),
       max_redundant_per_expert_(max_redundant_per_expert),
-      enable_topo_affinity_(enable_topo_affinity) {
+      enable_rank_round_robin_(enable_rank_round_robin) {
 
     // init_placement_pattern
     init_placement_pattern(placement_pattern_filename, placement_pattern_ptr,
@@ -373,7 +373,7 @@ int PlacementMapping::getGlobalPositionOffset(
 
 void PlacementMapping::init_selector(size_t selector_ptr) {
     size_t size;
-    if (enable_topo_affinity_) {
+    if (enable_rank_round_robin_) {
         size = num_layers_ * num_experts_;
     } else {
         size = num_layers_ * get_max_redundant_per_expert() * num_experts_;
@@ -481,7 +481,7 @@ void PlacementMapping::update_selector(std::vector<bool> is_layer_update) {
 
     for (int layer_id = 0; layer_id < num_layers_; ++layer_id) {
         if (is_layer_update[layer_id])
-            if (enable_topo_affinity_) {
+            if (enable_rank_round_robin_) {
                 update_selector_layer(layer_id, finish_table,
                                       same_host_candidates, distant_candidates);
             } else {
