@@ -19,7 +19,7 @@
 from typing import Any, Dict, List, Optional, cast
 from pydantic import BaseModel
 import torch
-from vllm.model_executor.layers.linear import LinearBase
+from vllm.model_executor.layers.linear import LinearBase, UnquantizedLinearMethod
 from vllm.model_executor.layers.quantization import register_quantization_config
 from vllm.model_executor.layers.quantization.base_config import QuantizeMethodBase
 from vllm.model_executor.layers.quantization.compressed_tensors.compressed_tensors import CompressedTensorsConfig
@@ -27,6 +27,7 @@ from compressed_tensors.quantization import QuantizationArgs, QuantizationStrate
 from vllm.model_executor.layers.quantization.compressed_tensors.utils import (
     find_matched_target, 
     is_activation_quantization_format,
+    should_ignore_layer
 )
 from vllm.model_executor.layers.quantization.compressed_tensors.compressed_tensors import CompressedTensorsLinearMethod, CompressedTensorsKVCacheMethod
 from vllm.model_executor.layers.quantization.compressed_tensors.schemes import CompressedTensorsScheme
@@ -223,7 +224,8 @@ class AscendCompressedTensorsConfig(CompressedTensorsConfig):
     @classmethod
     def override_quantization_method(cls, hf_quant_cfg,
                                      user_quant) -> Optional[str]:
-        if torch.npu.is_available():
+        quant_method = hf_quant_cfg['quant_method']
+        if torch.npu.is_available() and quant_method == "compressed-tensors":
             return ASCEND_COMPRESSED_TENSORS
         return None
 
@@ -245,8 +247,14 @@ class AscendCompressedTensorsConfig(CompressedTensorsConfig):
 
     def get_quant_method(self, layer: torch.nn.Module,
                          prefix: str) -> Optional["QuantizeMethodBase"]:
+        if should_ignore_layer(prefix,
+                               ignore=self.ignore,
+                               fused_mapping=self.packed_modules_mapping):
+            return UnquantizedLinearMethod()
         if isinstance(layer, LinearBase):
             scheme = self.get_scheme(layer=layer, layer_name=prefix)
+            if scheme is None:
+                return UnquantizedLinearMethod()
             layer.scheme = scheme
             return CompressedTensorsLinearMethod(self)
         elif isinstance(layer, FusedMoE):
