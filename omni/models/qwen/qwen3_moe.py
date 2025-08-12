@@ -25,7 +25,6 @@ from collections.abc import Iterable
 from typing import Any, Optional, Union, List, Tuple
 
 import torch
-from omni.models.qwen.fused_moe import FusedMoE
 from torch import nn
 from transformers import PretrainedConfig
 from vllm.attention import Attention, AttentionMetadata
@@ -45,15 +44,18 @@ from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 from vllm.model_executor.models.interfaces import SupportsPP
+from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer, is_pp_missing_parameter,
+                    make_empty_intermediate_tensors_factory, make_layers,
+                    maybe_prefix)
+
+from omni.models.qwen.fused_moe import FusedMoE
 from omni.adaptors.vllm.worker.npu_model_runner import GraphCompileConfiguration
 from omni.models.common.layers.layernorm import RMSNormFlashComm
 from omni.models.common.layers.linear import (RowParallelFlashCommLinear, 
                                               QKVParallelFlashCommLinear)
 from omni.models.common.layers.rotary_embedding import get_rope
 from omni.models.common.layers.attention.backend.attention import AscendAttentionState
-from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer, is_pp_missing_parameter,
-                    make_empty_intermediate_tensors_factory, make_layers,
-                    maybe_prefix)
+
 
 logger = init_logger(__name__)
 
@@ -500,7 +502,8 @@ class Qwen3MoeForCausalLM(nn.Module, SupportsPP, GraphCompileConfiguration):
             attn_metadata: AttentionMetadata = None,
             selected_indices: Optional[torch.Tensor] = None,
             intermediate_tensors: Optional[IntermediateTensors] = None,
-            inputs_embeds = None
+            inputs_embeds = None,
+            **kwargs
     ) -> Optional[torch.Tensor]:
         hidden_states = self.model(input_ids, positions, kv_caches, attn_metadata, intermediate_tensors, None)
         return hidden_states

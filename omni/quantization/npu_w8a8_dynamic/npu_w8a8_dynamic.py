@@ -17,7 +17,7 @@
 #
 # By using quantization case, this file is called before worker patch achieve,
 from typing import Any, Callable, Dict, List, Optional
-
+import os
 import torch
 import torch.distributed as dist
 import torch_npu
@@ -46,7 +46,7 @@ from omni.models.common.layers.linear import (
 )
 from omni.models.qwen.fused_moe import FusedMoE, FusedMoEMethodBase
 from omni.adaptors.vllm.utils import NPU_W8A8_DYNAMIC
-import os
+
 
 logger = init_logger(__name__)
 

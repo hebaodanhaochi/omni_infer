@@ -28,6 +28,7 @@ from vllm.distributed import (
     get_tensor_model_parallel_rank,
     tensor_model_parallel_all_reduce,
     tensor_model_parallel_all_gather,
+    tensor_model_parallel_reduce_scatter,
     get_tp_group
 )
 
@@ -1019,7 +1020,7 @@ class RowParallelFlashCommLinear(FlashCommLinearBase):
             if reduce_type == "AR":
                 output = tensor_model_parallel_all_reduce(output_parallel)
             elif reduce_type == "RS":
-                output = get_tp_group().reduce_scatter(output_parallel)
+                output = tensor_model_parallel_reduce_scatter(output_parallel)
             else:
                 output = output_parallel
         else:
