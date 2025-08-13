@@ -7,31 +7,7 @@ import os
 from omni.accelerators.pd.ranktable.device import ServerGroup
 
 
-#  | ------------------------------- prefill -------------------------------------|
-#  | ------------- prefil0 ------------- |  | ------------ prefill0` ------------ | # copy means p id is same
-#  |tp| |tp| |tp| |tp| |tp| |tp| |tp| |tp|  |tp| |tp| |tp| |tp| |tp| |tp| |tp| |tp| 
-# 
-#   decode0   decode1   decode0   decode0    decode0   decode1   decode0   decode1
-#   d0t0 d0t1 d0t0 d0t1 d1t0 d1t1 d1t0 d1t1  d2t0 d2t1 d2t0 d2t1 d3t0 d3t1 d3t0 d3t1
-#  | ------------------------------- decode- -------------------------------------|
-
-#  | ------------------------------- prefill -------------------------------------|
-#  | ------------- prefil0 ------------- |  | ------------ prefill1 ------------- | 
-#  |tp| |tp| |tp| |tp| |tp| |tp| |tp| |tp|  |tp| |tp| |tp| |tp| |tp| |tp| |tp| |tp| 
-# 
-#   decode0   decode1   decode0   decode0    decode0   decode1   decode0   decode1
-#   d0t0 d0t1 d0t0 d0t1 d1t0 d1t1 d1t0 d1t1  d0t0 d0t1 d0t0 d0t1 d1t0 d1t1 d1t0 d1t1 # copy means d id is same
-#  | ------------------------------- decode- -------------------------------------|
-def get_p_start_rank_v1(p_tp_size, p_dp_size, d_tp_size, d_dp_size, d_node_num, cur_d_node, cur_d_rank):
-    p_rank_num = p_tp_size * p_dp_size
-
-    # When D builds a link to P, it needs to hash the device connected to P.
-    # Prefill is segmented by decode node * Decode DP size, and each Decode DP is connected to a different segment.
-    link_rank_step = math.ceil(p_tp_size / (d_dp_size * d_node_num))
-
-    return ((cur_d_node + cur_d_rank * d_node_num) * link_rank_step) % p_rank_num
-
-def get_p_start_rank_v2(p_tp_size, p_dp_size, d_tp_size, d_dp_size, d_node_num, cur_d_node, cur_d_rank):
+def get_p_start_rank(p_tp_size, p_dp_size, d_tp_size, d_dp_size, d_node_num, cur_d_node, cur_d_rank):
     
     # only support full tp in prefill.
     if p_dp_size != 1:

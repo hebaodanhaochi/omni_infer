@@ -17,7 +17,7 @@ from vllm.logger import init_logger
 from vllm.model_executor.models.utils import extract_layer_index
 from omni.accelerators.pd.ranktable.local_info import LocalInfo
 from omni.accelerators.pd.ranktable.rank_table import GlobalRankTable, RankTableConfig
-from omni.accelerators.pd.utils import get_p_start_rank_v2, prepare_ranktables
+from omni.accelerators.pd.utils import get_p_start_rank, prepare_ranktables
 from vllm.config import VllmConfig
 import os
 
@@ -223,11 +223,8 @@ class LLMDataDistManager:
                 decode_id = 0
                 for decode_device in decode_server_group.device_list:
                     d_rank = decode_device.rank_id
-                    p_rank = get_p_start_rank_v2(
-                        prefill_tp_size, prefill_dp_size,
-                        decode_tp_size, decode_dp_size,
-                        decode_num, decode_id, d_rank
-                    )
+                    p_rank = get_p_start_rank(prefill_tp_size, prefill_dp_size, decode_tp_size, decode_dp_size,
+                                              decode_num, decode_id, d_rank)
 
                     decode_cluster_id = decode_device.cluster_id
 
