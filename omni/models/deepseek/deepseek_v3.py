@@ -153,6 +153,7 @@ class DeepseekDecoderLayer(nn.Module):
         self.layer_name = f"{prefix}.self_attn.attn"
         self.hidden_size = config.hidden_size
         self.quant_symbol = quant_config is not None
+        self.end_layer_idx = config.num_hidden_layers - config.first_k_dense_replace - 1
         rope_theta = getattr(config, "rope_theta", 10000)
         rope_scaling = getattr(config, "rope_scaling", None)
         max_position_embeddings = getattr(config, "max_position_embeddings",
@@ -221,6 +222,9 @@ class DeepseekDecoderLayer(nn.Module):
             hidden_states, residual = self.input_layernorm(
                 hidden_states, residual, quant_symbol=(not model_extra_config.operator_opt_config.use_mlaprolog and self.quant_symbol))
             # Adapt end.
+        if isinstance(hidden_states, torch.Tensor) and model_extra_config.operator_opt_config.enable_combine_addrmsnorm_fusion:
+            hidden_states = hidden_states.view(-1, self.hidden_size)
+            residual = residual.view(-1, self.hidden_size)
         hidden_states = self.self_attn(
             positions=positions,
             hidden_states=hidden_states,
@@ -267,7 +271,12 @@ class DeepseekDecoderLayer(nn.Module):
                 hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
                 if isinstance(hidden_states, (tuple, list)):
                     assert len(hidden_states) == 2
-                    hidden_states = hidden_states[0] + hidden_states[1]
+                    is_moe_layer_and_not_end_layer = layer_id and layer_id < self.end_layer_idx
+                    if model_extra_config.operator_opt_config.enable_combine_addrmsnorm_fusion and is_moe_layer_and_not_end_layer:
+                        residual = residual.view(-1, 1, self.hidden_size)
+                        hidden_states = hidden_states[0].view(-1, 1, self.hidden_size) + hidden_states[1].view(-1, 1, self.hidden_size)
+                    else:
+                        hidden_states = hidden_states[0] + hidden_states[1]
             else:
                 hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata)
 
