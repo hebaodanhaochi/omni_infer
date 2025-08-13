@@ -546,8 +546,8 @@ ngx_http_pd_score_decode_strategy(ngx_http_request_t *r,
     pdata->chosen = chosen;
 
     pdata->my_time_cost = 0;
-    pdata->decode_token_count = 0;
-    pdata->first_chunk = 0;
+    pdata->decode_token_count = (ngx_atomic_t)r->request_length / 4;
+    pdata->first_chunk = 1;
     pdata->request_length = (ngx_uint_t)r->request_length;
     pdata->last_total_tokens = 0;
     u->peer.data = pdata;
