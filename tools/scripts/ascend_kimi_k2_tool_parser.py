@@ -96,7 +96,6 @@ class AscendKimiK2ToolParser(ToolParser):
 
     def __init__(self, tokenizer: AnyTokenizer):
         super().__init__(tokenizer)
-
         self.current_tool_name_sent: bool = False
         self.prev_tool_call_arr: list[dict] = []
         self.current_tool_id: int = -1
@@ -109,7 +108,7 @@ class AscendKimiK2ToolParser(ToolParser):
         self.tool_call_start_token: str = "<|tool_call_begin|>"
         self.tool_call_end_token: str = "<|tool_call_end|>"
 
-        self.too_call_argument_begin_token = "<|tool_call_argumant_begin|>"
+        self.tool_call_argument_begin_token = "<|tool_call_argument_begin|>"
 
         self.matcher = StreamMatcher([self.tool_call_start_token, self.tool_call_end_token,
                                       self.tool_calls_start_token, self.tool_calls_end_token, self.tool_call_argument_begin_token])
@@ -157,7 +156,7 @@ class AscendKimiK2ToolParser(ToolParser):
                 for match in function_call_tuples:
                     function_id, function_args = match
                     # function_id: functions.get_weather:0
-                    function_name = function_id.split(".")[1].split(":")[0]
+                    function_name = function_id.split('.')[1].split(':')[0]
                     tool_calls.append(
                         ToolCall(
                             id=function_id,
@@ -181,9 +180,9 @@ class AscendKimiK2ToolParser(ToolParser):
                                                     tool_calls=[],
                                                     content=model_output)
             
-    def combine_char(self, matches):
+    def combine_char(self, matchs):
         delta_text = ""
-        for match in matches:
+        for match in matchs:
             delta_text += match[1]
         
         return delta_text
@@ -316,7 +315,7 @@ class AscendKimiK2ToolParser(ToolParser):
                         tool_call_portion))
                 if current_tool_call_matches:
                     tool_id, tool_args = (current_tool_call_matches.groups())
-                    tool_name = tool_id.split(".")[1].split(':')[0]
+                    tool_name = tool_id.split('.')[1].split(':')[0]
                     current_tool_call['id'] = tool_id
                     current_tool_call["name"] = tool_name
                     current_tool_call["arguments"] = tool_args
@@ -325,8 +324,8 @@ class AscendKimiK2ToolParser(ToolParser):
                         self.stream_tool_call_name_regex.match(
                             tool_call_portion))
                     if current_tool_call_name_matches:
-                        tool_id_str, = (current_tool_call_matches.groups())
-                        tool_name = tool_id.split(".")[1].split(':')[0]
+                        tool_id_str, = current_tool_call_name_matches.groups()
+                        tool_name = tool_id.split('.')[1].split(':')[0]
                         current_tool_call['id'] = tool_id_str
                         current_tool_call["name"] = tool_name
                         current_tool_call["arguments"] = ""
@@ -340,7 +339,7 @@ class AscendKimiK2ToolParser(ToolParser):
                 if current_tool_call is None:
                     return None
                 function_name: Union[str, None] = current_tool_call.get("name")
-                tool_id = current_tool_call.get('id')
+                tool_id = current_tool_call.get("id")
                 if function_name:
                     self.current_tool_name_sent = True
                     return DeltaMessage(tool_calls=[
