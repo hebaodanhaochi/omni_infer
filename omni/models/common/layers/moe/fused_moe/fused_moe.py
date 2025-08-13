@@ -673,7 +673,7 @@ def gmm_expert(layer, x, expert_tokens, dynamic_scale=None, avg_tokens_per_exper
             intermediate_h = intermediate_h.view(-1, inter_size)
         # gmm2: down
         out_dtype = torch.bfloat16
-        w2_scale = layer.w2_weight.to(torch.bfloat16)
+        w2_scale = layer.w2_weight_scale.to(torch.bfloat16)
         out_hidden = torch_npu.npu_grouped_matmul([intermediate_h], [layer.w2_weight], bias=None,
                                                   scale=[w2_scale], per_token_scale=[pertoken_scale],
                                                   group_list=expert_tokens, split_item=3,
