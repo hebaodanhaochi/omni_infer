@@ -7,7 +7,6 @@
 #include <stdexcept>
 #include <vector>
 
-
 PlacementOptimizer::PlacementOptimizer(PlacementMapping *placement_mapping,
                                        ClusterActivation *clusterActivation)
     : placement_mapping_(placement_mapping),
@@ -374,10 +373,10 @@ std::vector<ChangeInstruction> PlacementOptimizer::process_greedy_instructions(
                 int max_count =
                     std::max({rank_batch[instr.source_rank] - 1,
                               rank_batch[instr.target_rank] - 1, 0});
-                instr.batch = max_count / 4;
+                instr.batch = max_count;
             } else if (instr.type == OperationType::REMOVE) {
                 int max_count = std::max(rank_batch[instr.target_rank] - 1, 0);
-                instr.batch = max_count / 4;
+                instr.batch = max_count;
             }
         }
 
