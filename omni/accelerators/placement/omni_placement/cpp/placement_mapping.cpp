@@ -294,7 +294,6 @@ bool PlacementMapping::checkUpdateIsValied(size_t layer_id, int expert_id,
                   << "] on Deployed Mapping Update !!!!!!!!!! with\t layer_id["
                   << layer_id << "] expert_id[" << expert_id << "] nums["
                   << expert_id_deployed_nums_host_[offset] << "]" << std::endl;
-        ;
         return false;
     }
     return true;
