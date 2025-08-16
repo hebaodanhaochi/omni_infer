@@ -88,9 +88,14 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
     ngx_atomic_t ttft_sum = 0, ttft_count = 0, tpot_sum = 0, tpot_count = 0;
     ngx_uint_t i;
     
+    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                   "internal metrics: checking URI '%V' (len=%uz)", &r->uri, r->uri.len);
+    
     // Only handle requests to /internal/metrics
     if (r->uri.len != sizeof(NGX_HTTP_INTERNAL_METRICS_URI) - 1 ||
         ngx_strncmp(r->uri.data, NGX_HTTP_INTERNAL_METRICS_URI, sizeof(NGX_HTTP_INTERNAL_METRICS_URI) - 1) != 0) {
+        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                       "internal metrics: declining URI '%V'", &r->uri);
         return NGX_DECLINED;
     }
     
@@ -155,9 +160,9 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
         ngx_http_internal_metrics_format,
         success_count, failure_count,
         ttft_buckets_str.data,
-        ttft_sum, ttft_count,  // TTFT sum already in milliseconds
+        ttft_sum, ttft_count,
         tpot_buckets_str.data,
-        tpot_sum, tpot_count) - (u_char *) NULL;  // TPOT already in milliseconds
+        tpot_sum, tpot_count) - (u_char *) NULL;
 
     if (metrics_response.len == 0) {
         return NGX_HTTP_INTERNAL_SERVER_ERROR;
