@@ -1031,8 +1031,24 @@ static ngx_int_t ngx_http_prefill_body_filter(ngx_http_request_t *r, ngx_chain_t
         
         // Record TTFT on first content
         if (!ctx->ttft_recorded && len > 0) {
+            ngx_http_prefill_loc_conf_t *ulcf;
+            ngx_uint_t ttft_ms;
+            
             ctx->first_token_time = ngx_current_msec;
             ctx->ttft_recorded = 1;
+            
+            // Record TTFT histogram immediately when first token arrives
+            ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
+            if (ulcf->metrics && ctx->first_token_time > 0) {
+                ttft_ms = ctx->first_token_time - ctx->request_start_time;
+                
+                ngx_http_metrics_record_ttft_histogram(ulcf->metrics->ttft_buckets, 
+                                                       &ulcf->metrics->ttft_sum,
+                                                       &ulcf->metrics->ttft_count, ttft_ms);
+                
+                ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                              "prefill: recorded TTFT on first token: %ui ms", ttft_ms);
+            }
         }
     }
     
@@ -1095,29 +1111,20 @@ static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_ht
                             
                             // Record metrics if we have timing info
                             ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
-                            if (ulcf->metrics && ctx->first_token_time > 0) {
-                                ttft_ms = ctx->first_token_time - ctx->request_start_time;
-                                
-                                ngx_http_metrics_record_ttft_histogram(ulcf->metrics->ttft_buckets, 
-                                                                       &ulcf->metrics->ttft_sum,
-                                                                       &ulcf->metrics->ttft_count, ttft_ms);
-                                
-                                if (ctx->completion_tokens > 0) {
-                                    ngx_msec_t total_time = ngx_current_msec - ctx->first_token_time;
-                                    if (total_time > 0) {
-                                        tpot_ms = total_time / ctx->completion_tokens;
-                                    } else {
-                                        tpot_ms = 0;
-                                    }
-                                    
-                                    ngx_http_metrics_record_tpot_histogram(ulcf->metrics->tpot_buckets,
-                                                                        &ulcf->metrics->tpot_sum,
-                                                                        &ulcf->metrics->tpot_count, tpot_ms);
-                                    
-                                    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                                                  "prefill: recorded TTFT: %ui ms, TPOT: %ui ms", 
-                                                  ttft_ms, tpot_ms);
+                            if (ulcf->metrics && ctx->completion_tokens > 0 && ctx->first_token_time > 0) {
+                                ngx_msec_t total_time = ngx_current_msec - ctx->first_token_time;
+                                if (total_time > 0) {
+                                    tpot_ms = total_time / ctx->completion_tokens;
+                                } else {
+                                    tpot_ms = 0;
                                 }
+                                
+                                ngx_http_metrics_record_tpot_histogram(ulcf->metrics->tpot_buckets,
+                                                                    &ulcf->metrics->tpot_sum,
+                                                                    &ulcf->metrics->tpot_count, tpot_ms);
+                                
+                                ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                              "prefill: recorded TPOT: %ui ms", tpot_ms);
                             }
                         }
                     }

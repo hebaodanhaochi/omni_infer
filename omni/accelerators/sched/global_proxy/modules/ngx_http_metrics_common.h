@@ -18,6 +18,7 @@ typedef enum {
     NGX_HTTP_TTFT_BUCKET_20S,
     NGX_HTTP_TTFT_BUCKET_40S,
     NGX_HTTP_TTFT_BUCKET_60S,
+    NGX_HTTP_TTFT_BUCKET_INF,
     NGX_HTTP_TTFT_BUCKETS_COUNT
 } ngx_http_ttft_bucket_e;
 
@@ -32,10 +33,9 @@ typedef enum {
     NGX_HTTP_TPOT_BUCKET_20MS,
     NGX_HTTP_TPOT_BUCKET_40MS,
     NGX_HTTP_TPOT_BUCKET_60MS,
+    NGX_HTTP_TPOT_BUCKET_INF,
     NGX_HTTP_TPOT_BUCKETS_COUNT
 } ngx_http_tpot_bucket_e;
-
-#define NGX_HTTP_METRICS_BUCKETS_COUNT 9
 
 typedef struct {
     ngx_atomic_t success_count;
