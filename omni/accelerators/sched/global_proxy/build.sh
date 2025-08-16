@@ -16,7 +16,7 @@ if [ ! -d nginx-${NGINX_VERSION} ]; then
 	tar -zxf nginx-${NGINX_VERSION}.tar.gz
 fi
 
-yum install -y pcre gcc gcc-c++ make zlib zlib-devel pcre pcre-devel openssl-devel
+# yum install -y pcre gcc gcc-c++ make zlib zlib-devel pcre pcre-devel openssl-devel
 
 cd nginx-${NGINX_VERSION}
 CFLAGS="-O2" ./configure --sbin-path=${NGINX_SBIN_PATH} \
