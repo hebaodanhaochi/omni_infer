@@ -100,6 +100,8 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
     }
     
     if (!(r->method & (NGX_HTTP_GET|NGX_HTTP_HEAD))) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "internal metrics: method not allowed for URI '%V', method: %ui", &r->uri, r->method);
         return NGX_HTTP_NOT_ALLOWED;
     }
 
@@ -165,11 +167,15 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
         tpot_sum, tpot_count) - (u_char *) NULL;
 
     if (metrics_response.len == 0) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "internal metrics: generated response length is zero");
         return NGX_HTTP_INTERNAL_SERVER_ERROR;
     }
 
     metrics_response.data = ngx_pnalloc(r->pool, metrics_response.len);
     if (metrics_response.data == NULL) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "internal metrics: failed to allocate %uz bytes for response data", metrics_response.len);
         return NGX_HTTP_INTERNAL_SERVER_ERROR;
     }
 
@@ -194,6 +200,8 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
 
     b = ngx_pcalloc(r->pool, sizeof(ngx_buf_t));
     if (b == NULL) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "internal metrics: failed to allocate buffer");
         return NGX_HTTP_INTERNAL_SERVER_ERROR;
     }
 
@@ -207,6 +215,8 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
 
     ngx_int_t rc = ngx_http_send_header(r);
     if (rc == NGX_ERROR || rc > NGX_OK || r->header_only) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "internal metrics: failed to send header, rc: %i", rc);
         return rc;
     }
 
@@ -285,6 +295,8 @@ static ngx_str_t ngx_http_internal_metrics_generate_ttft_histogram_buckets(ngx_h
     
     result.data = ngx_pnalloc(r->pool, len);
     if (result.data == NULL) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "internal metrics: failed to allocate %uz bytes for TTFT histogram buckets", len);
         result.len = 0;
         return result;
     }
@@ -331,6 +343,8 @@ static ngx_str_t ngx_http_internal_metrics_generate_tpot_histogram_buckets(ngx_h
     
     result.data = ngx_pnalloc(r->pool, len);
     if (result.data == NULL) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                      "internal metrics: failed to allocate %uz bytes for TPOT histogram buckets", len);
         result.len = 0;
         return result;
     }
