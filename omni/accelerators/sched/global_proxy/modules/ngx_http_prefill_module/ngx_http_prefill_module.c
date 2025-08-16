@@ -6,15 +6,28 @@
 #include <ngx_http.h>
 
 #include "jsmn.h"
+#include "../ngx_http_metrics_common.h"
 
 typedef struct {
     ngx_str_t prefill_location;
+    ngx_slab_pool_t *shpool;
+    ngx_http_metrics_data_t *metrics;
+    ngx_str_t shm_name;
+    size_t shm_size;
 } ngx_http_prefill_loc_conf_t;
 
 static ngx_int_t ngx_http_prefill_handler(ngx_http_request_t *r);
 static void *ngx_http_prefill_create_loc_conf(ngx_conf_t *cf);
 static char *ngx_http_prefill_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
 static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf);
+static char *ngx_http_prefill_enable_internal_metrics(ngx_conf_t *cf, ngx_command_t *cmd, void *conf);
+static ngx_int_t ngx_http_prefill_init_zone(ngx_shm_zone_t *shm_zone, void *data);
+static ngx_int_t ngx_http_prefill_body_filter(ngx_http_request_t *r, ngx_chain_t *in);
+static ngx_int_t ngx_http_prefill_header_filter(ngx_http_request_t *r);
+static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_http_prefill_ctx_t *ctx, 
+                                                   u_char *data, size_t len);
+static void ngx_http_prefill_parse_openai_streaming_chunk(ngx_http_request_t *r, ngx_http_prefill_ctx_t *ctx,
+                                                          u_char *data, size_t len);
 
 static ngx_command_t ngx_http_prefill_commands[] = {
 
@@ -23,6 +36,13 @@ static ngx_command_t ngx_http_prefill_commands[] = {
         ngx_conf_set_str_slot,
         NGX_HTTP_LOC_CONF_OFFSET,
         offsetof(ngx_http_prefill_loc_conf_t, prefill_location),
+        NULL},
+
+    {ngx_string("enable_internal_metrics"),
+        NGX_HTTP_MAIN_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
+        ngx_http_prefill_enable_internal_metrics,
+        NGX_HTTP_LOC_CONF_OFFSET,
+        0,
         NULL},
 
     ngx_null_command};
@@ -54,6 +74,9 @@ ngx_module_t ngx_http_prefill_module = {NGX_MODULE_V1,
     NULL,                         /* exit master */
     NGX_MODULE_V1_PADDING};
 
+static ngx_http_output_header_filter_pt  ngx_http_next_header_filter;
+static ngx_http_output_body_filter_pt    ngx_http_next_body_filter;
+
 typedef struct {
     ngx_uint_t done;
     ngx_uint_t status;
@@ -64,6 +87,13 @@ typedef struct {
     int origin_body_tokens_size;
     u_char *prefill_response_body;
     ngx_uint_t prefill_response_body_size;
+    
+    // Timing information for TTFT and TPOT
+    ngx_msec_t request_start_time;    // When the request started processing
+    ngx_msec_t first_token_time;      // When the first token was received
+    ngx_uint_t completion_tokens;     // Number of completion tokens
+    ngx_uint_t is_streaming;          // Whether this is a streaming response
+    ngx_uint_t ttft_recorded;         // Flag to ensure TTFT is recorded only once
 } ngx_http_prefill_ctx_t;
 
 ngx_str_t ngx_concat_str(ngx_pool_t *pool, ngx_str_t s1, ngx_str_t s2)
@@ -102,6 +132,90 @@ static char *prefill_response_json_keys[] = {
 };
 
 static unsigned int prefill_response_json_keys_len = sizeof(prefill_response_json_keys) / sizeof(char *);
+
+static char *ngx_http_prefill_enable_internal_metrics(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
+{
+    ngx_http_prefill_loc_conf_t *ulcf = conf;
+    ngx_str_t *value;
+    ngx_shm_zone_t *shm_zone;
+    ssize_t size;
+
+    if (ulcf->shm_size != NGX_CONF_UNSET_SIZE) {
+        return "is duplicate";
+    }
+
+    value = cf->args->elts;
+
+    size = ngx_parse_size(&value[1]);
+    if (size == NGX_ERROR) {
+        ngx_conf_log_error(NGX_LOG_EMERG, cf, 0, "invalid size \"%V\"", &value[1]);
+        return NGX_CONF_ERROR;
+    }
+
+    if (size < (ssize_t) (8 * ngx_pagesize)) {
+        ngx_conf_log_error(NGX_LOG_EMERG, cf, 0, "size \"%V\" is too small", &value[1]);
+        return NGX_CONF_ERROR;
+    }
+
+    ulcf->shm_size = size;
+    ulcf->shm_name.len = sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1;
+    ulcf->shm_name.data = (u_char *) NGX_HTTP_METRICS_SHM_NAME;
+
+    shm_zone = ngx_shared_memory_add(cf, &ulcf->shm_name, ulcf->shm_size, &ngx_http_prefill_module);
+    if (shm_zone == NULL) {
+        return NGX_CONF_ERROR;
+    }
+
+    shm_zone->init = ngx_http_prefill_init_zone;
+    shm_zone->data = ulcf;
+
+    return NGX_CONF_OK;
+}
+
+static ngx_int_t ngx_http_prefill_init_zone(ngx_shm_zone_t *shm_zone, void *data)
+{
+    ngx_http_prefill_loc_conf_t *ulcf = shm_zone->data;
+    ngx_http_prefill_loc_conf_t *oulcf = data;
+
+    if (oulcf) {
+        ulcf->shpool = oulcf->shpool;
+        ulcf->metrics = oulcf->metrics;
+        return NGX_OK;
+    }
+
+    ulcf->shpool = (ngx_slab_pool_t *) shm_zone->shm.addr;
+
+    if (shm_zone->shm.exists) {
+        ulcf->metrics = ulcf->shpool->data;
+        return NGX_OK;
+    }
+
+    ulcf->metrics = ngx_slab_alloc(ulcf->shpool, sizeof(ngx_http_metrics_data_t));
+    if (ulcf->metrics == NULL) {
+        return NGX_ERROR;
+    }
+
+    ulcf->shpool->data = ulcf->metrics;
+
+    ngx_atomic_store(&ulcf->metrics->success_count, 0);
+    ngx_atomic_store(&ulcf->metrics->failure_count, 0);
+    
+    // Initialize TTFT histogram buckets and counters
+    for (ngx_uint_t i = 0; i < NGX_HTTP_TTFT_BUCKETS_COUNT; i++) {
+        ngx_atomic_store(&ulcf->metrics->ttft_buckets[i], 0);
+    }
+    ngx_atomic_store(&ulcf->metrics->ttft_sum, 0);
+    ngx_atomic_store(&ulcf->metrics->ttft_count, 0);
+    
+    // Initialize TPOT histogram buckets and counters
+    for (ngx_uint_t i = 0; i < NGX_HTTP_TPOT_BUCKETS_COUNT; i++) {
+        ngx_atomic_store(&ulcf->metrics->tpot_buckets[i], 0);
+    }
+    ngx_atomic_store(&ulcf->metrics->tpot_sum, 0);
+    ngx_atomic_store(&ulcf->metrics->tpot_count, 0);
+
+    return NGX_OK;
+}
 
 static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_prefill_ctx_t *ctx)
 {
@@ -292,16 +406,26 @@ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_pre
 
 static ngx_int_t ngx_http_prefill_subrequest_done(ngx_http_request_t *r, void *data, ngx_int_t rc)
 {
-    ngx_http_prefill_ctx_t *ctx;
+    ngx_http_prefill_ctx_t *ctx = data;
     ngx_chain_t *cl;
-    size_t total = 0;
     u_char *p;
+    size_t total = 0;
+    ngx_http_prefill_loc_conf_t *ulcf;
 
-    ctx = (ngx_http_prefill_ctx_t *)data;
+    ulcf = ngx_http_get_module_loc_conf(r->main, ngx_http_prefill_module);
+
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0, "prefill done: %p status:%i", r, r->headers_out.status);
+
     if (rc != NGX_OK) {
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill: subrequest failed with code %i", rc);
         ctx->done = 1;
         ctx->status = NGX_HTTP_INTERNAL_SERVER_ERROR;
+        
+        // Increment failure count if metrics are enabled
+        if (ulcf->metrics) {
+            ngx_atomic_fetch_add(&ulcf->metrics->failure_count, 1);
+        }
+        
         ngx_http_finalize_request(r->main, NGX_HTTP_INTERNAL_SERVER_ERROR);
         return rc;
     }
@@ -320,6 +444,11 @@ static ngx_int_t ngx_http_prefill_subrequest_done(ngx_http_request_t *r, void *d
     // Allocate memory for the temporary body copy + null terminator for cJSON
     ctx->prefill_response_body = ngx_palloc(r->main->pool, total + 1);
     if (ctx->prefill_response_body == NULL) {
+        // Increment failure count if metrics are enabled
+        if (ulcf->metrics) {
+            ngx_atomic_fetch_add(&ulcf->metrics->failure_count, 1);
+        }
+        
         ngx_http_finalize_request(r, NGX_ERROR);
         ngx_log_error(
             NGX_LOG_ERR, r->connection->log, 0, "done prefill subrequest, malloc prefill response body buffer failed");
@@ -340,6 +469,11 @@ static ngx_int_t ngx_http_prefill_subrequest_done(ngx_http_request_t *r, void *d
     if (ctx->status >= NGX_HTTP_OK && ctx->status < NGX_HTTP_SPECIAL_RESPONSE) {
         ngx_http_core_run_phases(r->main);  // status < 300: resume processing the main request
     } else {
+        // Increment failure count for non-2xx responses if metrics are enabled
+        if (ulcf->metrics) {
+            ngx_atomic_fetch_add(&ulcf->metrics->failure_count, 1);
+        }
+        
         // subrequest status >= 300: set client response header from subrequest
         r->main->headers_out.status = ctx->status;
         r->main->headers_out.content_length_n = ctx->prefill_response_body_size;
@@ -767,6 +901,13 @@ static ngx_int_t ngx_http_prefill_handler(ngx_http_request_t *r)
         return NGX_ERROR;
     }
 
+    // Initialize timing information
+    ctx->request_start_time = ngx_current_msec;
+    ctx->first_token_time = 0;
+    ctx->completion_tokens = 0;
+    ctx->is_streaming = 0;
+    ctx->ttft_recorded = 0;
+
     ngx_http_set_ctx(r, ctx, ngx_http_prefill_module);
 
     // Read client request body
@@ -787,6 +928,10 @@ static void *ngx_http_prefill_create_loc_conf(ngx_conf_t *cf)
         return NULL;
     }
 
+    conf->shm_size = NGX_CONF_UNSET_SIZE;
+    conf->shpool = NULL;
+    conf->metrics = NULL;
+
     return conf;
 }
 
@@ -796,6 +941,15 @@ static char *ngx_http_prefill_merge_loc_conf(ngx_conf_t *cf, void *parent, void 
     ngx_http_prefill_loc_conf_t *conf = child;
 
     ngx_conf_merge_str_value(conf->prefill_location, prev->prefill_location, "");
+    ngx_conf_merge_size_value(conf->shm_size, prev->shm_size, NGX_CONF_UNSET_SIZE);
+    
+    if (conf->shpool == NULL) {
+        conf->shpool = prev->shpool;
+    }
+    
+    if (conf->metrics == NULL) {
+        conf->metrics = prev->metrics;
+    }
 
     return NGX_CONF_OK;
 }
@@ -814,5 +968,195 @@ static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf)
 
     *h = ngx_http_prefill_handler;
 
+    // Install output filters for response analysis
+    ngx_http_next_header_filter = ngx_http_top_header_filter;
+    ngx_http_top_header_filter = ngx_http_prefill_header_filter;
+
+    ngx_http_next_body_filter = ngx_http_top_body_filter;
+    ngx_http_top_body_filter = ngx_http_prefill_body_filter;
+
     return NGX_OK;
+}
+
+static ngx_int_t ngx_http_prefill_header_filter(ngx_http_request_t *r)
+{
+    ngx_http_prefill_ctx_t *ctx;
+    
+    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_module);
+    if (ctx == NULL) {
+        return ngx_http_next_header_filter(r);
+    }
+    
+    // Check if this is a streaming response
+    if (r->headers_out.content_type.len > 0 &&
+        ngx_strstrn(r->headers_out.content_type.data, "text/event-stream", 17 - 1) != NULL) {
+        ctx->is_streaming = 1;
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                      "prefill: detected streaming response");
+    }
+    
+    return ngx_http_next_header_filter(r);
+}
+
+static ngx_int_t ngx_http_prefill_body_filter(ngx_http_request_t *r, ngx_chain_t *in)
+{
+    ngx_http_prefill_ctx_t *ctx;
+    ngx_chain_t *cl;
+    u_char *data;
+    size_t len;
+    
+    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_module);
+    if (ctx == NULL) {
+        return ngx_http_next_body_filter(r, in);
+    }
+    
+    // Process response body for timing analysis
+    for (cl = in; cl; cl = cl->next) {
+        if (!ngx_buf_in_memory(cl->buf)) {
+            continue;
+        }
+        
+        data = cl->buf->pos;
+        len = cl->buf->last - cl->buf->pos;
+        
+        if (len == 0) {
+            continue;
+        }
+        
+        if (ctx->is_streaming) {
+            ngx_http_prefill_parse_openai_streaming_chunk(r, ctx, data, len);
+        } else {
+            ngx_http_prefill_parse_openai_response(r, ctx, data, len);
+        }
+        
+        // Record TTFT on first content
+        if (!ctx->ttft_recorded && len > 0) {
+            ctx->first_token_time = ngx_current_msec;
+            ctx->ttft_recorded = 1;
+        }
+    }
+    
+    return ngx_http_next_body_filter(r, in);
+}
+
+static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_http_prefill_ctx_t *ctx, 
+                                                   u_char *data, size_t len)
+{
+    jsmn_parser parser;
+    jsmntok_t tokens[256];
+    int ret;
+    char *json_str;
+    ngx_http_prefill_loc_conf_t *ulcf;
+    ngx_uint_t ttft_ms, tpot_ms;
+    
+    // Null-terminate the data for JSON parsing
+    json_str = ngx_pnalloc(r->pool, len + 1);
+    if (json_str == NULL) {
+        return;
+    }
+    ngx_memcpy(json_str, data, len);
+    json_str[len] = '\0';
+    
+    jsmn_init(&parser);
+    ret = jsmn_parse(&parser, json_str, len, tokens, sizeof(tokens)/sizeof(tokens[0]));
+    
+    if (ret < 0) {
+        return; // Not valid JSON or incomplete
+    }
+    
+    // Look for usage.completion_tokens
+    for (int i = 1; i < ret - 1; i++) {
+        if (tokens[i].type == JSMN_STRING && tokens[i].end - tokens[i].start == 5 &&
+            ngx_strncmp(json_str + tokens[i].start, "usage", 5) == 0) {
+            
+            // Found usage object, look for completion_tokens within it
+            jsmntok_t *usage_obj = &tokens[i + 1];
+            if (usage_obj->type != JSMN_OBJECT) {
+                continue;
+            }
+            
+            for (int j = i + 2; j < i + 2 + usage_obj->size * 2; j += 2) {
+                if (tokens[j].type == JSMN_STRING && 
+                    tokens[j].end - tokens[j].start == 17 &&
+                    ngx_strncmp(json_str + tokens[j].start, "completion_tokens", 17) == 0) {
+                    
+                    // Extract completion_tokens value
+                    if (tokens[j + 1].type == JSMN_PRIMITIVE) {
+                        char *endptr;
+                        char token_str[32];
+                        int token_len = tokens[j + 1].end - tokens[j + 1].start;
+                        if (token_len < 32) {
+                            ngx_memcpy(token_str, json_str + tokens[j + 1].start, token_len);
+                            token_str[token_len] = '\0';
+                            ctx->completion_tokens = ngx_atoi((u_char*)token_str, token_len);
+                            
+                            ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                          "prefill: found completion_tokens: %ui", ctx->completion_tokens);
+                            
+                            // Record metrics if we have timing info
+                            ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
+                            if (ulcf->metrics && ctx->first_token_time > 0) {
+                                ttft_ms = ctx->first_token_time - ctx->request_start_time;
+                                
+                                ngx_http_metrics_record_ttft_histogram(ulcf->metrics->ttft_buckets, 
+                                                                       &ulcf->metrics->ttft_sum,
+                                                                       &ulcf->metrics->ttft_count, ttft_ms);
+                                
+                                if (ctx->completion_tokens > 0) {
+                                    ngx_msec_t total_time = ngx_current_msec - ctx->first_token_time;
+                                    if (total_time > 0) {
+                                        tpot_ms = total_time / ctx->completion_tokens;
+                                    } else {
+                                        tpot_ms = 0;
+                                    }
+                                    
+                                    ngx_http_metrics_record_tpot_histogram(ulcf->metrics->tpot_buckets,
+                                                                        &ulcf->metrics->tpot_sum,
+                                                                        &ulcf->metrics->tpot_count, tpot_ms);
+                                    
+                                    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                                  "prefill: recorded TTFT: %ui ms, TPOT: %ui ms", 
+                                                  ttft_ms, tpot_ms);
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
+static void ngx_http_prefill_parse_openai_streaming_chunk(ngx_http_request_t *r, ngx_http_prefill_ctx_t *ctx,
+                                                          u_char *data, size_t len)
+{
+    u_char *line_start, *line_end;
+    u_char *pos = data;
+    u_char *end = data + len;
+    
+    // Parse Server-Sent Events format
+    while (pos < end) {
+        line_start = pos;
+        line_end = ngx_strlchr(pos, end, '\n');
+        if (line_end == NULL) {
+            line_end = end;
+        }
+        
+        // Skip "data: " prefix
+        if (line_end - line_start > 6 && ngx_strncmp(line_start, "data: ", 6) == 0) {
+            line_start += 6;
+            
+            // Skip [DONE] messages
+            if (line_end - line_start >= 6 && ngx_strncmp(line_start, "[DONE]", 6) == 0) {
+                pos = line_end + 1;
+                continue;
+            }
+            
+            // Parse JSON chunk
+            ngx_http_prefill_parse_openai_response(r, ctx, line_start, line_end - line_start);
+        }
+        
+        pos = line_end + 1;
+    }
 }
