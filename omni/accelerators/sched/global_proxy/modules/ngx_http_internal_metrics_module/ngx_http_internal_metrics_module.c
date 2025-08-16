@@ -323,17 +323,20 @@ static ngx_str_t ngx_http_internal_metrics_generate_ttft_histogram_buckets(ngx_h
     ngx_uint_t i;
     ngx_atomic_t bucket_value;
     
-    // Calculate required length for TTFT buckets (in seconds)
+    // Calculate required length for TTFT buckets (in seconds) manually
+    size_t metric_name_len = ngx_strlen(metric_name);
     for (i = 0; i < NGX_HTTP_TTFT_BUCKETS_COUNT; i++) {
-        bucket_value = buckets ? buckets[i] : 0;
         if (i < NGX_HTTP_TTFT_BUCKETS_COUNT - 1) {
-            len += ngx_snprintf(NULL, 0, "%s_bucket{le=\"%ui\"} %uA\n", 
-                               metric_name, ngx_http_metrics_ttft_buckets[i] / 1000, bucket_value) - (u_char *) NULL;
+            // Format: metric_name_bucket{le="N"} value\n
+            len += metric_name_len + 20 + 20 + 10; // name + "_bucket{le=\"\"} " + value + "\n" + buffer
         } else {
-            len += ngx_snprintf(NULL, 0, "%s_bucket{le=\"+Inf\"} %uA\n", 
-                               metric_name, bucket_value) - (u_char *) NULL;
+            // Format: metric_name_bucket{le="+Inf"} value\n  
+            len += metric_name_len + 25 + 20 + 10; // name + "_bucket{le=\"+Inf\"} " + value + "\n" + buffer
         }
     }
+    
+    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: TTFT histogram calculated length: %uz for %ui buckets", len, NGX_HTTP_TTFT_BUCKETS_COUNT);
     
     result.data = ngx_pnalloc(r->pool, len);
     if (result.data == NULL) {
@@ -357,7 +360,12 @@ static ngx_str_t ngx_http_internal_metrics_generate_ttft_histogram_buckets(ngx_h
         }
     }
     
+    // Update with actual length used
     result.len = p - result.data;
+    
+    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: TTFT histogram actual length: %uz (allocated: %uz)", result.len, len);
+    
     return result;
 }
 
@@ -371,17 +379,20 @@ static ngx_str_t ngx_http_internal_metrics_generate_tpot_histogram_buckets(ngx_h
     ngx_uint_t i;
     ngx_atomic_t bucket_value;
     
-    // Calculate required length for TPOT buckets (in milliseconds)
+    // Calculate required length for TPOT buckets (in milliseconds) manually
+    size_t metric_name_len = ngx_strlen(metric_name);
     for (i = 0; i < NGX_HTTP_TPOT_BUCKETS_COUNT; i++) {
-        bucket_value = buckets ? buckets[i] : 0;
         if (i < NGX_HTTP_TPOT_BUCKETS_COUNT - 1) {
-            len += ngx_snprintf(NULL, 0, "%s_bucket{le=\"%ui\"} %uA\n", 
-                               metric_name, ngx_http_metrics_tpot_buckets[i], bucket_value) - (u_char *) NULL;
+            // Format: metric_name_bucket{le="N"} value\n
+            len += metric_name_len + 20 + 20 + 10; // name + "_bucket{le=\"\"} " + value + "\n" + buffer
         } else {
-            len += ngx_snprintf(NULL, 0, "%s_bucket{le=\"+Inf\"} %uA\n", 
-                               metric_name, bucket_value) - (u_char *) NULL;
+            // Format: metric_name_bucket{le="+Inf"} value\n  
+            len += metric_name_len + 25 + 20 + 10; // name + "_bucket{le=\"+Inf\"} " + value + "\n" + buffer
         }
     }
+    
+    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: TPOT histogram calculated length: %uz for %ui buckets", len, NGX_HTTP_TPOT_BUCKETS_COUNT);
     
     result.data = ngx_pnalloc(r->pool, len);
     if (result.data == NULL) {
@@ -405,6 +416,11 @@ static ngx_str_t ngx_http_internal_metrics_generate_tpot_histogram_buckets(ngx_h
         }
     }
     
+    // Update with actual length used
     result.len = p - result.data;
+    
+    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: TPOT histogram actual length: %uz (allocated: %uz)", result.len, len);
+    
     return result;
 }
