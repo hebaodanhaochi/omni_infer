@@ -1113,6 +1113,11 @@ static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_ht
                             ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
                             if (ulcf->metrics && ctx->completion_tokens > 0 && ctx->first_token_time > 0) {
                                 ngx_msec_t total_time = ngx_current_msec - ctx->first_token_time;
+                                
+                                ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                              "prefill: total_time: %ui ms, completion_tokens: %ui",
+                                              total_time, ctx->completion_tokens);
+                                              
                                 if (total_time > 0) {
                                     tpot_ms = total_time / ctx->completion_tokens;
                                 } else {

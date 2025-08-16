@@ -19,7 +19,7 @@ static const char *ngx_http_internal_metrics_format =
     "# HELP gp:ttft_seconds Time to first token histogram\n"
     "# TYPE gp:ttft_seconds histogram\n"
     "%s"
-    "gp:ttft_seconds_sum %uA\n"
+    "gp:ttft_seconds_sum %fA\n"
     "gp:ttft_seconds_count %uA\n"
     "# HELP gp:tpot_milliseconds Time per output token histogram\n"
     "# TYPE gp:tpot_milliseconds histogram\n"
@@ -219,7 +219,7 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
         ngx_http_internal_metrics_format,
         success_count, failure_count,
         ttft_buckets_str.data,
-        ttft_sum, ttft_count,
+        ttft_sum/1000.0, ttft_count,
         tpot_buckets_str.data,
         tpot_sum, tpot_count);
     
