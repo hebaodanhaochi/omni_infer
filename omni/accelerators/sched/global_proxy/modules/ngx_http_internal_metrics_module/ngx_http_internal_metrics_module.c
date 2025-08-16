@@ -101,16 +101,26 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "internal metrics handler");
 
     // Find the shared memory zone for global proxy metrics
-    for (i = 0; i < ngx_cycle->shared_memory.nelts; i++) {
-        shm_zone = ((ngx_shm_zone_t **) ngx_cycle->shared_memory.elts)[i];
+    ngx_list_part_t *part = &ngx_cycle->shared_memory.part;
+    shm_zone = part->elts;
+    
+    for (i = 0; /* void */; i++) {
+        if (i >= part->nelts) {
+            if (part->next == NULL) {
+                break;
+            }
+            part = part->next;
+            shm_zone = part->elts;
+            i = 0;
+        }
         
-        if (shm_zone->shm.name.len == sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1 &&
-            ngx_strncmp(shm_zone->shm.name.data, NGX_HTTP_METRICS_SHM_NAME, 
+        if (shm_zone[i].shm.name.len == sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1 &&
+            ngx_strncmp(shm_zone[i].shm.name.data, NGX_HTTP_METRICS_SHM_NAME, 
                        sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1) == 0) {
 
             // Found the global proxy metrics zone, get metrics from shared memory
-            if (shm_zone->data) {
-                ngx_slab_pool_t *shpool = (ngx_slab_pool_t *) shm_zone->shm.addr;
+            if (shm_zone[i].data) {
+                ngx_slab_pool_t *shpool = (ngx_slab_pool_t *) shm_zone[i].shm.addr;
                 if (shpool && shpool->data) {
                     metrics = (ngx_http_metrics_data_t *) shpool->data;
                     success_count = ngx_atomic_read(&metrics->success_count);
