@@ -197,22 +197,22 @@ static ngx_int_t ngx_http_prefill_init_zone(ngx_shm_zone_t *shm_zone, void *data
 
     ulcf->shpool->data = ulcf->metrics;
 
-    ngx_atomic_store(&ulcf->metrics->success_count, 0);
-    ngx_atomic_store(&ulcf->metrics->failure_count, 0);
+    ulcf->metrics->success_count = 0;
+    ulcf->metrics->failure_count = 0;
     
     // Initialize TTFT histogram buckets and counters
     for (ngx_uint_t i = 0; i < NGX_HTTP_TTFT_BUCKETS_COUNT; i++) {
-        ngx_atomic_store(&ulcf->metrics->ttft_buckets[i], 0);
+        ulcf->metrics->ttft_buckets[i] = 0;
     }
-    ngx_atomic_store(&ulcf->metrics->ttft_sum, 0);
-    ngx_atomic_store(&ulcf->metrics->ttft_count, 0);
+    ulcf->metrics->ttft_sum = 0;
+    ulcf->metrics->ttft_count = 0;
     
     // Initialize TPOT histogram buckets and counters
     for (ngx_uint_t i = 0; i < NGX_HTTP_TPOT_BUCKETS_COUNT; i++) {
-        ngx_atomic_store(&ulcf->metrics->tpot_buckets[i], 0);
+        ulcf->metrics->tpot_buckets[i] = 0;
     }
-    ngx_atomic_store(&ulcf->metrics->tpot_sum, 0);
-    ngx_atomic_store(&ulcf->metrics->tpot_count, 0);
+    ulcf->metrics->tpot_sum = 0;
+    ulcf->metrics->tpot_count = 0;
 
     return NGX_OK;
 }
