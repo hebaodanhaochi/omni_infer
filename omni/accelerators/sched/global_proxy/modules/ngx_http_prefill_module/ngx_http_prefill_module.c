@@ -16,6 +16,25 @@ typedef struct {
     size_t shm_size;
 } ngx_http_prefill_loc_conf_t;
 
+typedef struct {
+    ngx_uint_t done;
+    ngx_uint_t status;
+    ngx_uint_t response_complete;  // New flag to track response completion
+    u_char *origin_body_data;
+    ngx_uint_t origin_body_data_size;
+    jsmntok_t *origin_body_tokens;
+    int origin_body_tokens_size;
+    u_char *prefill_response_body;
+    ngx_uint_t prefill_response_body_size;
+    
+    // Timing information for TTFT and TPOT
+    ngx_msec_t request_start_time;    // When the request started processing
+    ngx_msec_t first_token_time;      // When the first token was received
+    ngx_uint_t completion_tokens;     // Number of completion tokens
+    ngx_uint_t is_streaming;          // Whether this is a streaming response
+    ngx_uint_t ttft_recorded;         // Flag to ensure TTFT is recorded only once
+} ngx_http_prefill_ctx_t;
+
 static ngx_int_t ngx_http_prefill_handler(ngx_http_request_t *r);
 static void *ngx_http_prefill_create_loc_conf(ngx_conf_t *cf);
 static char *ngx_http_prefill_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
@@ -76,25 +95,6 @@ ngx_module_t ngx_http_prefill_module = {NGX_MODULE_V1,
 
 static ngx_http_output_header_filter_pt  ngx_http_next_header_filter;
 static ngx_http_output_body_filter_pt    ngx_http_next_body_filter;
-
-typedef struct {
-    ngx_uint_t done;
-    ngx_uint_t status;
-    ngx_uint_t response_complete;  // New flag to track response completion
-    u_char *origin_body_data;
-    ngx_uint_t origin_body_data_size;
-    jsmntok_t *origin_body_tokens;
-    int origin_body_tokens_size;
-    u_char *prefill_response_body;
-    ngx_uint_t prefill_response_body_size;
-    
-    // Timing information for TTFT and TPOT
-    ngx_msec_t request_start_time;    // When the request started processing
-    ngx_msec_t first_token_time;      // When the first token was received
-    ngx_uint_t completion_tokens;     // Number of completion tokens
-    ngx_uint_t is_streaming;          // Whether this is a streaming response
-    ngx_uint_t ttft_recorded;         // Flag to ensure TTFT is recorded only once
-} ngx_http_prefill_ctx_t;
 
 ngx_str_t ngx_concat_str(ngx_pool_t *pool, ngx_str_t s1, ngx_str_t s2)
 {
