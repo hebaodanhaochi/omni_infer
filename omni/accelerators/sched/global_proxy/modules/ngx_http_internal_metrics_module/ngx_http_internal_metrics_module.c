@@ -190,16 +190,16 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
                    "internal metrics: histogram strings - ttft_len:%uz, tpot_len:%uz",
                    ttft_buckets_str.len, tpot_buckets_str.len);
     
-    metrics_response.len = ngx_snprintf(NULL, 0,
-        ngx_http_internal_metrics_format,
-        success_count, failure_count,
-        ttft_buckets_str.data,
-        ttft_sum, ttft_count,
-        tpot_buckets_str.data,
-        tpot_sum, tpot_count) - (u_char *) NULL;
+    // Calculate response length manually for better reliability
+    size_t static_content_len = ngx_strlen(ngx_http_internal_metrics_format) - 8; // subtract format specifiers %s %uA
+    size_t numbers_len = 6 * 20; // 6 numbers, max 20 chars each (very conservative)
+    size_t histograms_len = ttft_buckets_str.len + tpot_buckets_str.len;
+    
+    metrics_response.len = static_content_len + numbers_len + histograms_len + 100; // extra buffer for safety
 
-    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                   "internal metrics: calculated response length: %uz", metrics_response.len);
+    ngx_log_debug4(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: length calculation - static:%uz, numbers:%uz, histograms:%uz, total:%uz",
+                   static_content_len, numbers_len, histograms_len, metrics_response.len);
 
     if (metrics_response.len == 0) {
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
@@ -214,13 +214,20 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
         return NGX_HTTP_INTERNAL_SERVER_ERROR;
     }
 
-    ngx_snprintf(metrics_response.data, metrics_response.len,
+    // Generate the actual response content
+    u_char *end = ngx_snprintf(metrics_response.data, metrics_response.len,
         ngx_http_internal_metrics_format,
         success_count, failure_count,
         ttft_buckets_str.data,
-        ttft_sum, ttft_count,  // TTFT sum already in milliseconds
+        ttft_sum, ttft_count,
         tpot_buckets_str.data,
-        tpot_sum, tpot_count);  // TPOT already in milliseconds
+        tpot_sum, tpot_count);
+    
+    // Update the actual length used
+    metrics_response.len = end - metrics_response.data;
+    
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: actual response length: %uz", metrics_response.len);
 
     r->headers_out.status = NGX_HTTP_OK;
     r->headers_out.content_length_n = metrics_response.len;
