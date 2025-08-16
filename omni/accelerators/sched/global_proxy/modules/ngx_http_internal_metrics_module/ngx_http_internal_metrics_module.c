@@ -111,6 +111,9 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
     ngx_list_part_t *part = &ngx_cycle->shared_memory.part;
     shm_zone = part->elts;
     
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                   "internal metrics: searching for shared memory zone");
+    
     for (i = 0; /* void */; i++) {
         if (i >= part->nelts) {
             if (part->next == NULL) {
@@ -121,9 +124,16 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
             i = 0;
         }
         
+        ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                       "internal metrics: checking shm zone '%V' (len=%uz)", 
+                       &shm_zone[i].shm.name, shm_zone[i].shm.name.len);
+        
         if (shm_zone[i].shm.name.len == sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1 &&
             ngx_strncmp(shm_zone[i].shm.name.data, NGX_HTTP_METRICS_SHM_NAME, 
                        sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1) == 0) {
+
+            ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                           "internal metrics: found matching shared memory zone");
 
             // Found the global proxy metrics zone, get metrics from shared memory
             if (shm_zone[i].data) {
@@ -136,10 +146,24 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
                     ttft_count = metrics->ttft_count;
                     tpot_sum = metrics->tpot_sum;
                     tpot_count = metrics->tpot_count;
+                    
+                    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                                   "internal metrics: successfully loaded metrics from shared memory");
+                } else {
+                    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                                   "internal metrics: shared memory pool or data is null");
                 }
+            } else {
+                ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                               "internal metrics: shared memory zone data is null");
             }
             break;
         }
+    }
+    
+    if (metrics == NULL) {
+        ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
+                       "internal metrics: no metrics data found, using default values");
     }
 
     // Generate histogram bucket strings
@@ -158,6 +182,14 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
     }
 
     // Generate Prometheus-style metrics response
+    ngx_log_debug6(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: format args - success:%uA, failure:%uA, ttft_sum:%uA, ttft_count:%uA, tpot_sum:%uA, tpot_count:%uA",
+                   success_count, failure_count, ttft_sum, ttft_count, tpot_sum, tpot_count);
+    
+    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: histogram strings - ttft_len:%uz, tpot_len:%uz",
+                   ttft_buckets_str.len, tpot_buckets_str.len);
+    
     metrics_response.len = ngx_snprintf(NULL, 0,
         ngx_http_internal_metrics_format,
         success_count, failure_count,
@@ -165,6 +197,9 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
         ttft_sum, ttft_count,
         tpot_buckets_str.data,
         tpot_sum, tpot_count) - (u_char *) NULL;
+
+    ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: calculated response length: %uz", metrics_response.len);
 
     if (metrics_response.len == 0) {
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
