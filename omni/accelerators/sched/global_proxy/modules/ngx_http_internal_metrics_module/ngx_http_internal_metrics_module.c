@@ -19,7 +19,7 @@ static const char *ngx_http_internal_metrics_format =
     "# HELP gp:ttft_seconds Time to first token histogram\n"
     "# TYPE gp:ttft_seconds histogram\n"
     "%s"
-    "gp:ttft_seconds_sum %fA\n"
+    "gp:ttft_seconds_sum %.6f\n"
     "gp:ttft_seconds_count %uA\n"
     "# HELP gp:tpot_milliseconds Time per output token histogram\n"
     "# TYPE gp:tpot_milliseconds histogram\n"

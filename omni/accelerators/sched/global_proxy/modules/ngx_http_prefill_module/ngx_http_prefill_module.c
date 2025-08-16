@@ -33,6 +33,7 @@ typedef struct {
     ngx_uint_t completion_tokens;     // Number of completion tokens
     ngx_uint_t is_streaming;          // Whether this is a streaming response
     ngx_uint_t ttft_recorded;         // Flag to ensure TTFT is recorded only once
+    ngx_uint_t tpot_recorded;         // Flag to ensure TPOT is recorded only once
 } ngx_http_prefill_ctx_t;
 
 static ngx_int_t ngx_http_prefill_handler(ngx_http_request_t *r);
@@ -907,6 +908,7 @@ static ngx_int_t ngx_http_prefill_handler(ngx_http_request_t *r)
     ctx->completion_tokens = 0;
     ctx->is_streaming = 0;
     ctx->ttft_recorded = 0;
+    ctx->tpot_recorded = 0;
 
     ngx_http_set_ctx(r, ctx, ngx_http_prefill_module);
 
@@ -1106,30 +1108,11 @@ static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_ht
                             token_str[token_len] = '\0';
                             ctx->completion_tokens = ngx_atoi((u_char*)token_str, token_len);
                             
-                            ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                                          "prefill: found completion_tokens: %ui", ctx->completion_tokens);
-                            
                             // Record metrics if we have timing info
                             ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
-                            if (ulcf->metrics && ctx->completion_tokens > 0 && ctx->first_token_time > 0) {
-                                ngx_msec_t total_time = ngx_current_msec - ctx->first_token_time;
-                                
-                                ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                                              "prefill: total_time: %ui ms, completion_tokens: %ui",
-                                              total_time, ctx->completion_tokens);
-                                              
-                                if (total_time > 0) {
-                                    tpot_ms = total_time / ctx->completion_tokens;
-                                } else {
-                                    tpot_ms = 0;
-                                }
-                                
-                                ngx_http_metrics_record_tpot_histogram(ulcf->metrics->tpot_buckets,
-                                                                    &ulcf->metrics->tpot_sum,
-                                                                    &ulcf->metrics->tpot_count, tpot_ms);
-                                
+                            if (ulcf->metrics && ctx->completion_tokens > 0) {
                                 ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                                              "prefill: recorded TPOT: %ui ms", tpot_ms);
+                                              "prefill: found completion_tokens: %ui", ctx->completion_tokens);
                             }
                         }
                     }
@@ -1159,8 +1142,37 @@ static void ngx_http_prefill_parse_openai_streaming_chunk(ngx_http_request_t *r,
         if (line_end - line_start > 6 && ngx_strncmp(line_start, "data: ", 6) == 0) {
             line_start += 6;
             
-            // Skip [DONE] messages
+            // Handle [DONE] messages - record TPOT when streaming ends
             if (line_end - line_start >= 6 && ngx_strncmp(line_start, "[DONE]", 6) == 0) {
+                ngx_http_prefill_loc_conf_t *ulcf;
+                ngx_uint_t tpot_ms;
+                
+                if (!ctx->tpot_recorded && ctx->completion_tokens > 0 && ctx->first_token_time > 0) {
+                    ngx_msec_t total_time = ngx_current_msec - ctx->first_token_time;
+                    
+                    ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
+                    if (ulcf->metrics) {
+                        ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                      "prefill: [DONE] received - total_time: %ui ms, completion_tokens: %ui",
+                                      total_time, ctx->completion_tokens);
+                                      
+                        if (total_time > 0) {
+                            tpot_ms = total_time / ctx->completion_tokens;
+                        } else {
+                            tpot_ms = 0;
+                        }
+                        
+                        ngx_http_metrics_record_tpot_histogram(ulcf->metrics->tpot_buckets,
+                                                            &ulcf->metrics->tpot_sum,
+                                                            &ulcf->metrics->tpot_count, tpot_ms);
+                        
+                        ctx->tpot_recorded = 1;
+                        
+                        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                      "prefill: recorded TPOT on [DONE]: %ui ms", tpot_ms);
+                    }
+                }
+                
                 pos = line_end + 1;
                 continue;
             }
