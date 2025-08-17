@@ -120,7 +120,7 @@ def patch_all():
     if _patch_done:
         return
     patch_vllm_distributed()
-    patch_rope()
+    # patch_rope()
     patch_embedding()
     patch_sampler()
     patch_compilation()
