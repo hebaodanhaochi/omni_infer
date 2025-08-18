@@ -33,7 +33,6 @@ from vllm.compilation.decorators import support_torch_compile
 from vllm.distributed import get_pp_group, get_tp_group
 from vllm.forward_context import ForwardContext, get_forward_context
 from vllm.logger import init_logger
-from vllm.model_executor.layers.layernorm import RMSNorm
 from vllm.model_executor.layers.linear import ReplicatedLinear
 from vllm.model_executor.layers.logits_processor import LogitsProcessor
 from vllm.model_executor.layers.quantization import QuantizationConfig
@@ -50,7 +49,7 @@ from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer,
 
 from omni.models.qwen.fused_moe import FusedMoE
 from omni.adaptors.vllm.worker.npu_model_runner import GraphCompileConfiguration
-from omni.models.common.layers.layernorm import RMSNormFlashComm
+from omni.models.common.layers.layernorm import RMSNormFlashComm,RMSNorm
 from omni.models.common.layers.linear import (RowParallelFlashCommLinear, 
                                               QKVParallelFlashCommLinear)
 from omni.models.common.layers.rotary_embedding import get_rope
