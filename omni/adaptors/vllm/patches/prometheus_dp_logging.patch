@@ -121,7 +121,7 @@ index 0d52bc9a6..ad44c75ab 100644
  
              # Wait for engine core process(es) to start.
 diff --git a/vllm/v1/metrics/loggers.py b/vllm/v1/metrics/loggers.py
-index 3dc2f7744..5633d011d 100644
+index 3dc2f7744..db9eaefbb 100644
 --- a/vllm/v1/metrics/loggers.py
 +++ b/vllm/v1/metrics/loggers.py
 @@ -3,7 +3,7 @@
@@ -588,8 +588,9 @@ index 3dc2f7744..5633d011d 100644
 +            self.histogram_time_per_output_token[engine_idx].observe(tpot)
  
          for finished_request in iteration_stats.finished_requests:
-             self.counter_request_success[finished_request.finish_reason].inc()
+-            self.counter_request_success[finished_request.finish_reason].inc()
 -            self.histogram_e2e_time_request.observe(
++            self.counter_request_success[finished_request.finish_reason][engine_idx].inc()
 +            self.histogram_e2e_time_request[engine_idx].observe(
                  finished_request.e2e_latency)
 -            self.histogram_queue_time_request.observe(
