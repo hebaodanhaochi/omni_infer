@@ -1111,7 +1111,6 @@
         path: "{{ ansible_env.LOG_PATH_IN_EXECUTOR }}/{{ inventory_hostname }}"
         state: directory
       when: "'P' in group_names or 'D' in group_names"
-      delegate_to: localhost
       tags:
         - fetch_log
 
@@ -1121,6 +1120,5 @@
         src: "{{ ansible_env.LOG_PATH }}"
         dest: "{{ ansible_env.LOG_PATH_IN_EXECUTOR }}/{{ inventory_hostname }}/"
       when: "'P' in group_names or 'D' in group_names"
-      delegate_to: localhost
       tags:
         - fetch_log
