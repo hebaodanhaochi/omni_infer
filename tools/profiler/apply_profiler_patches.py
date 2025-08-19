@@ -6,8 +6,11 @@ import os
 from pathlib import Path
 import logging
 import yaml
-from .utils import safe_print, ip_str, trace_output_directory
-from .prof_wrapper import (torchnpu_prof_wrapper, 
+import sys
+parent_dir = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(parent_dir))
+from tools.profiler.utils import safe_print, ip_str, trace_output_directory
+from tools.profiler.prof_wrapper import (torchnpu_prof_wrapper, 
     timer_prof_wrapper, viztracer_prof_wrapper, marker_prof_wrapper)
 import time
 from typing import Optional, List, Tuple

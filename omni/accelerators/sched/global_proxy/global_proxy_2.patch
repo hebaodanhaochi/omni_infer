@@ -1,0 +1,202 @@
+diff --git a/omni/accelerators/sched/global_proxy/modules/ngx_http_prefill_module/ngx_http_prefill_module.c b/omni/accelerators/sched/global_proxy/modules/ngx_http_prefill_module/ngx_http_prefill_module.c
+index 699b790..22889d9 100644
+--- a/omni/accelerators/sched/global_proxy/modules/ngx_http_prefill_module/ngx_http_prefill_module.c
++++ b/omni/accelerators/sched/global_proxy/modules/ngx_http_prefill_module/ngx_http_prefill_module.c
+@@ -58,6 +58,7 @@ typedef struct {
+     ngx_uint_t done;
+     ngx_uint_t status;
+     ngx_uint_t response_complete;  // New flag to track response completion
++    ngx_uint_t first_token_recorded;  // NEW: Flag to track if first token was recorded
+     u_char *origin_body_data;
+     ngx_uint_t origin_body_data_size;
+     jsmntok_t *origin_body_tokens;
+@@ -103,6 +104,141 @@ static char *prefill_response_json_keys[] = {
+ 
+ static unsigned int prefill_response_json_keys_len = sizeof(prefill_response_json_keys) / sizeof(char *);
+ 
++ngx_int_t ngx_http_find_request_id_header(ngx_http_request_t *r, ngx_str_t *value)
++{
++    ngx_list_part_t *part;
++    ngx_table_elt_t *header;
++    ngx_uint_t i;
++
++    /*
++     * Iterate through the headers list to find X-Request-Id
++     */
++    part = &r->headers_in.headers.part;
++    header = part->elts;
++
++    for (i = 0; /* void */; i++) {
++        if (i >= part->nelts) {
++            if (part->next == NULL) {
++                break;
++            }
++
++            part = part->next;
++            header = part->elts;
++            i = 0;
++        }
++
++        /* Case-insensitive comparison of header name */
++        if (header[i].key.len == sizeof("X-Request-Id") - 1 &&
++            ngx_strncasecmp(header[i].key.data, (u_char *)"X-Request-Id", sizeof("X-Request-Id") - 1) == 0) {
++            *value = header[i].value;
++            return NGX_OK;
++        }
++    }
++
++    return NGX_DECLINED;
++}
++
++// NEW: Function to parse and record first streaming token
++static ngx_int_t ngx_http_record_first_streaming_token(
++    ngx_http_request_t *r, ngx_http_prefill_ctx_t *ctx, u_char *data, size_t size)
++{
++    // Look for Server-Sent Events (SSE) format: "data: {...}"
++    u_char *line_start = data;
++    u_char *line_end;
++    u_char *data_start;
++
++    while (line_start < data + size) {
++        // Find end of current line
++        line_end = ngx_strlchr(line_start, data + size, '\n');
++        if (line_end == NULL) {
++            line_end = data + size;
++        }
++
++        // Check if this line starts with "data: "
++        if (line_end - line_start >= 6 && ngx_strncmp(line_start, "data: ", 6) == 0) {
++            data_start = line_start + 6;
++
++            // Skip empty data lines or [DONE] markers
++            if (data_start >= line_end || ngx_strncmp(data_start, "[DONE]", ngx_min(6, line_end - data_start)) == 0) {
++                goto next_line;
++            }
++
++            // Parse JSON to check if it contains token data
++            jsmn_parser parser;
++            jsmntok_t tokens[64];  // Should be enough for a single token response
++            int ret;
++
++            jsmn_init(&parser);
++            ret = jsmn_parse(&parser, (char *)data_start, line_end - data_start, tokens, 64);
++
++            if (ret > 0) {
++                // Look for "choices" array and check for token content
++                for (int i = 1; i < ret; i++) {
++                    if (tokens[i].type == JSMN_STRING && tokens[i].end - tokens[i].start == 7 &&
++                        ngx_strncmp(data_start + tokens[i].start, "choices", 7) == 0) {
++                        ctx->first_token_recorded = 1;
++
++                        ngx_str_t req_id;
++                        struct timeval tv;
++                        gettimeofday(&tv, NULL);
++
++                        if (NGX_OK == ngx_http_find_request_id_header(r, &req_id)) {
++                            ngx_log_error(NGX_LOG_NOTICE,
++                                r->connection->log,
++                                0,
++                                "<<<Action: Get first token; Timestamp:%d.%06d; RequestID:%s",
++                                tv.tv_sec,
++                                tv.tv_usec,
++                                req_id.data);
++                        }
++                        return NGX_OK;
++                    }
++                }
++            }
++        }
++
++    next_line:
++        // Move to next line
++        if (line_end < data + size && *line_end == '\n') {
++            line_start = line_end + 1;
++        } else {
++            break;
++        }
++    }
++
++    return NGX_DECLINED;  // No token found in this chunk
++}
++
++
++static ngx_http_output_body_filter_pt ngx_http_next_body_filter;
++
++// NEW: Subrequest streaming body handler to capture first token
++static ngx_int_t ngx_http_prefill_streaming_body_filter(ngx_http_request_t *r, ngx_chain_t *in)
++{
++    ngx_http_prefill_ctx_t *ctx;
++    ngx_chain_t *cl;
++
++    // Only process if this is a subrequest and we haven't recorded first token yet
++    if (r->main != r) {
++        return ngx_http_next_body_filter(r, in);
++    }
++
++    ctx = ngx_http_get_module_ctx(r->main, ngx_http_prefill_module);
++    if (ctx == NULL || ctx->first_token_recorded) {
++        return ngx_http_next_body_filter(r, in);
++    }
++
++    // Process each buffer in the chain
++    for (cl = in; cl; cl = cl->next) {
++        if (ngx_buf_size(cl->buf) > 0 && !ctx->first_token_recorded) {
++            // Try to record first token from this buffer
++            ngx_http_record_first_streaming_token(r->main, ctx, cl->buf->pos, ngx_buf_size(cl->buf));
++        }
++    }
++
++    return ngx_http_next_body_filter(r, in);
++}
++
+ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_prefill_ctx_t *ctx)
+ {
+     // Parse prefill_response_body
+@@ -297,6 +433,20 @@ static ngx_int_t ngx_http_prefill_subrequest_done(ngx_http_request_t *r, void *d
+     size_t total = 0;
+     u_char *p;
+ 
++    ngx_str_t req_id;
++    struct timeval tv;
++    gettimeofday(&tv, NULL);
++
++    if (NGX_OK == ngx_http_find_request_id_header(r, &req_id)) {
++        ngx_log_error(NGX_LOG_NOTICE,
++            r->connection->log,
++            0,
++            "<<<Action: Get response from pd api server; Timestamp:%d.%06d; RequestID:%s",
++            tv.tv_sec,
++            tv.tv_usec,
++            req_id.data);
++    }
++
+     ctx = (ngx_http_prefill_ctx_t *)data;
+     if (rc != NGX_OK) {
+         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "prefill: subrequest failed with code %i", rc);
+@@ -814,5 +964,9 @@ static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf)
+ 
+     *h = ngx_http_prefill_handler;
+ 
++    // NEW: Install body filter to capture streaming tokens
++    ngx_http_next_body_filter = ngx_http_top_body_filter;
++    ngx_http_top_body_filter = ngx_http_prefill_streaming_body_filter;
++
+     return NGX_OK;
+ }
+\ No newline at end of file
+diff --git a/omni/accelerators/sched/global_proxy/modules/ngx_http_set_request_id_module/ngx_http_set_request_id_module.c b/omni/accelerators/sched/global_proxy/modules/ngx_http_set_request_id_module/ngx_http_set_request_id_module.c
+index df5b540..d87afc1 100644
+--- a/omni/accelerators/sched/global_proxy/modules/ngx_http_set_request_id_module/ngx_http_set_request_id_module.c
++++ b/omni/accelerators/sched/global_proxy/modules/ngx_http_set_request_id_module/ngx_http_set_request_id_module.c
+@@ -116,6 +116,11 @@ static ngx_int_t ngx_http_set_request_id_handler(ngx_http_request_t *r)
+     unsigned char uuid[UUID_STR_LEN];
+     gen_uuid(uuid);
+ 
++    struct timeval tv;
++    gettimeofday(&tv, NULL);
++    ngx_log_error(
++        NGX_LOG_NOTICE, r->connection->log, 0, "<<<Action: Start to schedule; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, uuid);
++
+     // Set the key and value of the header
+     p = ngx_palloc(r->pool, sizeof(x_request_id));
+     if (p == NULL) {

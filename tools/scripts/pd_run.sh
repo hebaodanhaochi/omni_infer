@@ -288,6 +288,15 @@ export PREFILL_POD_NUM
 export DECODE_POD_NUM
 export VLLM_LLMDATADIST_ZMQ_PORT
 
+if [ -n "$PROFILING_NAMELIST" ]; then
+    echo "PROFILING_NAMELIST is set as $PROFILING_NAMELIST"
+    echo "export Global_Proxy_Marking=1" > /data/env.sh
+else
+    echo "PROFILING_NAMELIST is not set!"
+    echo "export Global_Proxy_Marking=0" > /data/env.sh
+fi
+cat /data/env.sh
+
 #export RANDOM_MODE
 #export KV_CACHE_MOD
 #export FORWARD_TIME
