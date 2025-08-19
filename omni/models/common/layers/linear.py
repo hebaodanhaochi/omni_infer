@@ -899,11 +899,11 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
         super().process_weights_after_loading(layer)
-        weight_data = layer.weight.data.t().contiguous()
-        layer.weight.data = weight_data
-        set_weight_attrs(layer.weight, {"is_weight_transposed": True})
-        # weight_data = torch_npu.npu_format_cast(layer.weight.data.t().contiguous(), 29)
-        # layer.weight = torch.nn.Parameter(weight_data, requires_grad=False)
+        # weight_data = layer.weight.data.t().contiguous()
+        # layer.weight.data = weight_data
+        # set_weight_attrs(layer.weight, {"is_weight_transposed": True})
+        weight_data = torch_npu.npu_format_cast(layer.weight.data.t().contiguous(), 29)
+        layer.weight = torch.nn.Parameter(weight_data, requires_grad=False)
 
     def apply(self,
               layer: torch.nn.Module,
