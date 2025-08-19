@@ -26,7 +26,7 @@ from vllm.distributed import (
     get_ep_group
 )
 from vllm.logger import logger
-from omni.models.common.config.model_config import model_extra_config
+from omni.models.config.model_config import model_extra_config
 import os
 
 initialize_model_parallel_default = parallel_state.initialize_model_parallel

@@ -18,7 +18,7 @@ from vllm.distributed import (
     get_dp_group,
     get_ep_group
 )
-from omni.models.common.config.model_config import model_extra_config
+from omni.models.config.model_config import model_extra_config
 
 
 def fused_topk(

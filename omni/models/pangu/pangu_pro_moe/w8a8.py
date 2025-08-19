@@ -24,7 +24,7 @@ import torch_npu
 from vllm.attention.backends.abstract import AttentionType
 
   
-from omni.models.common.layers.attention.attention import AscendAttentionState
+from omni.layers import AscendAttentionState
 from .pangu_parallel_state import get_ep_group
 
 

@@ -31,13 +31,13 @@ if os.getenv("ASCEND_PLATFORM", "A3")=="A2":
 else:
     from .deepseek_v3 import DeepseekDecoderLayer
 
-from omni.models.common.layers.layernorm import RMSNorm #zxp: not use
-from omni.models.common.layers.vocab_parallel_embedding import (
+from omni.layers import RMSNorm #zxp: not use
+from omni.layers import (
     ParallelLMHead,
     VocabParallelEmbedding
 )
-from omni.models.common.layers.moe.fused_moe.layer import FusedMoE
-from omni.models.common.config.model_config import model_extra_config
+from omni.layers import FusedMoE
+from omni.models.config.model_config import model_extra_config
 
 class SharedHead(nn.Module):
 

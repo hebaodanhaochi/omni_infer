@@ -21,7 +21,7 @@ from vllm.distributed import (divide,
                               tensor_model_parallel_all_reduce,
                               tensor_model_parallel_reduce_scatter)
 from omni.adaptors.vllm.distributed.parallel_state import get_local_world_group, get_world_group
-from omni.models.common.config.model_config import model_extra_config
+from omni.models.config.model_config import model_extra_config
 
 DEFAULT_VOCAB_PADDING_SIZE = 64
  

@@ -25,10 +25,10 @@ if TYPE_CHECKING:
     from vllm.v1.core.sched.output import SchedulerOutput
     from vllm.v1.worker.gpu_input_batch import InputBatch
 
-from omni.models.common.config.model_config import model_extra_config
-from omni.models.common.layers.attention.backend.attention import AscendAttentionState
+from omni.models.config.model_config import model_extra_config
+from omni.layers.attention.backend.attention import AscendAttentionState
 from omni.adaptors.vllm.worker.npu_model_runner import NPUModelRunner
-from omni.models.common.layers.attention.backend.attention_dummy_builder import DummyAttentionMetadataBuilder
+from omni.layers.attention.backend.attention_dummy_builder import DummyAttentionMetadataBuilder
 from omni.accelerators.cache import OmniAttentionSpec, compute_omni_attn_metadata
 from omni.adaptors.vllm.patches.model_patch import get_attr_by_names
 

@@ -72,7 +72,7 @@ from .pangu_parallel_state import (
 from .device import is_310p
 from .fused_moe import patch_fused_moe_ops
 
-from omni.models.common.layers.attention.backend.attention import AttentionMaskBuilder, AscendAttentionState
+from omni.layers import AttentionMaskBuilder, AscendAttentionState
 
 logger = init_logger(__name__)
 

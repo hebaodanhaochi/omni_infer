@@ -16,8 +16,8 @@ from vllm.model_executor.layers.fused_moe.layer import FusedMoeWeightScaleSuppor
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig, QuantizeMethodBase)
 from omni.adaptors.vllm.distributed.parallel_state import GroupCoordinator
-from omni.models.common.config.model_config import model_extra_config
-from omni.models.common.layers.moe.fused_moe.fused_moe import (
+from omni.models.config.model_config import model_extra_config
+from omni.layers.moe.fused_moe.fused_moe import (
     fused_topk,
     grouped_topk
 )

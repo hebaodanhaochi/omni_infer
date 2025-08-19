@@ -53,7 +53,7 @@ from omni.adaptors.vllm.utils import (
 import vllm.envs as envs
 import os
 import ray
-from omni.models.common.config.model_config import model_extra_config
+from omni.models.config.model_config import model_extra_config
 
 
 __origin_get_device_properties__ = torch.npu.get_device_properties

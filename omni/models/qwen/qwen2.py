@@ -49,11 +49,11 @@ from vllm.model_executor.models.interfaces import SupportsLoRA, SupportsPP
 from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer, is_pp_missing_parameter,
                     make_empty_intermediate_tensors_factory, make_layers,
                     maybe_prefix)
-from omni.models.common.layers.layernorm import RMSNormFlashComm
-from omni.models.common.layers.linear import RowParallelFlashCommLinear, QKVParallelFlashCommLinear
-from omni.models.common.layers.rotary_embedding import get_rope, QwenRotaryEmbedding
-from omni.models.common.layers.fused_mlp import FusedMLP
-from omni.models.common.layers.attention.backend.attention import AscendAttentionState
+from omni.layers import RMSNormFlashComm
+from omni.layers import RowParallelFlashCommLinear, QKVParallelFlashCommLinear
+from omni.layers import get_rope, QwenRotaryEmbedding
+from omni.layers import FusedMLP
+from omni.layers import AscendAttentionState
 
 
 logger = init_logger(__name__)
