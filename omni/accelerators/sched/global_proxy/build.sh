@@ -16,6 +16,18 @@ if [ ! -d nginx-${NGINX_VERSION} ]; then
 	tar -zxf nginx-${NGINX_VERSION}.tar.gz
 fi
 
+source /data/env.sh
+cat /data/env.sh
+echo "Global_Proxy_Marking is $Global_Proxy_Marking"
+git apply -R "$WORKDIR/global_proxy_1.24.patch" 2>/dev/null || true
+git apply -R "$WORKDIR/global_proxy_2.patch" 2>/dev/null || true
+if [[ "$Global_Proxy_Marking" = "1" ]]; then
+    git apply "$WORKDIR/global_proxy_1.24.patch"
+    echo "[INFO] Finish applying global_proxy_1.24.patch for NGINX 1.24.0"
+    git apply "$WORKDIR/global_proxy_2.patch"
+    echo "[INFO] Finish applying global_proxy_2.patch"
+fi
+
 yum install -y pcre gcc gcc-c++ make zlib zlib-devel pcre pcre-devel openssl-devel
 
 cd nginx-${NGINX_VERSION}

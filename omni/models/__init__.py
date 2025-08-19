@@ -4,11 +4,13 @@
 from omni.adaptors.vllm.patches import model_patch 
 from vllm import ModelRegistry
 import os
-
-import os
+from pathlib import Path
+import sys
+parent_dir = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(parent_dir))
 if os.getenv("PROFILING_NAMELIST", None):
     print("<<<Profiler patch environmental variable is enabled, applying profiler patches.")
-    from omni.adaptors.vllm.patches.profiler_patches import apply_profiler_patches
+    from tools.profiler import apply_profiler_patches
 
 
 def register_model():
