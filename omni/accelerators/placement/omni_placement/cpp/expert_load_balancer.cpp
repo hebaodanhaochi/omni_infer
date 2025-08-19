@@ -21,11 +21,15 @@ using namespace std;
 ExpertLoadBalancer::ExpertLoadBalancer(int num_layers, int num_ranks,
                                        int num_experts_per_rank,
                                        int num_redundant_per_rank,
-                                       int expert_redundant_limit, int rank)
+                                       int expert_redundant_limit, int rank,
+                                       double input_ratio_threshold,
+                                       double improvement_threshold)
     : num_layers_(num_layers), num_ranks_(num_ranks),
       num_experts_per_rank_(num_experts_per_rank),
       num_redundant_per_rank_(num_redundant_per_rank),
-      expert_redundant_limit_(expert_redundant_limit), rank_(rank) {
+      expert_redundant_limit_(expert_redundant_limit), rank_(rank),
+      input_ratio_threshold_(input_ratio_threshold),
+      improvement_threshold_(improvement_threshold) {
     if (num_layers <= 0 || num_ranks <= 0 || num_experts_per_rank <= 0 ||
         num_redundant_per_rank < 0 || expert_redundant_limit < 0) {
         throw runtime_error("Invalid initialization parameters");
@@ -108,7 +112,7 @@ bool ExpertLoadBalancer::validate_unique_expert_ids(
     int max_slots_per_rank) {
     for (int r = 0; r < num_ranks; ++r) {
         set<int> expert_ids;
-        int rank_offset = r * max_slots_per_rank; // 移除 layer_offset
+        int rank_offset = r * max_slots_per_rank; // Remove layer_offset
         for (int i = 0; i < max_slots_per_rank; ++i) {
             int expert_id = placement[rank_offset + i];
             if (expert_id != -1) {
@@ -129,7 +133,7 @@ bool ExpertLoadBalancer::validate_all_experts_present(
     int max_slots_per_rank, int num_experts) {
     set<int> present_experts;
     for (int r = 0; r < num_ranks; ++r) {
-        int rank_offset = r * max_slots_per_rank; // 移除 layer_offset
+        int rank_offset = r * max_slots_per_rank; // Remove layer_offset
         for (int i = 0; i < max_slots_per_rank; ++i) {
             if (placement[rank_offset + i] != -1) {
                 present_experts.insert(placement[rank_offset + i]);
@@ -249,7 +253,7 @@ vector<int64_t> ExpertLoadBalancer::compute_expert_total_activations(
 double ExpertLoadBalancer::compute_placement_ratio(
     const vector<int> &placement, const vector<int64_t> &expert_activations,
     int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts) {
-    // 验证输入大小（单层）
+    // Validate input size (single layer)
     if (placement.size() != num_ranks * max_slots_per_rank ||
         expert_activations.size() != num_ranks * max_slots_per_rank) {
         throw std::runtime_error(
@@ -261,7 +265,7 @@ double ExpertLoadBalancer::compute_placement_ratio(
     unordered_map<int, int64_t> expert_total_activations;
     unordered_map<int, int> expert_deployments;
 
-    // 计算每个专家的总激活值和部署次数
+    // Compute total activations and deployment count for each expert
     for (int rank = 0; rank < num_ranks; ++rank) {
         int rank_offset = rank * max_slots_per_rank;
         for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
@@ -274,7 +278,7 @@ double ExpertLoadBalancer::compute_placement_ratio(
         }
     }
 
-    // 计算每个 rank 的负载
+    // Compute load for each rank
     for (int rank = 0; rank < num_ranks; ++rank) {
         int rank_offset = rank * max_slots_per_rank;
         for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
@@ -292,7 +296,7 @@ double ExpertLoadBalancer::compute_placement_ratio(
         }
     }
 
-    // 计算最大和平均激活值
+    // Compute max and average activation values
     double max_activation = 0.0;
     double total_activation = 0.0;
     for (int rank = 0; rank < num_ranks; ++rank) {
@@ -301,7 +305,7 @@ double ExpertLoadBalancer::compute_placement_ratio(
     }
     double avg_activation = total_activation / num_ranks;
 
-    // 处理零激活情况
+    // Handle zero activation case
     if (avg_activation == 0) {
         std::cerr << "Warning: Average activation is zero in layer "
                   << layer_idx << std::endl;
@@ -538,7 +542,7 @@ double ExpertLoadBalancer::simulate_placement_ratio(
     const vector<int> &placement,
     const unordered_map<int, double> &expert_loads, int layer_idx,
     int num_ranks, int max_slots_per_rank, int num_experts) {
-    // 验证输入大小
+    // Validate input size
     if (placement.size() != num_ranks * max_slots_per_rank) {
         throw runtime_error(
             "Invalid placement size for simulate_placement_ratio in layer " +
@@ -548,7 +552,7 @@ double ExpertLoadBalancer::simulate_placement_ratio(
     vector<double> rank_activations(num_ranks, 0.0);
     unordered_map<int, int> expert_deployments;
 
-    // 计算每个专家的部署次数
+    // Compute deployment count for each expert
     for (int rank = 0; rank < num_ranks; ++rank) {
         int rank_offset = rank * max_slots_per_rank;
         for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
@@ -560,7 +564,7 @@ double ExpertLoadBalancer::simulate_placement_ratio(
         }
     }
 
-    // 计算每个 rank 的负载
+    // Compute load for each rank
     for (int rank = 0; rank < num_ranks; ++rank) {
         int rank_offset = rank * max_slots_per_rank;
         for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
@@ -576,7 +580,7 @@ double ExpertLoadBalancer::simulate_placement_ratio(
         }
     }
 
-    // 计算最大和平均激活值
+    // Compute max and average activation values
     double max_activation = 0.0;
     double total_activation = 0.0;
     for (int rank = 0; rank < num_ranks; ++rank) {
@@ -585,7 +589,7 @@ double ExpertLoadBalancer::simulate_placement_ratio(
     }
     double avg_activation = total_activation / num_ranks;
 
-    // 处理零激活情况
+    // Handle zero activation case
     if (avg_activation == 0) {
         cerr << "Warning: Average activation is zero in layer " << layer_idx
              << endl;
@@ -604,7 +608,7 @@ vector<int> ExpertLoadBalancer::select_best_layer_placement(
     int max_slots_per_rank = num_experts_per_rank + num_redundant_per_rank;
     int num_experts = num_ranks * num_experts_per_rank;
 
-    // 提取单层输入 placement 和 activations
+    // Extract single layer input placement and activations
     int layer_offset = layer_idx * num_ranks * max_slots_per_rank;
     const vector<int> input_layer_placement(
         input_placement.begin() + layer_offset,
@@ -615,21 +619,22 @@ vector<int> ExpertLoadBalancer::select_best_layer_placement(
         input_activations.begin() + layer_offset +
             num_ranks * max_slots_per_rank);
 
-    // 计算专家负载，用于候选放置的比率计算
+    // Compute expert loads for ratio calculation of candidate placements
     auto expert_loads =
         compute_expert_loads(layer_experts[layer_idx], num_experts);
 
-    // 计算初始放置的比率
+    // Compute ratio for initial placement
     const double input_ratio = compute_placement_ratio(
         input_layer_placement, input_layer_activations, layer_idx, num_ranks,
         max_slots_per_rank, num_experts);
 
-    // 如果 input_ratio 小于 1.1，直接返回 input_layer_placement
-    if (input_ratio < 1.1) {
+    // If input_ratio is less than threshold, directly return
+    // input_layer_placement
+    if (input_ratio < input_ratio_threshold_) {
         return input_layer_placement;
     }
 
-    // 收集候选放置及其比率（除了 input_placement）
+    // Collect candidate placements and their ratios (excluding input_placement)
     vector<tuple<double, vector<int>, int>> placement_ratios;
     for (int budget = 0; budget <= num_ranks * num_redundant_per_rank;
          budget += num_ranks) {
@@ -645,29 +650,30 @@ vector<int> ExpertLoadBalancer::select_best_layer_placement(
         placement_ratios.emplace_back(ratio, layer_placement, budget);
     }
 
-    // 如果没有候选放置，返回 input_layer_placement
+    // If no candidate placements, return input_layer_placement
     if (placement_ratios.empty()) {
         return input_layer_placement;
     }
 
-    // 按比率排序（仅对非 input_placement 的候选排序）
+    // Sort by ratio (only sort candidates, not input_placement)
     stable_sort(
         placement_ratios.begin(), placement_ratios.end(),
         [](const auto &a, const auto &b) { return get<0>(a) < get<0>(b); });
 
-    // 获取最小的候选比率
+    // Get minimum candidate ratio
     double min_candidate_ratio = get<0>(placement_ratios[0]);
 
-    // 如果最小的候选比率小于 input_ratio - 0.05，接受该候选放置
-    if (min_candidate_ratio < input_ratio - 0.05) {
+    // If minimum candidate ratio is less than input_ratio -
+    // improvement_threshold_, accept the candidate placement
+    if (min_candidate_ratio < input_ratio - improvement_threshold_) {
         return get<1>(placement_ratios[0]);
     }
 
-    // 否则返回 input_layer_placement
+    // Otherwise return input_layer_placement
     return input_layer_placement;
 }
 
-// 打印 Placement
+// Print Placement
 void ExpertLoadBalancer::print_placement(const vector<int> &placement,
                                          int layer_idx, const string &label) {
     cout << label << " for layer " << layer_idx << ": ";
@@ -677,7 +683,7 @@ void ExpertLoadBalancer::print_placement(const vector<int> &placement,
     cout << endl;
 }
 
-// 打印指令
+// Print instruction
 void ExpertLoadBalancer::print_instruction(const ChangeInstruction &instr) {
     cout << "  Instruction: Type=" << static_cast<int>(instr.type)
          << ", Source=(rank=" << instr.source_rank
@@ -688,7 +694,7 @@ void ExpertLoadBalancer::print_instruction(const ChangeInstruction &instr) {
          << ", pos=" << instr.target_global_position << ")" << endl;
 }
 
-// 打印激活值
+// Print activations
 void ExpertLoadBalancer::print_activations(const vector<int64_t> &activations,
                                            int layer_idx) {
     cout << "Input Activations for layer " << layer_idx << ": ";
@@ -708,9 +714,9 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
     std::vector<int> tmp_placement(num_ranks * max_slots_per_rank, -1);
     std::vector<int> rearrange_g(num_ranks * max_slots_per_rank, -1);
 
-    // 第一步：构造 rearrange_g
+    // Step 1: Construct rearrange_g
     for (int rank = 0; rank < num_ranks; ++rank) {
-        // 计算 S_f[rank] 和 S_g[rank]
+        // Compute S_f[rank] and S_g[rank]
         std::set<int> S_f, S_g;
         int start_idx = rank * max_slots_per_rank;
         for (int i = start_idx; i < start_idx + max_slots_per_rank; ++i) {
@@ -720,13 +726,14 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
                 S_g.insert(g[i]);
         }
 
-        // 计算交集
+        // Compute intersection
         std::set<int> intersection;
         std::set_intersection(
             S_f.begin(), S_f.end(), S_g.begin(), S_g.end(),
             std::inserter(intersection, intersection.begin()));
 
-        // 按照 current_f 的物理位置填充交集中的专家
+        // Fill experts in intersection according to physical positions in
+        // current_f
         std::vector<int> positions;
         for (int i = start_idx; i < start_idx + max_slots_per_rank; ++i) {
             if (current_f[i] != -1 && intersection.count(current_f[i])) {
@@ -735,7 +742,8 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
             }
         }
 
-        // 填充 S_g[rank] 中不在 S_f[rank] 的专家，按 g 的顺序
+        // Fill experts in S_g[rank] that are not in S_f[rank], following g's
+        // order
         std::vector<int> remaining_experts;
         for (int i = start_idx; i < start_idx + max_slots_per_rank; ++i) {
             if (g[i] != -1 && !S_f.count(g[i])) {
@@ -743,7 +751,7 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
             }
         }
 
-        // 将剩余专家填充到空位置
+        // Fill remaining experts into empty positions
         size_t expert_idx = 0;
         for (int i = start_idx; i < start_idx + max_slots_per_rank; ++i) {
             if (rearrange_g[i] == -1 && expert_idx < remaining_experts.size()) {
@@ -752,21 +760,22 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
         }
     }
 
-    // 验证 rearrange_g 的有效性
+    // Validate rearrange_g validity
     if (!validate_unique_expert_ids(rearrange_g, layer_idx, num_ranks,
                                     max_slots_per_rank)) {
-        std::cerr << "错误：rearrange_g 包含重复的专家 ID，层 " << layer_idx
-                  << std::endl;
+        std::cerr
+            << "Error: rearrange_g contains duplicate expert IDs in layer "
+            << layer_idx << std::endl;
         return {{}, {}};
     }
     if (!validate_all_experts_present(rearrange_g, layer_idx, num_ranks,
                                       max_slots_per_rank, num_experts)) {
-        std::cerr << "错误：rearrange_g 缺少某些专家，层 " << layer_idx
-                  << std::endl;
+        std::cerr << "Error: rearrange_g is missing some experts in layer "
+                  << layer_idx << std::endl;
         return {{}, {}};
     }
 
-    // 验证 rearrange_g 与 g 的等价性
+    // Validate equivalence between rearrange_g and g
     for (int rank = 0; rank < num_ranks; ++rank) {
         std::set<int> S_rearrange_g, S_g;
         int start_idx = rank * max_slots_per_rank;
@@ -777,14 +786,15 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
                 S_g.insert(g[i]);
         }
         if (S_rearrange_g != S_g) {
-            std::cerr << "错误：rearrange_g 在 rank " << rank
-                      << " 与 g 不等价，层 " << layer_idx << std::endl;
+            std::cerr << "Error: rearrange_g is not equivalent to g at rank "
+                      << rank << " in layer " << layer_idx << std::endl;
             return {{}, {}};
         }
     }
 
-    // 第二步：生成 max_slots_per_rank 轮指令
-    std::vector<int> rank_comm(num_ranks, 0); // 记录每个 rank 的通信次数
+    // Step 2: Generate max_slots_per_rank rounds of instructions
+    std::vector<int> rank_comm(num_ranks,
+                               0); // Record communication count for each rank
     for (int round = 0; round < max_slots_per_rank; ++round) {
         for (int rank = 0; rank < num_ranks; ++rank) {
             int target_global_position = rank * max_slots_per_rank + round;
@@ -793,7 +803,7 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
 
             if (current_expert != target_expert) {
                 if (target_expert != -1) {
-                    // 生成 ADD 指令
+                    // Generate ADD instruction
                     ChangeInstruction instr;
                     instr.layer_idx = layer_idx;
                     instr.type = OperationType::ADD;
@@ -803,7 +813,7 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
                     instr.target_global_position = target_global_position;
                     instr.round = round + 1;
 
-                    // 找到 source_rank 和 source_global_position
+                    // Find source_rank and source_global_position
                     std::vector<std::pair<int, int>>
                         candidates; // {rank_comm, rank}
                     for (int r = 0; r < num_ranks; ++r) {
@@ -814,11 +824,12 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
                         }
                     }
                     if (candidates.empty()) {
-                        std::cerr << "错误：无法找到专家 " << target_expert
-                                  << " 的位置，层 " << layer_idx << std::endl;
+                        std::cerr << "Error: Cannot find position for expert "
+                                  << target_expert << " in layer " << layer_idx
+                                  << std::endl;
                         return {{}, {}};
                     }
-                    // 使用 stable_sort 按 rank_comm 排序
+                    // Use stable_sort to sort by rank_comm
                     stable_sort(candidates.begin(), candidates.end(),
                                 [](const auto &a, const auto &b) {
                                     return a.first < b.first;
@@ -835,7 +846,7 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
                     instructions.push_back(instr);
                     tmp_placement[target_global_position] = target_expert;
                 } else {
-                    // 生成 REMOVE 指令
+                    // Generate REMOVE instruction
                     ChangeInstruction instr;
                     instr.layer_idx = layer_idx;
                     instr.type = OperationType::REMOVE;
@@ -851,13 +862,13 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
                     tmp_placement[target_global_position] = -1;
                 }
             } else {
-                // 相等，直接更新 tmp_placement
+                // Equal, directly update tmp_placement
                 tmp_placement[target_global_position] = current_expert;
             }
         }
     }
 
-    // 验证 tmp_placement 与 g 的等价性
+    // Validate equivalence between tmp_placement and g
     for (int rank = 0; rank < num_ranks; ++rank) {
         std::set<int> S_tmp_placement, S_g;
         int start_idx = rank * max_slots_per_rank;
@@ -868,30 +879,84 @@ ExpertLoadBalancer::generate_layer_instructions(std::vector<int> &current_f,
                 S_g.insert(g[i]);
         }
         if (S_tmp_placement != S_g) {
-            std::cerr << "错误：tmp_placement 在 rank " << rank
-                      << " 与 g 不等价，层 " << layer_idx << std::endl;
+            std::cerr << "Error: tmp_placement is not equivalent to g at rank "
+                      << rank << " in layer " << layer_idx << std::endl;
             return {{}, {}};
         }
     }
 
-    // 验证 tmp_placement 的有效性
+    // Validate tmp_placement validity
     if (!validate_unique_expert_ids(tmp_placement, layer_idx, num_ranks,
                                     max_slots_per_rank)) {
-        std::cerr << "错误：tmp_placement 包含重复的专家 ID，层 " << layer_idx
-                  << std::endl;
+        std::cerr
+            << "Error: tmp_placement contains duplicate expert IDs in layer "
+            << layer_idx << std::endl;
         return {{}, {}};
     }
     if (!validate_all_experts_present(tmp_placement, layer_idx, num_ranks,
                                       max_slots_per_rank, num_experts)) {
-        std::cerr << "错误：tmp_placement 缺少某些专家，层 " << layer_idx
-                  << std::endl;
+        std::cerr << "Error: tmp_placement is missing some experts in layer "
+                  << layer_idx << std::endl;
         return {{}, {}};
     }
 
     return {instructions, tmp_placement};
 }
 
-// 更新主优化函数
+vector<int> ExpertLoadBalancer::optimize_placement(
+    const vector<int> &input_placement,
+    const vector<int64_t> &input_activations) {
+
+    auto layer_experts =
+        extract_expert_info(input_placement, input_activations, num_layers_,
+                            num_ranks_, num_experts_per_rank_,
+                            num_redundant_per_rank_, expert_redundant_limit_);
+    if (layer_experts.empty()) {
+        cerr << "Error: Failed to extract expert information" << endl;
+        return input_placement;
+    }
+
+    int max_slots_per_rank = num_experts_per_rank_ + num_redundant_per_rank_;
+    vector<int> optimized_placement;
+
+    for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
+        vector<int> best_layer_placement = select_best_layer_placement(
+            layer_experts, input_placement, input_activations, layer_idx,
+            num_ranks_, num_experts_per_rank_, num_redundant_per_rank_,
+            expert_redundant_limit_);
+
+        if (best_layer_placement.empty()) {
+            cerr << "Error: Failed to generate optimized placement for layer "
+                 << layer_idx << endl;
+            // Use input placement for this layer
+            int layer_offset = layer_idx * num_ranks_ * max_slots_per_rank;
+            best_layer_placement.assign(input_placement.begin() + layer_offset,
+                                        input_placement.begin() + layer_offset +
+                                            num_ranks_ * max_slots_per_rank);
+        }
+
+        optimized_placement.insert(optimized_placement.end(),
+                                   best_layer_placement.begin(),
+                                   best_layer_placement.end());
+    }
+
+    return optimized_placement;
+}
+
+// // DEPRECATED: Keep for backward compatibility
+// vector<ChangeInstruction>
+// ExpertLoadBalancer::optimize_and_generate_instructions(
+//     const vector<int> &input_placement,
+//     const vector<int64_t> &input_activations) {
+//     // This function is deprecated - instruction generation is now handled by
+//     PlacementOptimizer cerr << "Warning: optimize_and_generate_instructions
+//     is deprecated. "
+//          << "Use optimize_placement instead and generate instructions in
+//          PlacementOptimizer." << endl;
+//     return {};
+// }
+
+// Update main optimization function
 vector<ChangeInstruction>
 ExpertLoadBalancer::optimize_and_generate_instructions(
     const vector<int> &input_placement,
@@ -934,7 +999,7 @@ ExpertLoadBalancer::optimize_and_generate_instructions(
             return {};
         }
 
-        // 收集候选 placement 及其比率
+        // Collect candidate placements and their ratios
         vector<tuple<double, vector<int>, int>> placement_ratios;
         auto expert_loads =
             compute_expert_loads(layer_experts[layer_idx], num_experts);
@@ -974,7 +1039,7 @@ ExpertLoadBalancer::optimize_and_generate_instructions(
             generate_layer_instructions(current_f, g, layer_idx, num_ranks_,
                                         max_slots_per_rank, num_experts);
 
-        // 为指令分配 batch 值并收集 batch 信息
+        // Assign batch values to instructions and collect batch information
         vector<int> rank_batch(num_ranks_, 0);
         for (auto &instr : layer_instructions) {
             if (instr.type == OperationType::ADD) {
@@ -989,8 +1054,8 @@ ExpertLoadBalancer::optimize_and_generate_instructions(
             }
         }
 
-        // 按照 batch 从小到大重新排序 layer_instructions，batch
-        // 相同保持原有顺序
+        // Re-sort layer_instructions by batch in ascending order, maintaining
+        // original order for same batch
         vector<pair<ChangeInstruction, size_t>> indexed_instructions;
         for (size_t i = 0; i < layer_instructions.size(); ++i) {
             indexed_instructions.emplace_back(layer_instructions[i], i);
@@ -1005,7 +1070,7 @@ ExpertLoadBalancer::optimize_and_generate_instructions(
         }
         layer_instructions = sorted_instructions;
 
-        // 根据排序后的 layer_instructions 生成 info.instruction_batches
+        // Generate info.instruction_batches based on sorted layer_instructions
         vector<int> instruction_batches;
         for (const auto &instr : layer_instructions) {
             instruction_batches.push_back(instr.batch);
@@ -1015,7 +1080,7 @@ ExpertLoadBalancer::optimize_and_generate_instructions(
                                 layer_instructions.begin(),
                                 layer_instructions.end());
 
-        // 收集调试信息
+        // Collect debug information
         LayerDebugInfo info;
         info.layer_idx = layer_idx;
         info.input_placement = f;
@@ -1034,7 +1099,7 @@ ExpertLoadBalancer::optimize_and_generate_instructions(
     return all_instructions;
 }
 
-// 更新调试信息打印函数
+// Update debug information printing function
 void ExpertLoadBalancer::print_debug_info(
     const vector<LayerDebugInfo> &layer_info, bool enable_debug) {
     if (!enable_debug)
