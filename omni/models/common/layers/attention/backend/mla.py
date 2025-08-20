@@ -538,6 +538,71 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             decode=decode_metadata,
         )
 
+    def build_dummy_prefill(self, num_tokens: int, max_pad_size:int = -1) -> AscendMLAMetadata:
+        if max_pad_size == -1:
+            max_pad_size = self.runner.max_batch_size
+        input_positions = torch.zeros(max_pad_size,
+                                  dtype=self.runner.positions_cpu.dtype,
+                                  device=self.runner.device)
+        slot_mapping = torch.zeros(max_pad_size,
+                                dtype=self.runner.slot_mapping_cpu.dtype,
+                                device=self.runner.device)
+        if isinstance(self.runner.graph_block_tables, np.ndarray):
+            graph_block_tables = torch.zeros((max_pad_size, self.runner.graph_block_tables.shape[1]))
+        block_table = graph_block_tables.to(
+            device=self.runner.device,
+            dtype=self.runner.input_batch.block_table[0].get_device_tensor().dtype
+        )
+
+        seq_lens_list = torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device, pin_memory=True).tolist()
+        query_lens_list = seq_lens_list
+
+        # Group request for Chunk-Prefill
+        seq_kvlen_group, seq_qlen_group, block_groups = group_request_list(
+            seq_lens_list,
+            query_lens_list,
+            block_table,
+            self.runner.max_num_tokens)
+
+        # Prepare kv index for prefill get kv_latent from kv_cache
+        kv_index_list = []
+        if block_table is not None and block_table.numel() > 0:
+            for seq_lens, block_tables in zip(seq_kvlen_group, block_groups):
+                kv_index = self.get_kv_index(seq_lens, block_tables)
+                kv_index_list.append(kv_index)
+
+        seq_qlen_group = [list(itertools.accumulate(sub_list)) for sub_list in seq_qlen_group]
+        seq_kvlen_group = [list(itertools.accumulate(sub_list)) for sub_list in seq_kvlen_group]
+
+
+        cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
+
+        prefill_metadata = AscendMLAPrefillMetadata(
+                attn_mask=None,
+                query_lens=query_lens_list,
+                seq_lens=seq_lens_list,
+                input_positions=input_positions,
+                max_query_len=max_pad_size,
+                block_table=block_table,
+                seq_qlen_group=seq_qlen_group,
+                seq_kvlen_group=seq_kvlen_group,
+                kv_index_list=kv_index_list,
+                sin=sin,
+                cos=cos
+            )
+
+        return self.metadata_cls(  # type: ignore
+            num_actual_tokens=num_tokens,
+            slot_mapping=slot_mapping,
+            num_decodes=0,
+            num_decode_tokens=0,
+            num_prefills=num_tokens,
+            attn_mask=self.runner.attn_mask,
+            attn_state=self.runner.attn_state,
+            prefill=prefill_metadata,
+            decode=None,
+        )
+
     def build_dummy(self, num_tokens: int, max_pad_size:int = -1) -> AscendMLAMetadata:
         if max_pad_size == -1:
             max_pad_size = self.runner.max_batch_size

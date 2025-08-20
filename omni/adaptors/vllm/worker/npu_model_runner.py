@@ -772,16 +772,24 @@ class NPUModelRunner(GPUModelRunner):
         fake_positions = torch.zeros(self.max_batch_size, dtype=input_ids.dtype, device=input_ids.device)
         input_ids, positions = fake_input, fake_positions
         self.attn_mask = None
-        self.attn_state = AscendAttentionState.DecodeOnly
+
+        is_pd_seperate_d = self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consumer"
+        is_pd_seperate_p = self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_producer"
+        if is_pd_seperate_p:
+            self.attn_state = AscendAttentionState.PrefillNoCache
+        else:
+            self.attn_state = AscendAttentionState.DecodeOnly
 
         # Build dummy attn_metadata
         attn_metadata = {}
-        is_pd_seperate_d = self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consumer"
         for kv_cache_group_id, kv_cache_group_spec in enumerate(self.kv_cache_config.kv_cache_groups):
             builder = self.attn_metadata_builders[kv_cache_group_id]
             if not isinstance(builder, DummyAttentionMetadataBuilder):
                 raise ValueError(f"{builder} does not implement DummyAttentionMetadataBuilder")
-            attn_metadata_i = builder.build_dummy(num_tokens, self.max_batch_size)
+            if self.vllm_config.parallel_config.model_parallel_size > 1 and is_pd_seperate_p:
+                attn_metadata_i = builder.build_dummy_prefill(num_tokens, self.max_batch_size)
+            else:
+                attn_metadata_i = builder.build_dummy(num_tokens, self.max_batch_size)
             if self.enable_torchair_graph_mode and is_pd_seperate_d:
                 builder.mark_static_for_attn_metadata(attn_metadata_i)
             for layer_name in kv_cache_group_spec.layer_names:
