@@ -786,7 +786,7 @@ class NPUModelRunner(GPUModelRunner):
             builder = self.attn_metadata_builders[kv_cache_group_id]
             if not isinstance(builder, DummyAttentionMetadataBuilder):
                 raise ValueError(f"{builder} does not implement DummyAttentionMetadataBuilder")
-            if self.vllm_config.parallel_config.model_parallel_size > 1 and is_pd_seperate_p:
+            if self.vllm_config.parallel_config.data_parallel_size > 1 and is_pd_seperate_p:
                 attn_metadata_i = builder.build_dummy_prefill(num_tokens, self.max_batch_size)
             else:
                 attn_metadata_i = builder.build_dummy(num_tokens, self.max_batch_size)
