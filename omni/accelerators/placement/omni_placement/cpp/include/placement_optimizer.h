@@ -70,16 +70,10 @@ class PlacementOptimizer {
                                 int num_ranks, int max_slots_per_rank,
                                 int num_experts);
 
-    // Applies instructions to current placement for a layer
-    std::vector<int> apply_layer_instructions(
+    // Generate instructions from two placements
+    std::vector<ChangeInstruction> generate_instructions_from_placements(
         const std::vector<int> &current_placement,
-        const std::vector<ChangeInstruction> &instructions);
-
-    // Processes greedy instructions for all layers
-    std::vector<ChangeInstruction> process_greedy_instructions(
-        const std::vector<ChangeInstruction> &greedy_instructions,
-        const std::vector<int> &placement, int max_slots_per_rank,
-        int num_experts);
+        const std::vector<int> &target_placement);
 
   public:
     PlacementOptimizer(PlacementMapping *placement_mapping,

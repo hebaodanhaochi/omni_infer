@@ -64,20 +64,6 @@ struct ExpertInformation {
     int total_count;     // Total occurrences of this expert in the layer
 };
 
-// Debug information struct for each layer
-struct LayerDebugInfo {
-    int layer_idx;
-    std::vector<int> input_placement;            // Input Placement
-    std::vector<int64_t> input_activations;      // Input activations
-    std::vector<int> initial_placement;          // Initial Placement (f)
-    std::vector<int> optimized_placement;        // Optimized Placement (g)
-    std::vector<int> output_placement;           // Output Placement
-    std::vector<ChangeInstruction> instructions; // Instruction list
-    std::vector<int> instruction_batches; // Batch value for each instruction
-    std::vector<std::tuple<double, std::vector<int>, int>>
-        candidate_placements; // (ratio, placement, budget)
-};
-
 class ExpertLoadBalancer {
   public:
     // Constructor, initialize optimizer parameters
@@ -91,12 +77,6 @@ class ExpertLoadBalancer {
     std::vector<int>
     optimize_placement(const std::vector<int> &input_placement,
                        const std::vector<int64_t> &input_activations);
-
-    // Main optimization function with instructions (deprecated, use
-    // optimize_placement instead)
-    std::vector<ChangeInstruction> optimize_and_generate_instructions(
-        const std::vector<int> &input_placement,
-        const std::vector<int64_t> &input_activations);
 
     // Getter methods: basic properties
     int get_num_layers() const { return num_layers_; }
@@ -244,17 +224,6 @@ class ExpertLoadBalancer {
                                            current_experts_per_rank, layer_idx);
     }
 
-    // Public method to select best placement for a single layer
-    std::vector<int> select_best_layer_placement(
-        const std::vector<std::vector<ExpertInformation>> &layer_experts,
-        const std::vector<int> &input_placement,
-        const std::vector<int64_t> &input_activations, int layer_idx,
-        int num_ranks, int num_experts_per_rank, int num_redundant_per_rank,
-        int expert_redundant_limit);
-
-    void print_debug_info(const std::vector<LayerDebugInfo> &layer_info,
-                          bool enable_debug = true);
-
   private:
     // Data members
     int rank_;
@@ -312,6 +281,13 @@ class ExpertLoadBalancer {
         const std::unordered_map<int, double> &expert_loads, int layer_idx,
         int num_ranks, int max_slots_per_rank, int num_experts);
 
+    std::vector<int> select_best_layer_placement(
+        const std::vector<std::vector<ExpertInformation>> &layer_experts,
+        const std::vector<int> &input_placement,
+        const std::vector<int64_t> &input_activations, int layer_idx,
+        int num_ranks, int num_experts_per_rank, int num_redundant_per_rank,
+        int expert_redundant_limit);
+
     std::unordered_map<int, double>
     compute_expert_loads(const std::vector<ExpertInformation> &experts,
                          int num_experts);
@@ -322,17 +298,6 @@ class ExpertLoadBalancer {
         const std::unordered_map<int, double> &expert_loads,
         const std::vector<int> &deployments, int num_ranks, int num_experts,
         int max_slots_per_rank, int current_experts_per_rank, int layer_idx);
-    std::vector<int> generate_layer_placement(
-        const std::vector<std::vector<ExpertInformation>> &layer_experts,
-        int layer_idx, int num_ranks, int num_experts_per_rank,
-        int num_redundant_per_rank, int expert_redundant_limit,
-        int budget_limit);
-
-    void print_placement(const std::vector<int> &placement, int layer_idx,
-                         const std::string &label);
-    void print_instruction(const ChangeInstruction &instr);
-    void print_activations(const std::vector<int64_t> &activations,
-                           int layer_idx);
 };
 
 #endif // EXPERT_LOAD_BALANCER_H
