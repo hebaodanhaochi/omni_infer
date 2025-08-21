@@ -188,9 +188,9 @@ bool PlacementOptimizer::validate_equivalence(
     return count1 == count2;
 }
 
-// Selects source rank and position for a target expert
+// Selects source rank and position for an optimized expert
 bool PlacementOptimizer::select_source_for_expert(
-    int target_expert, int layer_idx, const std::vector<int> &current_f,
+    int optimized_expert, int layer_idx, const std::vector<int> &current_f,
     int num_ranks, int max_slots_per_rank, std::vector<int> &rank_comm,
     int &source_rank, int &source_pos) {
     std::vector<std::pair<int, int>> candidates;
@@ -198,7 +198,7 @@ bool PlacementOptimizer::select_source_for_expert(
         int pos = -1;
         int start_idx = r * max_slots_per_rank;
         for (int i = start_idx; i < start_idx + max_slots_per_rank; ++i) {
-            if (current_f[i] == target_expert) {
+            if (current_f[i] == optimized_expert) {
                 pos = i;
                 break;
             }
@@ -209,7 +209,7 @@ bool PlacementOptimizer::select_source_for_expert(
     }
     if (candidates.empty()) {
         std::cerr << "Error: Could not find position for expert "
-                  << target_expert << " in layer " << layer_idx << std::endl;
+                  << optimized_expert << " in layer " << layer_idx << std::endl;
         return false;
     }
     std::stable_sort(
@@ -218,7 +218,7 @@ bool PlacementOptimizer::select_source_for_expert(
     source_rank = candidates[0].second;
     for (int i = source_rank * max_slots_per_rank;
          i < (source_rank + 1) * max_slots_per_rank; ++i) {
-        if (current_f[i] == target_expert) {
+        if (current_f[i] == optimized_expert) {
             source_pos = i;
             return true;
         }
@@ -236,21 +236,21 @@ void PlacementOptimizer::generate_round_instructions(
     for (int rank = 0; rank < num_ranks; ++rank) {
         int target_global_position = rank * max_slots_per_rank + round;
         int current_expert = current_f[target_global_position];
-        int target_expert = rearrange_g[target_global_position];
+        int optimized_expert = rearrange_g[target_global_position];
 
-        if (current_expert != target_expert) {
-            if (target_expert != -1) {
+        if (current_expert != optimized_expert) {
+            if (optimized_expert != -1) {
                 ChangeInstruction instr;
                 instr.layer_idx = layer_idx;
                 instr.type = OperationType::ADD;
-                instr.source_expert_id = target_expert;
+                instr.source_expert_id = optimized_expert;
                 instr.target_expert_id = current_expert;
                 instr.target_rank = rank;
                 instr.target_global_position = target_global_position;
                 instr.round = round + 1;
 
                 int source_rank, source_pos;
-                if (!select_source_for_expert(target_expert, layer_idx,
+                if (!select_source_for_expert(optimized_expert, layer_idx,
                                               current_f, num_ranks,
                                               max_slots_per_rank, rank_comm,
                                               source_rank, source_pos)) {
@@ -265,7 +265,7 @@ void PlacementOptimizer::generate_round_instructions(
                 rank_comm[source_rank]++;
 
                 instructions.push_back(instr);
-                tmp_placement[target_global_position] = target_expert;
+                tmp_placement[target_global_position] = optimized_expert;
             } else {
                 ChangeInstruction instr;
                 instr.layer_idx = layer_idx;
