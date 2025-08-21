@@ -44,8 +44,8 @@ from vllm.v1.request import RequestStatus
 import queue
 from concurrent.futures import ThreadPoolExecutor
 
-from multiprocessing import Manager
-import hashlib
+import tempfile
+import fcntl
 
 GET_META_MSG = b"get_meta_msg"
 
@@ -56,9 +56,8 @@ BLOCK_RELEASE_DELAY = 30  # seconds, use to free blocks when the request is fini
 
 from omni.accelerators.pd.llmdatadist_manager import LLMDataDistManager, LLMDataDistConfig
 
-# Manager for shared zmq ports acorss multi-processes
-manager = Manager()
-ZMQ_PORT_DICT = manager.dict()
+# File-based ZMQ port registry for daemon-safe multi-process port sharing
+ZMQ_PORT_REGISTRY_PATH = os.path.join(tempfile.gettempdir(), "/tmp/vllm_zmq_port_registry.json")
 
 @dataclass
 class ReqMeta:
@@ -138,13 +137,8 @@ class LLMDataDistConnector(KVConnectorBase_V1):
                     self.datadist_config.local_group,
                     self.cluster_id_start + dp_rank
                 )
-            # find an avaliable port as zmq port
-            port_zmq = ZMQ_PORT_DICT.get(dp_rank)
-            if not port_zmq:
-                self.host_port = self._find_avaliable_port(5000, 6000)
-                ZMQ_PORT_DICT[dp_rank] = self.host_port
-            else:
-                self.host_port = port_zmq
+            # Use file-based registry for daemon-safe port sharing
+            self.host_port = get_zmq_port_for_dp_rank(dp_rank, 5000, 6000)
 
         if role == KVConnectorRole.SCHEDULER:
             if self.is_prefill:
@@ -165,30 +159,6 @@ class LLMDataDistConnector(KVConnectorBase_V1):
             for device in server.device_list:
                 if device.rank_id == target_rank_id:
                     return server.server_ip
-        return None
-
-    def _find_avaliable_port(self, start_port, end_port) -> Optional[int]:
-        pid = os.getpid()
-        timestamp = int(time.time() * 1000) % 1000
-        offset_seed = f"{pid}_{timestamp}".encode()
-        offset = int(hashlib.md5(offset_seed).hexdigest()[:8], 16) % (end_port - start_port)
-        total_range = end_port - start_port + 1
-
-        for i in range(total_range):
-            port = start_port + (offset + i) % total_range
-            sock = None
-            try:
-                context = zmq.Context()
-                sock = context.socket(zmq.PULL)
-                sock.bind(f"tcp://localhost:{port}")
-                sock.close()
-                context.term()
-                time.sleep(1)
-                return port
-            except OSError:
-                if sock:
-                    sock.close()
-                continue
         return None
 
     ############################################################
@@ -870,6 +840,58 @@ def handle_exception(future):
     if future.exception():
         logger.error(f"Exception occurred in future: {future.exception()}")
         raise future.exception()
+
+def get_zmq_port_for_dp_rank(dp_rank, start_port=5000, end_port=6000):
+    import json
+    # Try to read registry file
+    if not os.path.exists(ZMQ_PORT_REGISTRY_PATH):
+        registry = {}
+    else:
+        with open(ZMQ_PORT_REGISTRY_PATH, "r") as f:
+            try:
+                registry = json.load(f)
+            except Exception:
+                registry = {}
+    # If already assigned, return
+    if str(dp_rank) in registry:
+        return registry[str(dp_rank)]
+    # Find available port
+    pid = os.getpid()
+    timestamp = int(time.time() * 1000) % 1000
+    offset_seed = f"{pid}_{timestamp}".encode()
+    import hashlib
+    offset = int(hashlib.md5(offset_seed).hexdigest()[:8], 16) % (end_port - start_port)
+    total_range = end_port - start_port + 1
+    for i in range(total_range):
+        port = start_port + (offset + i) % total_range
+        sock = None
+        try:
+            context = zmq.Context()
+            sock = context.socket(zmq.PULL)
+            sock.bind(f"tcp://localhost:{port}")
+            sock.close()
+            context.term()
+            # Write to registry file (atomic)
+            with open(ZMQ_PORT_REGISTRY_PATH, "r+" if os.path.exists(ZMQ_PORT_REGISTRY_PATH) else "w+") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX)
+                    try:
+                        registry = json.load(f)
+                    except Exception:
+                        registry = {}
+                    registry[str(dp_rank)] = port
+                    f.seek(0)
+                    json.dump(registry, f)
+                    f.truncate()
+                finally:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+            time.sleep(1)
+            return port
+        except OSError:
+            if sock:
+                sock.close()
+            continue
+    return None
 
 def dump_thread_to_file(thread, thread_name: str, folder_path: str):
 
