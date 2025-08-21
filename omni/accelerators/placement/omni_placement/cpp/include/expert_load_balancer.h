@@ -298,6 +298,11 @@ class ExpertLoadBalancer {
         const std::unordered_map<int, double> &expert_loads,
         const std::vector<int> &deployments, int num_ranks, int num_experts,
         int max_slots_per_rank, int current_experts_per_rank, int layer_idx);
+    std::vector<int> generate_layer_placement(
+        const std::vector<std::vector<ExpertInformation>> &layer_experts,
+        int layer_idx, int num_ranks, int num_experts_per_rank,
+        int num_redundant_per_rank, int expert_redundant_limit,
+        int budget_limit);
 };
 
 #endif // EXPERT_LOAD_BALANCER_H
