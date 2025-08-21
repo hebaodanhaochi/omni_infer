@@ -413,19 +413,47 @@ std::vector<ChangeInstruction> PlacementOptimizer::process_greedy_instructions(
     return final_instructions;
 }
 
-// Optimizes placement using input data
 std::vector<ChangeInstruction> PlacementOptimizer::optimize() {
     std::vector<int> placement;
     std::vector<int64_t> activations;
     extract_input_data(placement, activations);
 
-    std::vector<ChangeInstruction> greedy_instructions =
-        greedy_load_balancer_->optimize_and_generate_instructions(placement,
-                                                                  activations);
+    // Get optimized placement from load_balancer
+    std::vector<int> optimized_placement =
+        load_balancer_->optimize_placement(placement, activations);
+
+    // Generate instructions from input placement to optimized placement
     int max_slots_per_rank = num_experts_per_rank_ + num_redundant_per_rank_;
-    int num_experts = world_size_ * num_experts_per_rank_;
-    return process_greedy_instructions(greedy_instructions, placement,
-                                       max_slots_per_rank, num_experts);
+    std::vector<ChangeInstruction> all_instructions;
+
+    for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
+        int layer_offset = layer_idx * world_size_ * max_slots_per_rank;
+
+        // Extract current and target placements for this layer
+        std::vector<int> current_f(placement.begin() + layer_offset,
+                                   placement.begin() + layer_offset +
+                                       world_size_ * max_slots_per_rank);
+        std::vector<int> g(optimized_placement.begin() + layer_offset,
+                           optimized_placement.begin() + layer_offset +
+                               world_size_ * max_slots_per_rank);
+
+        // Generate instructions for this layer
+        auto [layer_instructions, tmp_placement] =
+            generate_layer_instructions(current_f, g, layer_idx, world_size_,
+                                        max_slots_per_rank, num_experts_);
+
+        // Add instructions directly without batch processing
+        all_instructions.insert(all_instructions.end(),
+                                layer_instructions.begin(),
+                                layer_instructions.end());
+    }
+    //     std::vector<ChangeInstruction> greedy_instructions =
+    //         greedy_load_balancer_->optimize_and_generate_instructions(placement,
+    //                                                                   activations);
+    //     int num_experts = world_size_ * num_experts_per_rank_;
+    //     return process_greedy_instructions(greedy_instructions, placement,
+    //                                        max_slots_per_rank, num_experts);
+    return all_instructions;
 }
 
 // Optimizes placement with provided placement and activations
