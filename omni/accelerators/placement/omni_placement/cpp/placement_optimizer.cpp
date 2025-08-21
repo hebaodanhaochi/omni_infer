@@ -405,10 +405,6 @@ std::vector<ChangeInstruction> PlacementOptimizer::process_greedy_instructions(
         auto [layer_instructions, tmp_placement] = generate_layer_instructions(
             tmp_f, g, layer_idx, world_size_, max_slots_per_rank, num_experts);
 
-        assign_batch_numbers(layer_instructions, world_size_,
-                             max_slots_per_rank);
-        layer_instructions = sort_instructions_by_batch(layer_instructions);
-
         final_instructions.insert(final_instructions.end(),
                                   layer_instructions.begin(),
                                   layer_instructions.end());
