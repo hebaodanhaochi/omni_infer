@@ -258,8 +258,8 @@ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_pre
         ctx->prefill_response_body);
 
     jsmn_init(&parser);
-    int prefill_tokens_size =
-        jsmn_parse(&parser, (char *)(ctx->prefill_response_body), ctx->prefill_response_body_size, tokens, tokens_size);
+    int prefill_tokens_size = jsmn_parse(&parser, (char *)(ctx->prefill_response_body), 
+                                        ctx->prefill_response_body_size, tokens, tokens_size);
     while (prefill_tokens_size == JSMN_ERROR_NOMEM) {
         ngx_pfree(r->pool, tokens);
         tokens_size *= 2;
@@ -429,7 +429,10 @@ static void ngx_http_prefill_cleanup(void *data)
 
     if (ctx != NULL && ulcf->metrics != NULL) {
         e2e_latency = ngx_current_msec - ctx->request_start_time;
-        ngx_http_metrics_record_e2e_latency_histogram(ulcf->metrics->e2e_latency_buckets, &ulcf->metrics->e2e_latency_sum, &ulcf->metrics->e2e_latency_count, e2e_latency);
+        ngx_http_metrics_record_e2e_latency_histogram(ulcf->metrics->e2e_latency_buckets, 
+                                                     &ulcf->metrics->e2e_latency_sum, 
+                                                     &ulcf->metrics->e2e_latency_count, 
+                                                     e2e_latency);
     }
 }
 
@@ -561,7 +564,8 @@ void gen_prefill_json_str_jsmn(
         tokens_size *= 2;
         jsmntok_t *new_tokens = ngx_palloc(r->pool, tokens_size * sizeof(jsmntok_t));
         if (!new_tokens) {
-            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "gen prefill json: palloc new jsmntok_t %d", tokens_size);
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
+                         "gen prefill json: palloc new jsmntok_t %d", tokens_size);
             return;
         }
         tokens = new_tokens;
@@ -583,7 +587,8 @@ void gen_prefill_json_str_jsmn(
             if (max_tokens_val_idx == -1 && strcmp(keybuf, "max_tokens") == 0) {
                 max_tokens_val_idx = i + 1;
                 region_infos[region_infos_count++] = (region_info_t){
-                    R_MAX_TOKENS, max_tokens_val_idx, tokens[max_tokens_val_idx].start, tokens[max_tokens_val_idx].end};
+                    R_MAX_TOKENS, max_tokens_val_idx, 
+                    tokens[max_tokens_val_idx].start, tokens[max_tokens_val_idx].end};
             }
             if (max_completion_tokens_val_idx == -1 && strcmp(keybuf, "max_completion_tokens") == 0) {
                 max_completion_tokens_val_idx = i + 1;
@@ -592,8 +597,9 @@ void gen_prefill_json_str_jsmn(
             }
             if (stream_val_idx == -1 && strcmp(keybuf, "stream") == 0) {
                 stream_val_idx = i + 1;
-                region_infos[region_infos_count++] =
-                    (region_info_t){R_STREAM, stream_val_idx, tokens[stream_val_idx].start, tokens[stream_val_idx].end};
+                region_infos[region_infos_count++] = (region_info_t){
+                    R_STREAM, stream_val_idx, 
+                    tokens[stream_val_idx].start, tokens[stream_val_idx].end};
             }
             if (stream_options_key_idx == -1 && strcmp(keybuf, "stream_options") == 0) {
                 stream_options_key_idx = i;
@@ -1110,7 +1116,8 @@ static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_ht
             ctx->model_name.len = ulcf->metrics->model_name_len;
             
             ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                          "prefill: using existing model name from shared memory: %V (len=%ui)", &ctx->model_name, ctx->model_name.len);
+                          "prefill: using existing model name from shared memory: %V (len=%ui)", 
+                          &ctx->model_name, ctx->model_name.len);
         }
     }
     
@@ -1155,7 +1162,8 @@ static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_ht
                         }
                         
                         ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                                      "prefill: found and stored model name: %V (len=%ui)", &ctx->model_name, ctx->model_name.len);
+                                      "prefill: found and stored model name: %V (len=%ui)", 
+                                      &ctx->model_name, ctx->model_name.len);
                     }
                 }
             }
@@ -1246,10 +1254,14 @@ static void ngx_http_prefill_parse_openai_streaming_chunk(ngx_http_request_t *r,
                         ctx->tpot_recorded = 1;
                         
                         ngx_msec_t e2e_latency = ngx_current_msec - ctx->request_start_time;
-                        ngx_http_metrics_record_e2e_latency_histogram(ulcf->metrics->e2e_latency_buckets, &ulcf->metrics->e2e_latency_sum, &ulcf->metrics->e2e_latency_count, e2e_latency);
+                        ngx_http_metrics_record_e2e_latency_histogram(ulcf->metrics->e2e_latency_buckets, 
+                                                                     &ulcf->metrics->e2e_latency_sum, 
+                                                                     &ulcf->metrics->e2e_latency_count, 
+                                                                     e2e_latency);
 
                         ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                                      "prefill: recorded TPOT on [DONE]: %ui ms, e2e_latency: %ui ms", tpot_ms, e2e_latency);
+                                      "prefill: recorded TPOT on [DONE]: %ui ms, e2e_latency: %ui ms", 
+                                      tpot_ms, e2e_latency);
                         
                     }
                 }

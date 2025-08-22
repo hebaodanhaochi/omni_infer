@@ -114,17 +114,27 @@ typedef struct {
 #define NGX_HTTP_METRICS_SHM_NAME "gp_metrics_shm_zone"
 
 // TTFT histogram bucket thresholds in milliseconds
-static const ngx_uint_t ngx_http_metrics_ttft_buckets[NGX_HTTP_TTFT_BUCKETS_COUNT] = {1, 5, 10, 20, 40, 60, 80, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000, 20000, 40000, 80000, 160000, 640000, 2560000};
+static const ngx_uint_t ngx_http_metrics_ttft_buckets[NGX_HTTP_TTFT_BUCKETS_COUNT] = {
+    1, 5, 10, 20, 40, 60, 80, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000, 
+    20000, 40000, 80000, 160000, 640000, 2560000
+};
 
 // TPOT histogram bucket thresholds in milliseconds
-static const ngx_uint_t ngx_http_metrics_tpot_buckets[NGX_HTTP_TPOT_BUCKETS_COUNT] = {10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000, 2500, 5000, 7500, 10000, 20000, 40000, 80000};
+static const ngx_uint_t ngx_http_metrics_tpot_buckets[NGX_HTTP_TPOT_BUCKETS_COUNT] = {
+    10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000, 2500, 5000, 7500, 10000, 
+    20000, 40000, 80000
+};
 
 // E2E Latency histogram bucket thresholds in milliseconds
-static const ngx_uint_t ngx_http_metrics_e2e_latency_buckets[NGX_HTTP_E2E_LATENCY_BUCKETS_COUNT] = {300, 500, 800, 1000, 1500, 2000, 2500, 5000, 10000, 15000, 20000, 30000, 40000, 50000, 60000, 120000, 240000, 480000, 960000, 1920000, 7680000};
+static const ngx_uint_t ngx_http_metrics_e2e_latency_buckets[NGX_HTTP_E2E_LATENCY_BUCKETS_COUNT] = {
+    300, 500, 800, 1000, 1500, 2000, 2500, 5000, 10000, 15000, 20000, 30000, 40000, 50000, 
+    60000, 120000, 240000, 480000, 960000, 1920000, 7680000
+};
 
 // Helper function to record TTFT histogram value (will be exported in seconds)
 static ngx_inline void
-ngx_http_metrics_record_ttft_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum, ngx_atomic_t *count, ngx_uint_t value_ms)
+ngx_http_metrics_record_ttft_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum, 
+                                      ngx_atomic_t *count, ngx_uint_t value_ms)
 {
     ngx_uint_t i;
     
@@ -148,7 +158,8 @@ ngx_http_metrics_record_ttft_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum,
 
 // Helper function to record TPOT histogram value (already in milliseconds)
 static ngx_inline void
-ngx_http_metrics_record_tpot_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum, ngx_atomic_t *count, ngx_uint_t value_ms)
+ngx_http_metrics_record_tpot_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum, 
+                                      ngx_atomic_t *count, ngx_uint_t value_ms)
 {
     ngx_uint_t i;
     
@@ -172,7 +183,8 @@ ngx_http_metrics_record_tpot_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum,
 
 // Helper function to record E2E Latency histogram value (already in milliseconds)
 static ngx_inline void
-ngx_http_metrics_record_e2e_latency_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum, ngx_atomic_t *count, ngx_uint_t value_ms)
+ngx_http_metrics_record_e2e_latency_histogram(ngx_atomic_t *buckets, ngx_atomic_t *sum, 
+                                             ngx_atomic_t *count, ngx_uint_t value_ms)
 {
     ngx_uint_t i;
     
