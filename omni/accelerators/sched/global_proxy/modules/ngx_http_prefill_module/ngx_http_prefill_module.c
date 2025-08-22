@@ -417,25 +417,6 @@ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_pre
     return;
 }
 
-static void ngx_http_prefill_cleanup(void *data)
-{
-    ngx_http_request_t *r = data;
-    ngx_http_prefill_ctx_t *ctx;
-    ngx_http_prefill_loc_conf_t *ulcf;
-    ngx_msec_t e2e_latency;
-
-    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_module);
-    ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
-
-    if (ctx != NULL && ulcf->metrics != NULL) {
-        e2e_latency = ngx_current_msec - ctx->request_start_time;
-        ngx_http_metrics_record_e2e_latency_histogram(ulcf->metrics->e2e_latency_buckets, 
-                                                     &ulcf->metrics->e2e_latency_sum, 
-                                                     &ulcf->metrics->e2e_latency_count, 
-                                                     e2e_latency);
-    }
-}
-
 static ngx_int_t ngx_http_prefill_subrequest_done(ngx_http_request_t *r, void *data, ngx_int_t rc)
 {
     ngx_http_prefill_ctx_t *ctx = data;
@@ -997,6 +978,10 @@ static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf)
 {
     ngx_http_handler_pt *h;
     ngx_http_core_main_conf_t *cmcf;
+    ngx_list_part_t *part;
+    ngx_shm_zone_t *shm_zone;
+    ngx_uint_t i;
+    ngx_uint_t metrics_enabled = 0;
 
     cmcf = ngx_http_conf_get_module_main_conf(cf, ngx_http_core_module);
 
@@ -1007,12 +992,36 @@ static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf)
 
     *h = ngx_http_prefill_handler;
 
-    // Install output filters for response analysis
-    ngx_http_next_header_filter = ngx_http_top_header_filter;
-    ngx_http_top_header_filter = ngx_http_prefill_header_filter;
+    // Check if internal metrics is enabled by looking for the shared memory zone
+    part = &cf->cycle->shared_memory.part;
+    shm_zone = part->elts;
 
-    ngx_http_next_body_filter = ngx_http_top_body_filter;
-    ngx_http_top_body_filter = ngx_http_prefill_body_filter;
+    for (i = 0; /* void */; i++) {
+        if (i >= part->nelts) {
+            if (part->next == NULL) {
+                break;
+            }
+            part = part->next;
+            shm_zone = part->elts;
+            i = 0;
+        }
+
+        if (shm_zone[i].shm.name.len == sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1 &&
+            ngx_strncmp(shm_zone[i].shm.name.data, NGX_HTTP_METRICS_SHM_NAME,
+                       sizeof(NGX_HTTP_METRICS_SHM_NAME) - 1) == 0) {
+            metrics_enabled = 1;
+            break;
+        }
+    }
+
+    // Install output filters for response analysis only if metrics are enabled
+    if (metrics_enabled) {
+        ngx_http_next_header_filter = ngx_http_top_header_filter;
+        ngx_http_top_header_filter = ngx_http_prefill_header_filter;
+
+        ngx_http_next_body_filter = ngx_http_top_body_filter;
+        ngx_http_top_body_filter = ngx_http_prefill_body_filter;
+    }
 
     return NGX_OK;
 }
@@ -1020,6 +1029,11 @@ static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf)
 static ngx_int_t ngx_http_prefill_header_filter(ngx_http_request_t *r)
 {
     ngx_http_prefill_ctx_t *ctx;
+    
+    // Safety check: if next filter is not set, we weren't properly initialized
+    if (ngx_http_next_header_filter == NULL) {
+        return NGX_OK;
+    }
     
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_module);
     if (ctx == NULL) {
@@ -1043,6 +1057,11 @@ static ngx_int_t ngx_http_prefill_body_filter(ngx_http_request_t *r, ngx_chain_t
     ngx_chain_t *cl;
     u_char *data;
     size_t len;
+    
+    // Safety check: if next filter is not set, we weren't properly initialized
+    if (ngx_http_next_body_filter == NULL) {
+        return NGX_OK;
+    }
     
     ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_module);
     if (ctx == NULL) {
