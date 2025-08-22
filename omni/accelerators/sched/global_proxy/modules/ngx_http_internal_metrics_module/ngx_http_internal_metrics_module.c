@@ -391,19 +391,11 @@ static ngx_str_t ngx_http_internal_metrics_generate_histogram_buckets(ngx_http_r
         bucket_value = buckets ? buckets[i] : 0;
         if (i < buckets_count - 1) {
             // Format bucket threshold, using integer format when possible
-            ngx_uint_t threshold_ms = bucket_definitions[i];
-            if (threshold_ms % 1000 == 0) {
-                // Integer seconds, no decimal places needed
-                p = ngx_snprintf(p, len - (p - result.data), 
-                               "%s_bucket{engine=\"0\",model=\"%s\",le=\"%ui\"} %uA\n", 
-                               metric_name, model_name, threshold_ms / 1000, bucket_value);
-            } else {
-                // Use .3f and manually format to avoid trailing zeros where possible
-                double threshold = threshold_ms / 1000.0;
-                p = ngx_snprintf(p, len - (p - result.data), 
-                               "%s_bucket{engine=\"0\",model=\"%s\",le=\"%.3f\"} %uA\n", 
-                               metric_name, model_name, threshold, bucket_value);
-            }
+            double threshold = bucket_definitions[i] / 1000.0;
+            p = ngx_snprintf(p, len - (p - result.data), 
+                            "%s_bucket{engine=\"0\",model=\"%s\",le=\"%.3f\"} %uA\n", 
+                            metric_name, model_name, threshold, bucket_value);
+
         } else {
             p = ngx_snprintf(p, len - (p - result.data), 
                            "%s_bucket{engine=\"0\",model=\"%s\",le=\"+Inf\"} %uA\n", 
