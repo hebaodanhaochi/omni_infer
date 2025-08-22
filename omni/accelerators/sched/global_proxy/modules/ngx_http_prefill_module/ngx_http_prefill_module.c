@@ -34,6 +34,7 @@ typedef struct {
     ngx_uint_t is_streaming;          // Whether this is a streaming response
     ngx_uint_t ttft_recorded;         // Flag to ensure TTFT is recorded only once
     ngx_uint_t tpot_recorded;         // Flag to ensure TPOT is recorded only once
+    ngx_str_t model_name;             // Model name parsed from response
 } ngx_http_prefill_ctx_t;
 
 static ngx_int_t ngx_http_prefill_handler(ngx_http_request_t *r);
@@ -214,6 +215,17 @@ static ngx_int_t ngx_http_prefill_init_zone(ngx_shm_zone_t *shm_zone, void *data
     }
     ulcf->metrics->tpot_sum = 0;
     ulcf->metrics->tpot_count = 0;
+
+    // Initialize E2E Latency histogram buckets and counters
+    for (ngx_uint_t i = 0; i < NGX_HTTP_E2E_LATENCY_BUCKETS_COUNT; i++) {
+        ulcf->metrics->e2e_latency_buckets[i] = 0;
+    }
+    ulcf->metrics->e2e_latency_sum = 0;
+    ulcf->metrics->e2e_latency_count = 0;
+
+    // Initialize model name
+    ngx_memzero(ulcf->metrics->model_name, sizeof(ulcf->metrics->model_name));
+    ulcf->metrics->model_name_len = 0;
 
     return NGX_OK;
 }
@@ -403,6 +415,22 @@ static void ngx_http_gen_decode_request_body(ngx_http_request_t *r, ngx_http_pre
     }
 
     return;
+}
+
+static void ngx_http_prefill_cleanup(void *data)
+{
+    ngx_http_request_t *r = data;
+    ngx_http_prefill_ctx_t *ctx;
+    ngx_http_prefill_loc_conf_t *ulcf;
+    ngx_msec_t e2e_latency;
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_prefill_module);
+    ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
+
+    if (ctx != NULL && ulcf->metrics != NULL) {
+        e2e_latency = ngx_current_msec - ctx->request_start_time;
+        ngx_http_metrics_record_e2e_latency_histogram(ulcf->metrics->e2e_latency_buckets, &ulcf->metrics->e2e_latency_sum, &ulcf->metrics->e2e_latency_count, e2e_latency);
+    }
 }
 
 static ngx_int_t ngx_http_prefill_subrequest_done(ngx_http_request_t *r, void *data, ngx_int_t rc)
@@ -909,6 +937,9 @@ static ngx_int_t ngx_http_prefill_handler(ngx_http_request_t *r)
     ctx->is_streaming = 0;
     ctx->ttft_recorded = 0;
     ctx->tpot_recorded = 0;
+    
+    // Initialize model name
+    ngx_str_null(&ctx->model_name);
 
     ngx_http_set_ctx(r, ctx, ngx_http_prefill_module);
 
@@ -1067,6 +1098,22 @@ static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_ht
     ngx_http_prefill_loc_conf_t *ulcf;
     ngx_uint_t ttft_ms, tpot_ms;
     
+    // Get ulcf for shared memory access
+    ulcf = ngx_http_get_module_loc_conf(r, ngx_http_prefill_module);
+    
+    // If model name is already in shared memory but not in context, copy it to context
+    if (ctx->model_name.len == 0 && ulcf->metrics && ulcf->metrics->model_name_len > 0) {
+        ctx->model_name.data = ngx_pnalloc(r->pool, ulcf->metrics->model_name_len + 1);
+        if (ctx->model_name.data != NULL) {
+            ngx_memcpy(ctx->model_name.data, ulcf->metrics->model_name, ulcf->metrics->model_name_len);
+            ctx->model_name.data[ulcf->metrics->model_name_len] = '\0';
+            ctx->model_name.len = ulcf->metrics->model_name_len;
+            
+            ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                          "prefill: using existing model name from shared memory: %V (len=%ui)", &ctx->model_name, ctx->model_name.len);
+        }
+    }
+    
     // Null-terminate the data for JSON parsing
     json_str = ngx_pnalloc(r->pool, len + 1);
     if (json_str == NULL) {
@@ -1082,8 +1129,38 @@ static void ngx_http_prefill_parse_openai_response(ngx_http_request_t *r, ngx_ht
         return; // Not valid JSON or incomplete
     }
     
-    // Look for usage.completion_tokens
+    // Look for model name and usage.completion_tokens
     for (int i = 1; i < ret - 1; i++) {
+        // Parse model name only if not already available
+        if (tokens[i].type == JSMN_STRING && tokens[i].end - tokens[i].start == 5 &&
+            ngx_strncmp(json_str + tokens[i].start, "model", 5) == 0 &&
+            ctx->model_name.len == 0) {
+            
+            // Extract model name value
+            if (tokens[i + 1].type == JSMN_STRING) {
+                int model_len = tokens[i + 1].end - tokens[i + 1].start;
+                if (model_len > 0) {
+                    // Allocate memory for model name
+                    ctx->model_name.data = ngx_pnalloc(r->pool, model_len + 1);
+                    if (ctx->model_name.data != NULL) {
+                        ngx_memcpy(ctx->model_name.data, json_str + tokens[i + 1].start, model_len);
+                        ctx->model_name.data[model_len] = '\0';
+                        ctx->model_name.len = model_len;
+                        
+                        // Update shared memory model name
+                        if (ulcf->metrics) {
+                            ngx_http_metrics_update_model_name(ulcf->metrics, 
+                                                             (const char *)ctx->model_name.data, 
+                                                             ctx->model_name.len);
+                        }
+                        
+                        ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                      "prefill: found and stored model name: %V (len=%ui)", &ctx->model_name, ctx->model_name.len);
+                    }
+                }
+            }
+        }
+        
         if (tokens[i].type == JSMN_STRING && tokens[i].end - tokens[i].start == 5 &&
             ngx_strncmp(json_str + tokens[i].start, "usage", 5) == 0) {
             
@@ -1168,8 +1245,12 @@ static void ngx_http_prefill_parse_openai_streaming_chunk(ngx_http_request_t *r,
                         
                         ctx->tpot_recorded = 1;
                         
-                        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                                      "prefill: recorded TPOT on [DONE]: %ui ms", tpot_ms);
+                        ngx_msec_t e2e_latency = ngx_current_msec - ctx->request_start_time;
+                        ngx_http_metrics_record_e2e_latency_histogram(ulcf->metrics->e2e_latency_buckets, &ulcf->metrics->e2e_latency_sum, &ulcf->metrics->e2e_latency_count, e2e_latency);
+
+                        ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                                      "prefill: recorded TPOT on [DONE]: %ui ms, e2e_latency: %ui ms", tpot_ms, e2e_latency);
+                        
                     }
                 }
                 

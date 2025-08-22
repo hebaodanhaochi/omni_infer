@@ -10,22 +10,27 @@
 #define NGX_HTTP_INTERNAL_METRICS_URI "/internal/metrics"
 
 static const char *ngx_http_internal_metrics_format = 
-    "# HELP gp:requests_success_total Total number of successful global proxy requests\n"
-    "# TYPE gp:requests_success_total counter\n"
-    "gp:requests_success_total %uA\n"
-    "# HELP gp:requests_failure_total Total number of failed global proxy requests\n"
-    "# TYPE gp:requests_failure_total counter\n"
-    "gp:requests_failure_total %uA\n"
-    "# HELP gp:ttft_seconds Time to first token histogram\n"
-    "# TYPE gp:ttft_seconds histogram\n"
+    "# HELP vllm:requests_success_total Total number of successful global proxy requests\n"
+    "# TYPE vllm:requests_success_total counter\n"
+    "vllm:requests_success_total %uA\n"
+    "# HELP vllm:requests_failure_total Total number of failed global proxy requests\n"
+    "# TYPE vllm:requests_failure_total counter\n"
+    "vllm:requests_failure_total %uA\n"
+    "# HELP vllm:time_to_first_token_seconds Time to first token histogram\n"
+    "# TYPE vllm:time_to_first_token_seconds histogram\n"
     "%s"
-    "gp:ttft_seconds_sum %.6f\n"
-    "gp:ttft_seconds_count %uA\n"
-    "# HELP gp:tpot_milliseconds Time per output token histogram\n"
-    "# TYPE gp:tpot_milliseconds histogram\n"
+    "vllm:time_to_first_token_seconds_sum{engine=\"0\",model=\"%s\"} %.6f\n"
+    "vllm:time_to_first_token_seconds_count{engine=\"0\",model=\"%s\"} %uA\n"
+    "# HELP vllm:time_per_output_token_seconds Time per output token histogram\n"
+    "# TYPE vllm:time_per_output_token_seconds histogram\n"
     "%s"
-    "gp:tpot_milliseconds_sum %uA\n"
-    "gp:tpot_milliseconds_count %uA\n";
+    "vllm:time_per_output_token_seconds_sum{engine=\"0\",model=\"%s\"} %.6f\n"
+    "vllm:time_per_output_token_seconds_count{engine=\"0\",model=\"%s\"} %uA\n"
+    "# HELP vllm:e2e_request_latency_seconds End-to-end request latency histogram\n"
+    "# TYPE vllm:e2e_request_latency_seconds histogram\n"
+    "%s"
+    "vllm:e2e_request_latency_seconds_sum{engine=\"0\",model=\"%s\"} %.6f\n"
+    "vllm:e2e_request_latency_seconds_count{engine=\"0\",model=\"%s\"} %uA\n";
 
 typedef struct {
     ngx_slab_pool_t *shpool;
@@ -36,12 +41,13 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r);
 static void *ngx_http_internal_metrics_create_loc_conf(ngx_conf_t *cf);
 static char *ngx_http_internal_metrics_merge_loc_conf(ngx_conf_t *cf, void *parent, void *child);
 static ngx_int_t ngx_http_internal_metrics_init(ngx_conf_t *cf);
-static ngx_str_t ngx_http_internal_metrics_generate_ttft_histogram_buckets(ngx_http_request_t *r, 
-                                                                           const char *metric_name,
-                                                                           ngx_atomic_t *buckets);
-static ngx_str_t ngx_http_internal_metrics_generate_tpot_histogram_buckets(ngx_http_request_t *r, 
-                                                                           const char *metric_name,
-                                                                           ngx_atomic_t *buckets);
+static ngx_str_t ngx_http_internal_metrics_generate_histogram_buckets(ngx_http_request_t *r,
+                                                                    const char *metric_name,
+                                                                    ngx_atomic_t *buckets,
+                                                                    ngx_uint_t buckets_count,
+                                                                    const ngx_uint_t *bucket_definitions,
+                                                                    const char *log_histogram_name,
+                                                                    const char *model_name);
 
 static ngx_command_t ngx_http_internal_metrics_commands[] = {
     ngx_null_command
@@ -81,11 +87,11 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
     ngx_buf_t    *b;
     ngx_chain_t   out;
     ngx_str_t     metrics_response;
-    ngx_str_t     ttft_buckets_str, tpot_buckets_str;
+    ngx_str_t     time_to_first_token_buckets_str, time_per_output_token_buckets_str, e2e_request_latency_buckets_str;
     ngx_shm_zone_t *shm_zone;
     ngx_http_metrics_data_t *metrics = NULL;
     ngx_atomic_t success_count = 0, failure_count = 0;
-    ngx_atomic_t ttft_sum = 0, ttft_count = 0, tpot_sum = 0, tpot_count = 0;
+    ngx_atomic_t time_to_first_token_sum = 0, time_to_first_token_count = 0, time_per_output_token_sum = 0, time_per_output_token_count = 0, e2e_request_latency_sum = 0, e2e_request_latency_count = 0;
     ngx_uint_t i;
     
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
@@ -142,10 +148,12 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
                     metrics = (ngx_http_metrics_data_t *) shpool->data;
                     success_count = metrics->success_count;
                     failure_count = metrics->failure_count;
-                    ttft_sum = metrics->ttft_sum;
-                    ttft_count = metrics->ttft_count;
-                    tpot_sum = metrics->tpot_sum;
-                    tpot_count = metrics->tpot_count;
+                    time_to_first_token_sum = metrics->ttft_sum;
+                    time_to_first_token_count = metrics->ttft_count;
+                    time_per_output_token_sum = metrics->tpot_sum;
+                    time_per_output_token_count = metrics->tpot_count;
+                    e2e_request_latency_sum = metrics->e2e_latency_sum;
+                    e2e_request_latency_count = metrics->e2e_latency_count;
                     
                     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, 
                                    "internal metrics: successfully loaded metrics from shared memory");
@@ -166,34 +174,59 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
                        "internal metrics: no metrics data found, using default values");
     }
 
+    // Get model name for labels, default to "unknown" if not available
+    const char *model_name = "unknown";
+    if (metrics && metrics->model_name_len > 0) {
+        model_name = (const char *)metrics->model_name;
+    }
+
     // Generate histogram bucket strings
-    ttft_buckets_str = ngx_http_internal_metrics_generate_ttft_histogram_buckets(r, "gp:ttft_seconds", 
-                                                                                 metrics ? metrics->ttft_buckets : NULL);
-    if (ttft_buckets_str.data == NULL) {
-        ttft_buckets_str.data = (u_char *)"";
-        ttft_buckets_str.len = 0;
+    time_to_first_token_buckets_str = ngx_http_internal_metrics_generate_histogram_buckets(r, "vllm:time_to_first_token_seconds", 
+                                                                                 metrics ? metrics->ttft_buckets : NULL,
+                                                                                 NGX_HTTP_TTFT_BUCKETS_COUNT,
+                                                                                 ngx_http_metrics_ttft_buckets,
+                                                                                 "TTFT histogram",
+                                                                                 model_name);
+    if (time_to_first_token_buckets_str.data == NULL) {
+        time_to_first_token_buckets_str.data = (u_char *)"";
+        time_to_first_token_buckets_str.len = 0;
     }
     
-    tpot_buckets_str = ngx_http_internal_metrics_generate_tpot_histogram_buckets(r, "gp:tpot_milliseconds",
-                                                                                 metrics ? metrics->tpot_buckets : NULL);
-    if (tpot_buckets_str.data == NULL) {
-        tpot_buckets_str.data = (u_char *)"";
-        tpot_buckets_str.len = 0;
+    time_per_output_token_buckets_str = ngx_http_internal_metrics_generate_histogram_buckets(r, "vllm:time_per_output_token_seconds",
+                                                                                 metrics ? metrics->tpot_buckets : NULL,
+                                                                                 NGX_HTTP_TPOT_BUCKETS_COUNT,
+                                                                                 ngx_http_metrics_tpot_buckets,
+                                                                                 "TPOT histogram",
+                                                                                 model_name);
+    if (time_per_output_token_buckets_str.data == NULL) {
+        time_per_output_token_buckets_str.data = (u_char *)"";
+        time_per_output_token_buckets_str.len = 0;
+    }
+
+    e2e_request_latency_buckets_str = ngx_http_internal_metrics_generate_histogram_buckets(r, "vllm:e2e_request_latency_seconds",
+                                                                                 metrics ? metrics->e2e_latency_buckets : NULL,
+                                                                                 NGX_HTTP_E2E_LATENCY_BUCKETS_COUNT,
+                                                                                 ngx_http_metrics_e2e_latency_buckets,
+                                                                                 "E2E Latency histogram",
+                                                                                 model_name);
+    if (e2e_request_latency_buckets_str.data == NULL) {
+        e2e_request_latency_buckets_str.data = (u_char *)"";
+        e2e_request_latency_buckets_str.len = 0;
     }
 
     // Generate Prometheus-style metrics response
     ngx_log_debug6(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                   "internal metrics: format args - success:%uA, failure:%uA, ttft_sum:%uA, ttft_count:%uA, tpot_sum:%uA, tpot_count:%uA",
-                   success_count, failure_count, ttft_sum, ttft_count, tpot_sum, tpot_count);
+                   "internal metrics: format args - success:%uA, failure:%uA, time_to_first_token_sum:%uA, time_to_first_token_count:%uA, time_per_output_token_sum:%uA, time_per_output_token_count:%uA",
+                   success_count, failure_count, time_to_first_token_sum, time_to_first_token_count, time_per_output_token_sum, time_per_output_token_count);
     
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                   "internal metrics: histogram strings - ttft_len:%uz, tpot_len:%uz",
-                   ttft_buckets_str.len, tpot_buckets_str.len);
+                   "internal metrics: histogram strings - time_to_first_token_len:%uz, tpot_len:%uz",
+                   time_to_first_token_buckets_str.len, time_per_output_token_buckets_str.len);
     
     // Calculate response length manually for better reliability
     size_t static_content_len = ngx_strlen(ngx_http_internal_metrics_format) - 8; // subtract format specifiers %s %uA
     size_t numbers_len = 6 * 20; // 6 numbers, max 20 chars each (very conservative)
-    size_t histograms_len = ttft_buckets_str.len + tpot_buckets_str.len;
+    size_t histograms_len = time_to_first_token_buckets_str.len + time_per_output_token_buckets_str.len + e2e_request_latency_buckets_str.len;
     
     metrics_response.len = static_content_len + numbers_len + histograms_len + 100; // extra buffer for safety
 
@@ -218,10 +251,12 @@ static ngx_int_t ngx_http_internal_metrics_handler(ngx_http_request_t *r)
     u_char *end = ngx_snprintf(metrics_response.data, metrics_response.len,
         ngx_http_internal_metrics_format,
         success_count, failure_count,
-        ttft_buckets_str.data,
-        ttft_sum/1000.0, ttft_count,
-        tpot_buckets_str.data,
-        tpot_sum, tpot_count);
+        time_to_first_token_buckets_str.data,
+        model_name, time_to_first_token_sum/1000.0, model_name, time_to_first_token_count,
+        time_per_output_token_buckets_str.data,
+        model_name, time_per_output_token_sum/1000.0, model_name, time_per_output_token_count,
+        e2e_request_latency_buckets_str.data,
+        model_name, e2e_request_latency_sum/1000.0, model_name, e2e_request_latency_count);
     
     // Update the actual length used
     metrics_response.len = end - metrics_response.data;
@@ -313,114 +348,63 @@ static ngx_int_t ngx_http_internal_metrics_init(ngx_conf_t *cf)
     return NGX_OK;
 }
 
-static ngx_str_t ngx_http_internal_metrics_generate_ttft_histogram_buckets(ngx_http_request_t *r, 
-                                                                           const char *metric_name,
-                                                                           ngx_atomic_t *buckets)
+static ngx_str_t ngx_http_internal_metrics_generate_histogram_buckets(ngx_http_request_t *r, 
+                                                                    const char *metric_name,
+                                                                    ngx_atomic_t *buckets,
+                                                                    ngx_uint_t buckets_count,
+                                                                    const ngx_uint_t *bucket_definitions,
+                                                                    const char *log_histogram_name,
+                                                                    const char *model_name)
 {
     ngx_str_t result;
     u_char *p;
     size_t len = 0;
     ngx_uint_t i;
     ngx_atomic_t bucket_value;
+    size_t model_name_len = ngx_strlen(model_name);
     
-    // Calculate required length for TTFT buckets (in seconds) manually
+    // Calculate required length for buckets manually
     size_t metric_name_len = ngx_strlen(metric_name);
-    for (i = 0; i < NGX_HTTP_TTFT_BUCKETS_COUNT; i++) {
-        if (i < NGX_HTTP_TTFT_BUCKETS_COUNT - 1) {
-            // Format: metric_name_bucket{le="N"} value\n
-            len += metric_name_len + 20 + 20 + 10; // name + "_bucket{le=\"\"} " + value + "\n" + buffer
+    for (i = 0; i < buckets_count; i++) {
+        if (i < buckets_count - 1) {
+            // Format: metric_name_bucket{engine="0",model="model_name",le="N"} value\n
+            len += metric_name_len + 35 + model_name_len + 40 + 10; // name + "_bucket{engine=\"0\",model=\"\",le=\"\"} " + model + value + "\n" + buffer
         } else {
-            // Format: metric_name_bucket{le="+Inf"} value\n  
-            len += metric_name_len + 25 + 20 + 10; // name + "_bucket{le=\"+Inf\"} " + value + "\n" + buffer
+            // Format: metric_name_bucket{engine="0",model="model_name",le="+Inf"} value\n  
+            len += metric_name_len + 40 + model_name_len + 40 + 10; // name + "_bucket{engine=\"0\",model=\"\",le=\"+Inf\"} " + model + value + "\n" + buffer
         }
     }
     
-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                   "internal metrics: TTFT histogram calculated length: %uz for %ui buckets", len, NGX_HTTP_TTFT_BUCKETS_COUNT);
+    ngx_log_debug3(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: %s calculated length: %uz for %ui buckets", log_histogram_name, len, buckets_count);
     
     result.data = ngx_pnalloc(r->pool, len);
     if (result.data == NULL) {
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
-                      "internal metrics: failed to allocate %uz bytes for TTFT histogram buckets", len);
+                      "internal metrics: failed to allocate %uz bytes for %s buckets", len, log_histogram_name);
         result.len = 0;
         return result;
     }
     
     p = result.data;
-    for (i = 0; i < NGX_HTTP_TTFT_BUCKETS_COUNT; i++) {
+    for (i = 0; i < buckets_count; i++) {
         bucket_value = buckets ? buckets[i] : 0;
-        if (i < NGX_HTTP_TTFT_BUCKETS_COUNT - 1) {
+        if (i < buckets_count - 1) {
             p = ngx_snprintf(p, len - (p - result.data), 
-                           "%s_bucket{le=\"%ui\"} %uA\n", 
-                           metric_name, ngx_http_metrics_ttft_buckets[i] / 1000, bucket_value);
+                           "%s_bucket{engine=\"0\",model=\"%s\",le=\"%.3f\"} %uA\n", 
+                           metric_name, model_name, bucket_definitions[i] / 1000.0, bucket_value);
         } else {
             p = ngx_snprintf(p, len - (p - result.data), 
-                           "%s_bucket{le=\"+Inf\"} %uA\n", 
-                           metric_name, bucket_value);
+                           "%s_bucket{engine=\"0\",model=\"%s\",le=\"+Inf\"} %uA\n", 
+                           metric_name, model_name, bucket_value);
         }
     }
     
     // Update with actual length used
     result.len = p - result.data;
     
-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                   "internal metrics: TTFT histogram actual length: %uz (allocated: %uz)", result.len, len);
-    
-    return result;
-}
-
-static ngx_str_t ngx_http_internal_metrics_generate_tpot_histogram_buckets(ngx_http_request_t *r, 
-                                                                           const char *metric_name,
-                                                                           ngx_atomic_t *buckets)
-{
-    ngx_str_t result;
-    u_char *p;
-    size_t len = 0;
-    ngx_uint_t i;
-    ngx_atomic_t bucket_value;
-    
-    // Calculate required length for TPOT buckets (in milliseconds) manually
-    size_t metric_name_len = ngx_strlen(metric_name);
-    for (i = 0; i < NGX_HTTP_TPOT_BUCKETS_COUNT; i++) {
-        if (i < NGX_HTTP_TPOT_BUCKETS_COUNT - 1) {
-            // Format: metric_name_bucket{le="N"} value\n
-            len += metric_name_len + 20 + 20 + 10; // name + "_bucket{le=\"\"} " + value + "\n" + buffer
-        } else {
-            // Format: metric_name_bucket{le="+Inf"} value\n  
-            len += metric_name_len + 25 + 20 + 10; // name + "_bucket{le=\"+Inf\"} " + value + "\n" + buffer
-        }
-    }
-    
-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                   "internal metrics: TPOT histogram calculated length: %uz for %ui buckets", len, NGX_HTTP_TPOT_BUCKETS_COUNT);
-    
-    result.data = ngx_pnalloc(r->pool, len);
-    if (result.data == NULL) {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, 
-                      "internal metrics: failed to allocate %uz bytes for TPOT histogram buckets", len);
-        result.len = 0;
-        return result;
-    }
-    
-    p = result.data;
-    for (i = 0; i < NGX_HTTP_TPOT_BUCKETS_COUNT; i++) {
-        bucket_value = buckets ? buckets[i] : 0;
-        if (i < NGX_HTTP_TPOT_BUCKETS_COUNT - 1) {
-            p = ngx_snprintf(p, len - (p - result.data), 
-                           "%s_bucket{le=\"%ui\"} %uA\n", 
-                           metric_name, ngx_http_metrics_tpot_buckets[i], bucket_value);
-        } else {
-            p = ngx_snprintf(p, len - (p - result.data), 
-                           "%s_bucket{le=\"+Inf\"} %uA\n", 
-                           metric_name, bucket_value);
-        }
-    }
-    
-    // Update with actual length used
-    result.len = p - result.data;
-    
-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
-                   "internal metrics: TPOT histogram actual length: %uz (allocated: %uz)", result.len, len);
+    ngx_log_debug3(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "internal metrics: %s actual length: %uz (allocated: %uz)", log_histogram_name, result.len, len);
     
     return result;
 }
