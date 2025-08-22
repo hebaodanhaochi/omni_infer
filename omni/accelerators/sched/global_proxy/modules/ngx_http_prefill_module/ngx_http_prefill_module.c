@@ -1016,11 +1016,17 @@ static ngx_int_t ngx_http_prefill_init(ngx_conf_t *cf)
 
     // Install output filters for response analysis only if metrics are enabled
     if (metrics_enabled) {
+        ngx_log_error(NGX_LOG_INFO, cf->log, 0, 
+                     "prefill: internal metrics enabled, installing response filters");
+        
         ngx_http_next_header_filter = ngx_http_top_header_filter;
         ngx_http_top_header_filter = ngx_http_prefill_header_filter;
 
         ngx_http_next_body_filter = ngx_http_top_body_filter;
         ngx_http_top_body_filter = ngx_http_prefill_body_filter;
+    } else {
+        ngx_log_error(NGX_LOG_INFO, cf->log, 0, 
+                     "prefill: internal metrics disabled, response filters not installed");
     }
 
     return NGX_OK;
