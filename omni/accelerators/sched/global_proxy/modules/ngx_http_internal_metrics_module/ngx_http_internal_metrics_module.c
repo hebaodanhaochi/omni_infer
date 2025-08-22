@@ -19,17 +19,17 @@ static const char *ngx_http_internal_metrics_format =
     "# HELP vllm:time_to_first_token_seconds Time to first token histogram\n"
     "# TYPE vllm:time_to_first_token_seconds histogram\n"
     "%s"
-    "vllm:time_to_first_token_seconds_sum{engine=\"0\",model=\"%s\"} %g\n"
+    "vllm:time_to_first_token_seconds_sum{engine=\"0\",model=\"%s\"} %f\n"
     "vllm:time_to_first_token_seconds_count{engine=\"0\",model=\"%s\"} %uA\n"
     "# HELP vllm:time_per_output_token_seconds Time per output token histogram\n"
     "# TYPE vllm:time_per_output_token_seconds histogram\n"
     "%s"
-    "vllm:time_per_output_token_seconds_sum{engine=\"0\",model=\"%s\"} %g\n"
+    "vllm:time_per_output_token_seconds_sum{engine=\"0\",model=\"%s\"} %f\n"
     "vllm:time_per_output_token_seconds_count{engine=\"0\",model=\"%s\"} %uA\n"
     "# HELP vllm:e2e_request_latency_seconds End-to-end request latency histogram\n"
     "# TYPE vllm:e2e_request_latency_seconds histogram\n"
     "%s"
-    "vllm:e2e_request_latency_seconds_sum{engine=\"0\",model=\"%s\"} %g\n"
+    "vllm:e2e_request_latency_seconds_sum{engine=\"0\",model=\"%s\"} %f\n"
     "vllm:e2e_request_latency_seconds_count{engine=\"0\",model=\"%s\"} %uA\n";
 
 typedef struct {
@@ -390,17 +390,18 @@ static ngx_str_t ngx_http_internal_metrics_generate_histogram_buckets(ngx_http_r
     for (i = 0; i < buckets_count; i++) {
         bucket_value = buckets ? buckets[i] : 0;
         if (i < buckets_count - 1) {
-            // Format bucket threshold, trimming trailing zeros
-            double threshold = bucket_definitions[i] / 1000.0;
-            if (threshold == (double)(ngx_uint_t)threshold) {
-                // Integer value, no decimal places needed
+            // Format bucket threshold, using integer format when possible
+            ngx_uint_t threshold_ms = bucket_definitions[i];
+            if (threshold_ms % 1000 == 0) {
+                // Integer seconds, no decimal places needed
                 p = ngx_snprintf(p, len - (p - result.data), 
-                               "%s_bucket{engine=\"0\",model=\"%s\",le=\"%.0f\"} %uA\n", 
-                               metric_name, model_name, threshold, bucket_value);
+                               "%s_bucket{engine=\"0\",model=\"%s\",le=\"%ui\"} %uA\n", 
+                               metric_name, model_name, threshold_ms / 1000, bucket_value);
             } else {
-                // Use %g format to automatically trim trailing zeros
+                // Use .3f and manually format to avoid trailing zeros where possible
+                double threshold = threshold_ms / 1000.0;
                 p = ngx_snprintf(p, len - (p - result.data), 
-                               "%s_bucket{engine=\"0\",model=\"%s\",le=\"%g\"} %uA\n", 
+                               "%s_bucket{engine=\"0\",model=\"%s\",le=\"%f\"} %uA\n", 
                                metric_name, model_name, threshold, bucket_value);
             }
         } else {
