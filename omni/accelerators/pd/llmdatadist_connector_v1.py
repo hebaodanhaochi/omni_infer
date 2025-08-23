@@ -57,7 +57,7 @@ BLOCK_RELEASE_DELAY = 30  # seconds, use to free blocks when the request is fini
 from omni.accelerators.pd.llmdatadist_manager import LLMDataDistManager, LLMDataDistConfig
 
 # File-based ZMQ port registry for daemon-safe multi-process port sharing
-ZMQ_PORT_REGISTRY_PATH = os.path.join(tempfile.gettempdir(), "/tmp/vllm_zmq_port_registry.json")
+ZMQ_PORT_REGISTRY_PATH = os.path.join(tempfile.gettempdir(), "vllm_zmq_port_registry.json")
 
 @dataclass
 class ReqMeta:
