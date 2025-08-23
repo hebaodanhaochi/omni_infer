@@ -33,7 +33,7 @@ struct ChangeInstruction {
     int target_expert_id;       // Target expert ID (typically -1 for ADD)
     int target_global_position; // Target global position
     int prior;                  // Instruction priority
-    int round = 1; // Generation round per layer: from 1 to max_slots_per_rank
+    int round;     // Generation round per layer: from 1 to max_slots_per_rank
     int batch = 0; // Transfer batch
     bool operator<(const ChangeInstruction &other) const {
         return prior < other.prior;
