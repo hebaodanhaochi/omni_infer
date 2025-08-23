@@ -3,9 +3,23 @@
 
 #include "placement_optimizer.h"
 #include <algorithm>
+#include <iomanip>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+
+#define ENABLE_DEBUG 1
+
+// Debug information structure
+struct DebugInfo {
+    int layer_idx;
+    std::vector<int> input_placement;
+    std::vector<int64_t> input_activations;
+    std::vector<int> initial_placement;
+    std::vector<int> optimized_placement;
+    std::vector<int> output_placement;
+    std::vector<ChangeInstruction> instructions;
+};
 
 // Constructor for PlacementOptimizer
 PlacementOptimizer::PlacementOptimizer(PlacementMapping *placement_mapping,
@@ -358,7 +372,6 @@ std::vector<ChangeInstruction>
 PlacementOptimizer::generate_instructions_from_placements(
     const std::vector<int> &current_placement,
     const std::vector<int> &target_placement) {
-
     int max_slots_per_rank = num_experts_per_rank_ + num_redundant_per_rank_;
     std::vector<ChangeInstruction> all_instructions;
 
@@ -387,8 +400,94 @@ PlacementOptimizer::generate_instructions_from_placements(
     return all_instructions;
 }
 
+// Print debug information
+void PlacementOptimizer::print_debug_info(
+    const std::vector<DebugInfo> &debug_info) {
+    if (!ENABLE_DEBUG || rank_ != 0)
+        return;
+
+    std::cout << "=== PlacementOptimizer Debug Information ===" << std::endl;
+    std::cout << "=== Step 1: Extract input data ===" << std::endl;
+
+    for (const auto &info : debug_info) {
+        int layer_idx = info.layer_idx;
+        std::cout << "\nProcessing layer " << layer_idx << std::endl;
+
+        // Print input placement
+        std::cout << "Input Placement for layer " << layer_idx << ":"
+                  << std::endl;
+        for (size_t i = 0; i < info.input_placement.size(); ++i) {
+            std::cout << info.input_placement[i] << " ";
+            if ((i + 1) % (world_size_ *
+                           (num_experts_per_rank_ + num_redundant_per_rank_)) ==
+                0)
+                std::cout << std::endl;
+        }
+
+        // Print input activations
+        std::cout << "Input Activations for layer " << layer_idx << ":"
+                  << std::endl;
+        for (size_t i = 0; i < info.input_activations.size(); ++i) {
+            std::cout << info.input_activations[i] << " ";
+            if ((i + 1) % (world_size_ *
+                           (num_experts_per_rank_ + num_redundant_per_rank_)) ==
+                0)
+                std::cout << std::endl;
+        }
+
+        // Print initial and optimized placements
+        std::cout << "Initial Placement (f) for layer " << layer_idx << ":"
+                  << std::endl;
+        for (size_t i = 0; i < info.initial_placement.size(); ++i) {
+            std::cout << info.initial_placement[i] << " ";
+            if ((i + 1) % (num_experts_per_rank_ + num_redundant_per_rank_) ==
+                0)
+                std::cout << std::endl;
+        }
+
+        std::cout << "Optimized Placement (g) for layer " << layer_idx << ":"
+                  << std::endl;
+        for (size_t i = 0; i < info.optimized_placement.size(); ++i) {
+            std::cout << info.optimized_placement[i] << " ";
+            if ((i + 1) % (num_experts_per_rank_ + num_redundant_per_rank_) ==
+                0)
+                std::cout << std::endl;
+        }
+
+        // Print instructions
+        std::cout << "\nLayer " << layer_idx << " Instructions:" << std::endl;
+        if (info.instructions.empty()) {
+            std::cout << "  No instructions needed." << std::endl;
+        } else {
+            for (const auto &instr : info.instructions) {
+                std::cout << "  Instruction: Round=" << instr.round
+                          << ", Type=" << static_cast<int>(instr.type)
+                          << ", Source=(rank=" << instr.source_rank
+                          << ", id=" << instr.source_expert_id
+                          << ", pos=" << instr.source_global_position << ")"
+                          << ", Target=(rank=" << instr.target_rank
+                          << ", id=" << instr.target_expert_id
+                          << ", pos=" << instr.target_global_position << ")"
+                          << std::endl;
+            }
+        }
+
+        // Print output placement
+        std::cout << "Output Placement for layer " << layer_idx << ":"
+                  << std::endl;
+        for (size_t i = 0; i < info.output_placement.size(); ++i) {
+            std::cout << info.output_placement[i] << " ";
+            if ((i + 1) % (num_experts_per_rank_ + num_redundant_per_rank_) ==
+                0)
+                std::cout << std::endl;
+        }
+    }
+}
+
 // Modified optimize() function
 std::vector<ChangeInstruction> PlacementOptimizer::optimize() {
+    std::vector<DebugInfo> debug_info;
+
     std::vector<int> placement;
     std::vector<int64_t> activations;
     extract_input_data(placement, activations);
@@ -401,9 +500,49 @@ std::vector<ChangeInstruction> PlacementOptimizer::optimize() {
     // std::vector<int> optimized_placement =
     //     greedy_load_balancer_->optimize_placement(placement, activations);
 
-    // Generate instructions from input placement to optimized placement
-    return generate_instructions_from_placements(placement,
-                                                 optimized_placement);
+    int max_slots_per_rank = num_experts_per_rank_ + num_redundant_per_rank_;
+    std::vector<ChangeInstruction> all_instructions;
+
+    for (int layer_idx = 0; layer_idx < num_layers_; ++layer_idx) {
+        DebugInfo info;
+        info.layer_idx = layer_idx;
+
+        int layer_offset = layer_idx * world_size_ * max_slots_per_rank;
+        std::vector<int> current_f(placement.begin() + layer_offset,
+                                   placement.begin() + layer_offset +
+                                       world_size_ * max_slots_per_rank);
+        std::vector<int64_t> layer_activations(
+            activations.begin() + layer_offset,
+            activations.begin() + layer_offset +
+                world_size_ * max_slots_per_rank);
+        std::vector<int> g(optimized_placement.begin() + layer_offset,
+                           optimized_placement.begin() + layer_offset +
+                               world_size_ * max_slots_per_rank);
+
+        info.input_placement = current_f;
+        info.input_activations = layer_activations;
+        info.initial_placement = current_f;
+        info.optimized_placement = g;
+
+        // Generate instructions for this layer
+        auto [layer_instructions, tmp_placement] =
+            generate_layer_instructions(current_f, g, layer_idx, world_size_,
+                                        max_slots_per_rank, num_experts_);
+
+        info.instructions = layer_instructions;
+        info.output_placement = tmp_placement;
+
+        all_instructions.insert(all_instructions.end(),
+                                layer_instructions.begin(),
+                                layer_instructions.end());
+
+        debug_info.push_back(info);
+    }
+
+    // Print debug information
+    print_debug_info(debug_info);
+
+    return all_instructions;
 }
 
 // Modified optimize() function with parameters for unittest
