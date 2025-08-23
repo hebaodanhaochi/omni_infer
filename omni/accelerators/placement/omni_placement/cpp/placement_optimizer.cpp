@@ -10,17 +10,6 @@
 
 #define ENABLE_DEBUG 1
 
-// Debug information structure
-struct DebugInfo {
-    int layer_idx;
-    std::vector<int> input_placement;
-    std::vector<int64_t> input_activations;
-    std::vector<int> initial_placement;
-    std::vector<int> optimized_placement;
-    std::vector<int> output_placement;
-    std::vector<ChangeInstruction> instructions;
-};
-
 // Constructor for PlacementOptimizer
 PlacementOptimizer::PlacementOptimizer(PlacementMapping *placement_mapping,
                                        ClusterActivation *clusterActivation)

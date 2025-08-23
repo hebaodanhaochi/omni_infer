@@ -12,6 +12,17 @@
 #include <string>
 #include <vector>
 
+// Debug information structure
+struct DebugInfo {
+    int layer_idx;
+    std::vector<int> input_placement;
+    std::vector<int64_t> input_activations;
+    std::vector<int> initial_placement;
+    std::vector<int> optimized_placement;
+    std::vector<int> output_placement;
+    std::vector<ChangeInstruction> instructions;
+};
+
 class PlacementOptimizer {
   private:
     PlacementMapping *placement_mapping_;  // Pointer to placement mapping data
