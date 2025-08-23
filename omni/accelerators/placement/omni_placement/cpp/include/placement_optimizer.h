@@ -54,7 +54,7 @@ class PlacementOptimizer {
                                   int num_ranks, int max_slots_per_rank,
                                   std::vector<int> &rank_comm, int &source_rank,
                                   int &source_pos);
-
+    void print_debug_info(const std::vector<DebugInfo> &debug_info);
     // Generates instructions for a single round of placement changes
     void generate_round_instructions(
         std::vector<ChangeInstruction> &instructions,
