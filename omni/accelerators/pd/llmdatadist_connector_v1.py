@@ -59,6 +59,45 @@ from omni.accelerators.pd.llmdatadist_manager import LLMDataDistManager, LLMData
 # File-based ZMQ port registry for daemon-safe multi-process port sharing
 ZMQ_PORT_REGISTRY_PATH = os.path.join(tempfile.gettempdir(), "vllm_zmq_port_registry.json")
 
+import atexit
+import signal
+
+# Path to ZMQ port registry file defined earlier in the code
+# ZMQ_PORT_REGISTRY_PATH = os.path.join(tempfile.gettempdir(), "vllm_zmq_port_registry.json")
+
+def clean_zmq_port_registry():
+    """
+    Clean up the ZMQ port registry file.
+    This ensures ports are released when the process exits, preventing port conflicts
+    when restarting applications.
+    """
+    try:
+        if os.path.exists(ZMQ_PORT_REGISTRY_PATH):
+            os.remove(ZMQ_PORT_REGISTRY_PATH)
+            logger.info(f"Cleaned up ZMQ port registry: {ZMQ_PORT_REGISTRY_PATH}")
+    except Exception as e:
+        logger.error(f"Failed to remove ZMQ port registry file: {e}")
+
+def signal_handler(signum, frame):
+    """
+    Handle termination signals by cleaning up resources before exiting.
+    
+    Args:
+        signum: Signal number
+        frame: Current stack frame
+    """
+    logger.info(f"Received signal {signum}, cleaning up resources")
+    clean_zmq_port_registry()
+    # Use os._exit instead of exit() to avoid hanging on other exit handlers
+    os._exit(0)
+
+# Register cleanup function to run when Python interpreter exits normally
+atexit.register(clean_zmq_port_registry)
+
+# Register signal handlers for graceful termination
+for sig in [signal.SIGINT, signal.SIGTERM]:
+    signal.signal(sig, signal_handler)
+
 @dataclass
 class ReqMeta:
     local_block_ids: list[int]
@@ -124,6 +163,7 @@ class LLMDataDistConnector(KVConnectorBase_V1):
         # multi-P deployments on the same machine.
         # This variable should not be set separately unless specifically required for this scenario.
         self.is_prefill = vllm_config.kv_transfer_config.kv_role == "kv_producer"
+        kv_rank = vllm_config.kv_transfer_config.kv_rank
         # initialize zmq port for tensor parallel in prefill instance
         if vllm_config.parallel_config.data_parallel_size == 1 or not self.is_prefill:
             self.host_ip = self.datadist_config.local_group.host_ip
@@ -138,7 +178,7 @@ class LLMDataDistConnector(KVConnectorBase_V1):
                     self.cluster_id_start + dp_rank
                 )
             # Use file-based registry for daemon-safe port sharing
-            self.host_port = get_zmq_port_for_dp_rank(dp_rank, 5000, 6000)
+            self.host_port = get_zmq_port_for_dp_rank(kv_rank, dp_rank, 5000, 6000)
 
         if role == KVConnectorRole.SCHEDULER:
             if self.is_prefill:
@@ -841,7 +881,7 @@ def handle_exception(future):
         logger.error(f"Exception occurred in future: {future.exception()}")
         raise future.exception()
 
-def get_zmq_port_for_dp_rank(dp_rank, start_port=5000, end_port=6000):
+def get_zmq_port_for_dp_rank(kv_rank, dp_rank, start_port=5000, end_port=6000):
     import json
     # Try to read registry file
     if not os.path.exists(ZMQ_PORT_REGISTRY_PATH):
@@ -852,9 +892,14 @@ def get_zmq_port_for_dp_rank(dp_rank, start_port=5000, end_port=6000):
                 registry = json.load(f)
             except Exception:
                 registry = {}
+    
+    # Create composite key from kv_rank and dp_rank
+    key = f"{kv_rank}_{dp_rank}"
+    
     # If already assigned, return
-    if str(dp_rank) in registry:
-        return registry[str(dp_rank)]
+    if key in registry:
+        return registry[key]
+        
     # Find available port
     pid = os.getpid()
     timestamp = int(time.time() * 1000) % 1000
@@ -879,7 +924,7 @@ def get_zmq_port_for_dp_rank(dp_rank, start_port=5000, end_port=6000):
                         registry = json.load(f)
                     except Exception:
                         registry = {}
-                    registry[str(dp_rank)] = port
+                    registry[key] = port
                     f.seek(0)
                     json.dump(registry, f)
                     f.truncate()
