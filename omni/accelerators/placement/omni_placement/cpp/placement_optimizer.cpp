@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-#define ENABLE_DEBUG 1
+#define ENABLE_DEBUG 0
 
 // Constructor for PlacementOptimizer
 PlacementOptimizer::PlacementOptimizer(PlacementMapping *placement_mapping,
