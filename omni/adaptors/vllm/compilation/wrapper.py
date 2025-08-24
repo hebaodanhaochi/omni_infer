@@ -38,7 +38,8 @@ class TorchNpuCompilerWrapperWithCustomDispatcher:
                 fullgraph=envs.VLLM_TEST_DYNAMO_FULLGRAPH_CAPTURE,
                 backend=backend)
 
-        elif self.vllm_config.npu_compilation_config.use_ge_graph_cached:
+        elif self.vllm_config.npu_compilation_config.use_ge_graph_cached \
+            and not self.vllm_config.npu_compilation_config.use_aclgraph:
             logger.debug(
                 f"[use cache npu graph], VLLM_TEST_DYNAMO_FULLGRAPH_CAPTURE = {envs.VLLM_TEST_DYNAMO_FULLGRAPH_CAPTURE}")
             for gear_size in self.vllm_config.npu_compilation_config.decode_gear_list:

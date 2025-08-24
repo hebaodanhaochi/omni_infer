@@ -525,7 +525,7 @@ class AscendAttentionBackendImpl(AttentionImpl):
             query = query.view(num_batch, -1, self.num_heads * self.head_size)
             block_tables = attn_metadata.block_tables
             attn_output = None
-            if self.enable_graph_mode:
+            if self.enable_graph_mode and not self.use_aclgraph:
                 attn_output, _ = tng.ops.npu_fused_infer_attention_score(
                     torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
                     self.key_cache,
@@ -540,6 +540,8 @@ class AscendAttentionBackendImpl(AttentionImpl):
                     inner_precise=1
                 )
             else:
+                if self.use_aclgraph:
+                    query = query.contiguous()
                 attn_output, _ = torch_npu.npu_fused_infer_attention_score(
                     query,
                     self.key_cache,

@@ -31,6 +31,7 @@ class ModelOperatorOptConfig:
     omni_placement_config_path:str = None
     enable_moe_expert_parallel: bool = True
     use_super_kernel: bool = False
+    use_aclgraph: bool = False
     enable_prefill_micro_batch: bool = False
     use_mlaprolog: bool = False
     opt_w2_scale_cast: bool = False
@@ -128,6 +129,10 @@ def update_model_extra_config(**kwargs):
             operator_opt_config.use_super_kernel = False
             operator_opt_config.use_prefetch = False
             operator_opt_config.use_mlaprolog = False
+        if  'use_aclgraph' in kwargs and kwargs['use_aclgraph']:
+            # Disable mullti_stream in aclgraph mode
+            operator_opt_config.moe_multi_stream_tune = False
+            operator_opt_config.use_aclgraph = True
 
 model_extra_config = get_model_extra_config()
 

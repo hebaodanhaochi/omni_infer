@@ -217,6 +217,7 @@ class DeepseekMLA(nn.Module):
 
         cur_vllm_config = get_current_vllm_config()
         self.enable_graph_mode = (cur_vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
+        self.use_aclgraph = cur_vllm_config.npu_compilation_config.use_aclgraph
 
         self.attn_mask = ~torch.tril(
             torch.ones((2048, 2048), dtype=torch.bool, device=current_platform.device_type)
@@ -269,9 +270,11 @@ class DeepseekMLA(nn.Module):
             self.actual_seq_lengths = {}
             for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
                 self.norm_res[batch_size] = torch.zeros([batch_size * self.tp_size, self.q_lora_rank], dtype=torch.bfloat16, device=current_platform.device_type)
-                self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * self.tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
                 torch._dynamo.mark_static(self.norm_res[batch_size])
+                self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * self.tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
                 torch._dynamo.mark_static(self.actual_seq_lengths[batch_size])
+                if self.use_aclgraph:
+                    self.actual_seq_lengths[batch_size] = list(range(1, batch_size * self.tp_size + 1))
         if self.quant_symbol and model_extra_config.operator_opt_config.use_mlaprolog:
             self.q_a_proj.weight_scale.data = self.q_a_proj.weight_scale.data.to(torch.float)
             self.q_b_proj.weight_scale.data = self.q_b_proj.weight_scale.data.to(torch.float)
@@ -617,7 +620,9 @@ class DeepseekMLA(nn.Module):
 
             bsz, _, q_dim = q_nope.size()
             input_layout = "TND_NTD"
-            op_scope = tng.ops if self.enable_graph_mode else torch.ops.npu
+            op_scope = tng.ops if (self.enable_graph_mode and not self.use_aclgraph) else torch.ops.npu
+            if self.use_aclgraph:
+                q_nope = q_nope.contiguous()
 
             if self.fa_quant:
                 assert dequant_scale_q_nope is not None
@@ -711,7 +716,7 @@ class DeepseekMLA(nn.Module):
             q_pe = q_pe.view(bsz, 1, self.num_local_heads, -1)
 
             bsz, q_len, _, q_dim = q_nope.size()
-            if self.enable_graph_mode:
+            if self.enable_graph_mode and not self.use_aclgraph:
                 attn_output, _ = tng.ops.npu_fused_infer_attention_score(
                         q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
                         num_heads=self.num_local_heads,
@@ -723,6 +728,8 @@ class DeepseekMLA(nn.Module):
                         actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
                         )
             else:
+                if self.use_aclgraph:
+                    q_nope = q_nope.contiguous()
                 attn_output, _ = torch.ops.npu.npu_fused_infer_attention_score(
                         q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
                         num_heads=self.num_local_heads,

@@ -181,6 +181,7 @@ class NPUModelRunner(GPUModelRunner):
 
         self.enable_torchair_graph_mode = (
                     self.vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
+        self.use_aclgraph = self.vllm_config.npu_compilation_config.use_aclgraph
         self.use_cached_npu_graph = self.vllm_config.npu_compilation_config.use_ge_graph_cached
         self.decode_gear_list = self.vllm_config.npu_compilation_config.decode_gear_list
         self.max_batch_size = self.max_num_reqs if not self.use_spec_decode else self.max_num_reqs * (
@@ -190,7 +191,8 @@ class NPUModelRunner(GPUModelRunner):
             self.decode_gear_list.append(self.max_num_reqs if not self.use_spec_decode else self.max_num_reqs * \
                                             (1 + self.speculative_config.num_speculative_tokens))
         update_model_extra_config(decode_gear_list=self.decode_gear_list,
-                                  enable_torchair_graph_mode=self.enable_torchair_graph_mode)
+                                  enable_torchair_graph_mode=self.enable_torchair_graph_mode, 
+                                  use_aclgraph = self.use_aclgraph)
 
     def _prepare_inputs(
         self,
@@ -797,7 +799,7 @@ class NPUModelRunner(GPUModelRunner):
             if not isinstance(builder, DummyAttentionMetadataBuilder):
                 raise ValueError(f"{builder} does not implement DummyAttentionMetadataBuilder")
             attn_metadata_i = builder.build_dummy(num_tokens, self.max_batch_size)
-            if self.enable_torchair_graph_mode and is_pd_seperate_d:
+            if self.enable_torchair_graph_mode and is_pd_seperate_d and not self.use_aclgraph:
                 builder.mark_static_for_attn_metadata(attn_metadata_i)
             for layer_name in kv_cache_group_spec.layer_names:
                 attn_metadata[layer_name] = attn_metadata_i
