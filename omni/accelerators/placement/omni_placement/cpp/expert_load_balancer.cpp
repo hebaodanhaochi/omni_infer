@@ -22,15 +22,18 @@ ExpertLoadBalancer::ExpertLoadBalancer(int num_layers, int num_ranks,
                                        int num_redundant_per_rank,
                                        int expert_redundant_limit, int rank,
                                        double input_ratio_threshold,
-                                       double improvement_threshold)
+                                       double improvement_threshold,
+                                       int num_ranks_per_host)
     : num_layers_(num_layers), num_ranks_(num_ranks),
       num_experts_per_rank_(num_experts_per_rank),
       num_redundant_per_rank_(num_redundant_per_rank),
       expert_redundant_limit_(expert_redundant_limit), rank_(rank),
+      num_ranks_per_host_(num_ranks_per_host),
       input_ratio_threshold_(input_ratio_threshold),
       improvement_threshold_(improvement_threshold) {
     if (num_layers <= 0 || num_ranks <= 0 || num_experts_per_rank <= 0 ||
-        num_redundant_per_rank < 0 || expert_redundant_limit < 0) {
+        num_redundant_per_rank < 0 || expert_redundant_limit < 0 ||
+        num_ranks_per_host <= 0) {
         throw runtime_error("Invalid initialization parameters");
     }
 }
@@ -475,14 +478,13 @@ pair<double, vector<int>> ExpertLoadBalancer::distribute_experts_to_ranks(
 
     // Host-level rank reordering (mimicking Python's new_placement_matrix
     // logic)
-    const int num_ranks_per_host = 16;
-    int num_hosts = (num_ranks + num_ranks_per_host - 1) / num_ranks_per_host;
+    int num_hosts = (num_ranks + num_ranks_per_host_ - 1) / num_ranks_per_host_;
     vector<int> new_placement(num_ranks * max_slots_per_rank, -1);
     vector<int> host_cur_rank(num_hosts, 0);
 
     for (int r = 0; r < num_ranks; ++r) {
         int host_id = r % num_hosts;
-        int new_rank = host_id * num_ranks_per_host + host_cur_rank[host_id];
+        int new_rank = host_id * num_ranks_per_host_ + host_cur_rank[host_id];
         if (new_rank >= num_ranks) {
             cerr << "Error: Invalid new rank " << new_rank << " for host "
                  << host_id << " in layer " << layer_idx << endl;

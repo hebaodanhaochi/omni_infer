@@ -70,8 +70,8 @@ class ExpertLoadBalancer {
     ExpertLoadBalancer(int num_layers, int num_ranks, int num_experts_per_rank,
                        int num_redundant_per_rank, int expert_redundant_limit,
                        int rank = 0, double input_ratio_threshold = 1.1,
-                       double improvement_threshold = 0.05);
-
+                       double improvement_threshold = 0.05,
+                       int num_ranks_per_host = 16);
     // Main optimization function - now returns optimized placement instead of
     // instructions
     std::vector<int>
@@ -88,6 +88,7 @@ class ExpertLoadBalancer {
     int get_max_slots_per_rank() const {
         return num_experts_per_rank_ + num_redundant_per_rank_;
     }
+    int get_num_ranks_per_host() const { return num_ranks_per_host_; }
 
     // Getter methods for unit testing: public interfaces for private functions
     std::vector<std::set<int>>
@@ -232,6 +233,7 @@ class ExpertLoadBalancer {
     int num_experts_per_rank_;
     int num_redundant_per_rank_;
     int expert_redundant_limit_;
+    int num_ranks_per_host_;
     double input_ratio_threshold_; // Threshold for input ratio comparison
     double
         improvement_threshold_; // Threshold for improvement in placement ratio
