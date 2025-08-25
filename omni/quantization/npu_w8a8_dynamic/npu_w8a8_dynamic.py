@@ -37,6 +37,9 @@ from vllm.model_executor.parameter import (
 )
 from vllm.model_executor.utils import set_weight_attrs
 from vllm.distributed import get_tp_group, get_dp_group, get_ep_group
+from vllm.distributed import GroupCoordinator as GroupCoordinatorGPU
+from vllm.distributed import init_model_parallel_group as initialize_model_parallel_default
+from vllm.config import get_current_vllm_config
 
 from omni.models.common.layers.fused_mlp import FusedMLP, FusedMLPMethodBase
 from omni.models.common.layers.linear import (
@@ -46,10 +49,31 @@ from omni.models.common.layers.linear import (
 )
 from omni.models.qwen.fused_moe import FusedMoE, FusedMoEMethodBase
 from omni.adaptors.vllm.utils import NPU_W8A8_DYNAMIC
+from omni.adaptors.vllm.distributed import parallel_state as ps
 
 from omni.models.common.config.model_config import model_extra_config
 
 logger = init_logger(__name__)
+
+_GSTP: Optional[GroupCoordinatorGPU] = None
+def InitialScaleGroup():
+    config = get_current_vllm_config()
+    world_size = dist.get_world_size()
+    rank = dist.get_rank()
+    data_parallel_size = config.parallel_config.data_parallel_size
+    pipeline_model_parallel_size = config.parallel_config.pipeline_parallel_size
+    tensor_model_parallel_size = config.parallel_config.tensor_parallel_size
+
+    all_ranks = torch.arange(world_size).reshape(-1, data_parallel_size, pipeline_model_parallel_size,
+                tensor_model_parallel_size)
+    group_ranks = all_ranks.view(-1, tensor_model_parallel_size).unbind(0)
+    group_ranks = [x.tolist() for x in group_ranks]
+    global _GSTP
+    _GSTP = initialize_model_parallel_default(group_ranks,
+                                    ps.get_world_group().local_rank,
+                                    "hccl",
+                                    use_message_queue_broadcaster=False,
+                                    group_name="scale_parallel")
 
 
 @register_quantization_config(NPU_W8A8_DYNAMIC)
@@ -184,8 +208,8 @@ class NpuW8A8DynamicLinearMethod(FlashCommLinearMethodBase):
             if is_prefill or (not scale_parallel):
                 x_scale = get_tp_group().all_gather(x_scale, dim=0)
             else:
-                with torchair.ops.NpuStreamSwitch('11'):  # CANN包多流接口
-                    x_scale = get_tp_group().all_gather(x_scale, dim=0)
+                with torchair.scope.npu_stream_switch('11'):  # CANN包多流接口
+                    x_scale = _GSTP.all_gather(x_scale, dim=0)
             x = get_tp_group().all_gather(x, dim=0)
         elif x_transform == 'A2A':
             if is_prefill or (not scale_parallel):
@@ -285,6 +309,8 @@ class NpuW8A8DynamicFusedMoEMethod(FusedMoEMethodBase):
 
     def __init__(self, quant_config: NpuW8A8DynamicConfig):
         self.quant_config = quant_config
+        self.w13_prefetch_size = 2 * 12 * 1024 * 1024
+        self.w2_prefetch_size = 2 * 6 * 1024 * 1024
 
     def create_weights(
         self,
@@ -564,6 +590,12 @@ class NpuW8A8DynamicFusedMoEMethod(FusedMoEMethodBase):
             )
             topk_ids = topk_ids.int()
 
+            flag_expert_prefetch = topk_ids
+            if self.w13_prefetch_size > 0:
+                torch_npu.npu_prefetch(layer.w13_weight, flag_expert_prefetch, self.w13_prefetch_size)
+            if self.w2_prefetch_size > 0:
+                torch_npu.npu_prefetch(layer.w2_weight, flag_expert_prefetch, self.w2_prefetch_size)
+
             tp_world_size = 1
             expand_x, dynamic_scales, expand_idx, expert_token_nums, ep_recv_counts, tp_recv_counts, expand_scales = torch_npu.npu_moe_distribute_dispatch_v2(
                 x=x,
@@ -593,6 +625,7 @@ class NpuW8A8DynamicFusedMoEMethod(FusedMoEMethodBase):
                 group_type=0,
                 group_list_type=1
             )[0]
+            torch._dynamo.mark_static(NpuW8A8DynamicFusedMoEMethod.ONES_SCALE)
             inter_states, inter_states_scale = torch_npu.npu_dequant_swiglu_quant(
                 gate_up_proj,
                 weight_scale=layer.w13_weight_scale,
