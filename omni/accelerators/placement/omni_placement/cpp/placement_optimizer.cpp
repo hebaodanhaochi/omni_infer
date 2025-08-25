@@ -481,13 +481,13 @@ std::vector<ChangeInstruction> PlacementOptimizer::optimize() {
     std::vector<int64_t> activations;
     extract_input_data(placement, activations);
 
-    // Get optimized placement from load_balancer
-    std::vector<int> optimized_placement =
-        load_balancer_->optimize_placement(placement, activations);
-
-    // // Get optimized placement from greedy_load_balancer
+    // // Get optimized placement from load_balancer
     // std::vector<int> optimized_placement =
-    //     greedy_load_balancer_->optimize_placement(placement, activations);
+    //     load_balancer_->optimize_placement(placement, activations);
+
+    // Get optimized placement from greedy_load_balancer
+    std::vector<int> optimized_placement =
+        greedy_load_balancer_->optimize_placement(placement, activations);
 
     int max_slots_per_rank = num_experts_per_rank_ + num_redundant_per_rank_;
     std::vector<ChangeInstruction> all_instructions;
