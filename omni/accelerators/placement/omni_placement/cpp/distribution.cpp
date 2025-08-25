@@ -68,7 +68,8 @@ Distribution::Distribution(size_t num_deploy_experts_per_rank, size_t rank,
 
     ACLCHECK(aclrtCreateStream(&memcopy_stream_));
     num_deploy_experts_per_rank_ = num_deploy_experts_per_rank;
-    queue_size_ = num_deploy_experts_per_rank_ + 1;
+    // queue_size_ = num_deploy_experts_per_rank_ + 1;
+    queue_size_ = num_deploy_experts_per_rank_;
     queue_item_num_ = 0;
     completed_sync_queue_.resize(queue_size_);
     for (int i = 0; i < queue_size_; ++i) {
