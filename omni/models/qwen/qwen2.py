@@ -347,7 +347,7 @@ class Qwen2Model(nn.Module):
             cos = None
             sin = None
 
-            hidden_states, residual = self.forward_layers(positions, hidden_states, residual, kv_caches, cos, sin)
+            hidden_states, residual, aux_hidden_states = self.forward_layers(positions, hidden_states, residual, kv_caches, cos, sin)
         else:
             cos = torch.index_select(self.full_cos, dim=0, index=positions)  # cos.shape [num_tokens, head_size]
             sin = torch.index_select(self.full_sin, dim=0, index=positions)
