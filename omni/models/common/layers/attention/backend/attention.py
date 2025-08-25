@@ -314,7 +314,10 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
                                               position=self.runner.positions[:num_actual_tokens],
                                               attn_state=attn_state)
 
-        cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
+        if hasattr(self.runner.model, "model"):
+            cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
+        else:
+            cos, sin = None, None
 
         is_pd_seperate_d = self.runner.vllm_config.kv_transfer_config is not None and \
                            self.runner.vllm_config.kv_transfer_config.kv_role == 'kv_consumer'
@@ -355,7 +358,10 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
 
         fake_positions = torch.zeros(max_pad_size, dtype=torch.int64, device=self.device)
 
-        cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(fake_positions)
+        if hasattr(self.runner.model, "model"):
+            cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(fake_positions)
+        else:
+            cos, sin = None, None
 
         is_pd_seperate_d = self.runner.vllm_config.kv_transfer_config is not None and \
                            self.runner.vllm_config.kv_transfer_config.kv_role == 'kv_consumer'

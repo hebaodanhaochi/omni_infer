@@ -381,7 +381,10 @@ class NPUModelRunner(GPUModelRunner):
                 input_positions = positions[:total_num_scheduled_tokens]
                 attn_metadata_i.decode.input_positions[:total_num_scheduled_tokens] = input_positions
                 attn_metadata_i.decode.seq_lens[:total_num_scheduled_tokens] = (input_positions + 1).to(self.seq_lens.dtype)
-                cos, sin = self.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(attn_metadata_i.decode.input_positions)
+                if hasattr(self.model, "model"):
+                    cos, sin = self.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(attn_metadata_i.decode.input_positions)
+                else:
+                    cos, sin = None, None
                 attn_metadata_i.decode.cos = cos
                 attn_metadata_i.decode.sin = sin
             else:
@@ -422,19 +425,56 @@ class NPUModelRunner(GPUModelRunner):
         start_before_f = time.time()
         num_input_tokens = scheduler_output.total_num_scheduled_tokens
         input_ids = self.input_ids[:num_input_tokens]
+        inputs_embeds = None
         model_kwargs = {}
         raw_hidden_states = None
         attn_state = next(iter(attn_metadata.values())).attn_state
 
-        # padding input_ids
-        if graph_pad_size >= 0:
-            if attn_state == AscendAttentionState.DecodeOnly:
-                padding = torch.zeros(graph_pad_size, dtype=input_ids.dtype, device=input_ids.device)
+        # Calculate M-RoPE positions.
+        # Only relevant for models using M-RoPE (e.g, Qwen2-VL)
+        if self.uses_mrope:
+            self._calc_mrope_positions(scheduler_output)
+            self.mrope_positions[:, :num_input_tokens].copy_(
+                self.mrope_positions_cpu[:, :num_input_tokens],
+                non_blocking=True)
+
+        # Prepare inputs:
+        if self.is_multimodal_model:
+            self._execute_mm_encoder(scheduler_output)
+            mm_embeds = self._gather_mm_embeddings(scheduler_output)
+
+        is_pd_seperate_d = self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consumer"
+        if self.is_multimodal_model and get_pp_group().is_first_rank and not is_pd_seperate_d:
+            input_ids = self.input_ids[:num_input_tokens]
+            if mm_embeds:
+                inputs_embeds = self.model.get_input_embeddings(
+                    input_ids, mm_embeds)
             else:
-                vocab_size = self.model_config.get_vocab_size()
-                padding = torch.randint(1, vocab_size, (graph_pad_size,), dtype=input_ids.dtype, device=input_ids.device)
-            input_ids = torch.cat([input_ids, padding])
-        model_kwargs["selected_indices"] = sample_indices if attn_state != AscendAttentionState.DecodeOnly else None
+                inputs_embeds = self.model.get_input_embeddings(input_ids)
+            
+            self.inputs_embeds[:num_input_tokens].copy_(inputs_embeds)
+            inputs_embeds = self.inputs_embeds[:num_input_tokens]
+            input_ids = None
+
+            # padding inputs_embeds
+            if graph_pad_size >= 0:
+                if attn_state == AscendAttentionState.DecodeOnly:
+                    padding = torch.zeros((graph_pad_size, inputs_embeds.shape[-1]), dtype=inputs_embeds.dtype, device=inputs_embeds.device)
+                else:
+                    vocab_size = self.model_config.get_vocab_size()
+                    padding = torch.randint(1, vocab_size, (graph_pad_size, inputs_embeds.shape[-1]), dtype=inputs_embeds.dtype, device=inputs_embeds.device)
+                inputs_embeds = torch.cat([inputs_embeds, padding])
+            model_kwargs["selected_indices"] = sample_indices if attn_state != AscendAttentionState.DecodeOnly else None
+        else:
+            # padding input_ids
+            if graph_pad_size >= 0:
+                if attn_state == AscendAttentionState.DecodeOnly:
+                    padding = torch.zeros(graph_pad_size, dtype=input_ids.dtype, device=input_ids.device)
+                else:
+                    vocab_size = self.model_config.get_vocab_size()
+                    padding = torch.randint(1, vocab_size, (graph_pad_size,), dtype=input_ids.dtype, device=input_ids.device)
+                input_ids = torch.cat([input_ids, padding])
+            model_kwargs["selected_indices"] = sample_indices if attn_state != AscendAttentionState.DecodeOnly else None
 
         start_fc = time.time()
         start_fc_exit = 0
@@ -471,7 +511,7 @@ class NPUModelRunner(GPUModelRunner):
                                 input_ids=input_ids,
                                 positions=positions,
                                 intermediate_tensors=intermediate_tensors,
-                                inputs_embeds=None,
+                                inputs_embeds=inputs_embeds,
                                 **model_kwargs,
                             )
                     end_model = time.time()
@@ -489,7 +529,7 @@ class NPUModelRunner(GPUModelRunner):
                         input_ids=input_ids,
                         positions=positions,
                         intermediate_tensors=intermediate_tensors,
-                        inputs_embeds=None,
+                        inputs_embeds=inputs_embeds,
                         **model_kwargs,
                     )
             self.maybe_wait_for_kv_save()
@@ -720,10 +760,7 @@ class NPUModelRunner(GPUModelRunner):
 
     @torch.inference_mode()
     def _dummy_run(self, num_tokens: int, is_capture_model: bool = False) -> torch.Tensor:
-        if self.is_multimodal_model:
-            input_ids, inputs_embeds = None, self.inputs_embeds[:num_tokens]
-        else:
-            input_ids, inputs_embeds = self.input_ids[:num_tokens], None
+        input_ids, inputs_embeds = self.input_ids[:num_tokens], None
 
         # Prepare intermediate_tensors
         if get_pp_group().is_first_rank:
