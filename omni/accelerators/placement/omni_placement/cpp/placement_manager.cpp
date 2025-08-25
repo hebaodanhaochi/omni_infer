@@ -470,18 +470,7 @@ void Placement::placement_handle_instrucions(
         }
 
         if (need_split_batch) {
-            if (!dist_ptr_->sync_round_shakehand(cur_round, cur_batch)) {
-                // 原来的: throw std::out_of_range("round-batch not fit: " +
-                // std::to_string(cur_round) + "-" + std::to_string(cur_batch));
-
-                // 改为打印:
-                std::cerr << "[ERROR] round-batch not fit: " << cur_round << "-"
-                          << cur_batch << std::endl;
-
-                // 可选：继续处理或跳过
-                continue; // 跳过当前批次
-                // 或者 break; 完全退出循环
-            }
+            dist_ptr_->sync_round_shakehand(cur_round, cur_batch);
             placement_handle_one_batch(changeInstructions_one_batch);
             cur_batch++;
             memset(rank_used, 0, sizeof(rank_used));
