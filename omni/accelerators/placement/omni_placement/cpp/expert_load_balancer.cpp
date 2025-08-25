@@ -114,7 +114,7 @@ bool ExpertLoadBalancer::validate_unique_expert_ids(
     int max_slots_per_rank) {
     for (int r = 0; r < num_ranks; ++r) {
         set<int> expert_ids;
-        int rank_offset = r * max_slots_per_rank; // Remove layer_offset
+        int rank_offset = r * max_slots_per_rank;
         for (int i = 0; i < max_slots_per_rank; ++i) {
             int expert_id = placement[rank_offset + i];
             if (expert_id != -1) {
@@ -135,7 +135,7 @@ bool ExpertLoadBalancer::validate_all_experts_present(
     int max_slots_per_rank, int num_experts) {
     set<int> present_experts;
     for (int r = 0; r < num_ranks; ++r) {
-        int rank_offset = r * max_slots_per_rank; // Remove layer_offset
+        int rank_offset = r * max_slots_per_rank;
         for (int i = 0; i < max_slots_per_rank; ++i) {
             if (placement[rank_offset + i] != -1) {
                 present_experts.insert(placement[rank_offset + i]);
@@ -228,141 +228,42 @@ vector<vector<ExpertInformation>> ExpertLoadBalancer::extract_expert_info(
     return layer_experts;
 }
 
-// Compute total activations per expert per layer
-vector<int64_t> ExpertLoadBalancer::compute_expert_total_activations(
-    const vector<vector<ExpertInformation>> &layer_experts, int num_layers,
-    int num_ranks, int num_experts_per_rank) {
-    int num_experts = num_ranks * num_experts_per_rank;
-    vector<int64_t> total_activations(num_layers * num_experts, 0);
-
-    for (int layer_idx = 0; layer_idx < num_layers; ++layer_idx) {
-        unordered_map<int, int64_t> expert_activations;
-        for (const auto &info : layer_experts[layer_idx]) {
-            if (info.expert_id < 0 || info.expert_id >= num_experts)
-                continue;
-            expert_activations[info.expert_id] += info.activations;
-        }
-
-        int layer_offset = layer_idx * num_experts;
-        for (int expert_id = 0; expert_id < num_experts; ++expert_id) {
-            total_activations[layer_offset + expert_id] =
-                expert_activations[expert_id];
-        }
-    }
-    return total_activations;
-}
-
-double ExpertLoadBalancer::compute_placement_high_low_ratio(
+// Compute placement ratio (max/avg or max/min) for a single layer
+// type: 0 for max/avg, 1 for max/min
+double ExpertLoadBalancer::compute_placement_ratio_combined(
     const vector<int> &placement, const vector<int64_t> &expert_activations,
-    int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts) {
-    // Validate input size (single layer)
+    int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts,
+    int type) {
+    // Validate input size
     if (placement.size() != num_ranks * max_slots_per_rank ||
         expert_activations.size() != num_ranks * max_slots_per_rank) {
-        throw std::runtime_error(
-            "Invalid input size for compute_placement_ratio in layer " +
-            std::to_string(layer_idx));
+        throw std::runtime_error("Invalid input size for "
+                                 "compute_placement_ratio_combined in layer " +
+                                 std::to_string(layer_idx));
     }
 
     vector<double> rank_activations(num_ranks, 0.0);
-    unordered_map<int, int64_t> expert_total_activations;
-    unordered_map<int, int> expert_deployments;
 
-    // Compute total activations and deployment count for each expert
+    // Single pass: accumulate activations for each rank
     for (int rank = 0; rank < num_ranks; ++rank) {
         int rank_offset = rank * max_slots_per_rank;
         for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
             int idx = rank_offset + slot_idx;
             int expert_id = placement[idx];
             if (expert_id != -1 && expert_id >= 0 && expert_id < num_experts) {
-                expert_total_activations[expert_id] += expert_activations[idx];
-                expert_deployments[expert_id]++;
+                rank_activations[rank] +=
+                    static_cast<double>(expert_activations[idx]);
             }
         }
     }
 
-    // Compute load for each rank
-    for (int rank = 0; rank < num_ranks; ++rank) {
-        int rank_offset = rank * max_slots_per_rank;
-        for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
-            int idx = rank_offset + slot_idx;
-            int expert_id = placement[idx];
-            if (expert_id != -1 && expert_total_activations.count(expert_id)) {
-                int num_deployments = expert_deployments[expert_id];
-                if (num_deployments > 0) {
-                    rank_activations[rank] +=
-                        static_cast<double>(
-                            expert_total_activations[expert_id]) /
-                        num_deployments;
-                }
-            }
-        }
-    }
-
-    // Compute max and average activation values
+    // Compute max, min, and average activations
     double max_activation = 0.0;
-    double min_activation = 0.0;
-    for (int rank = 0; rank < num_ranks; ++rank) {
-        max_activation = std::max(max_activation, rank_activations[rank]);
-        min_activation = std::min(min_activation, rank_activations[rank]);
-    }
-    max_activation = std::max(max_activation, 1.0);
-    min_activation = std::max(min_activation, 1.0);
-    double high_low_ratio = max_activation / min_activation;
-
-    return high_low_ratio;
-}
-
-double ExpertLoadBalancer::compute_placement_ratio(
-    const vector<int> &placement, const vector<int64_t> &expert_activations,
-    int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts) {
-    // Validate input size (single layer)
-    if (placement.size() != num_ranks * max_slots_per_rank ||
-        expert_activations.size() != num_ranks * max_slots_per_rank) {
-        throw std::runtime_error(
-            "Invalid input size for compute_placement_ratio in layer " +
-            std::to_string(layer_idx));
-    }
-
-    vector<double> rank_activations(num_ranks, 0.0);
-    unordered_map<int, int64_t> expert_total_activations;
-    unordered_map<int, int> expert_deployments;
-
-    // Compute total activations and deployment count for each expert
-    for (int rank = 0; rank < num_ranks; ++rank) {
-        int rank_offset = rank * max_slots_per_rank;
-        for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
-            int idx = rank_offset + slot_idx;
-            int expert_id = placement[idx];
-            if (expert_id != -1 && expert_id >= 0 && expert_id < num_experts) {
-                expert_total_activations[expert_id] += expert_activations[idx];
-                expert_deployments[expert_id]++;
-            }
-        }
-    }
-
-    // Compute load for each rank
-    for (int rank = 0; rank < num_ranks; ++rank) {
-        int rank_offset = rank * max_slots_per_rank;
-        for (int slot_idx = 0; slot_idx < max_slots_per_rank; ++slot_idx) {
-            int idx = rank_offset + slot_idx;
-            int expert_id = placement[idx];
-            if (expert_id != -1 && expert_total_activations.count(expert_id)) {
-                int num_deployments = expert_deployments[expert_id];
-                if (num_deployments > 0) {
-                    rank_activations[rank] +=
-                        static_cast<double>(
-                            expert_total_activations[expert_id]) /
-                        num_deployments;
-                }
-            }
-        }
-    }
-
-    // Compute max and average activation values
-    double max_activation = 0.0;
+    double min_activation = std::numeric_limits<double>::max();
     double total_activation = 0.0;
     for (int rank = 0; rank < num_ranks; ++rank) {
         max_activation = std::max(max_activation, rank_activations[rank]);
+        min_activation = std::min(min_activation, rank_activations[rank]);
         total_activation += rank_activations[rank];
     }
     double avg_activation = total_activation / num_ranks;
@@ -374,7 +275,15 @@ double ExpertLoadBalancer::compute_placement_ratio(
         return (max_activation == 0) ? 1.0
                                      : std::numeric_limits<double>::infinity();
     }
-    return max_activation / avg_activation;
+
+    // Return max/avg or max/min based on type
+    if (type == 0) { // max/avg
+        return max_activation / avg_activation;
+    } else { // max/min
+        min_activation =
+            std::max(min_activation, 1.0); // Prevent division by zero
+        return max_activation / min_activation;
+    }
 }
 
 // Compute expert loads
@@ -536,8 +445,7 @@ pair<double, vector<int>> ExpertLoadBalancer::distribute_experts_to_ranks(
         }
     }
 
-    // Host-level rank reordering (mimicking Python's new_placement_matrix
-    // logic)
+    // Host-level rank reordering
     int num_hosts = (num_ranks + num_ranks_per_host_ - 1) / num_ranks_per_host_;
     vector<int> new_placement(num_ranks * max_slots_per_rank, -1);
     vector<int> host_cur_rank(num_hosts, 0);
@@ -685,20 +593,21 @@ vector<int> ExpertLoadBalancer::select_best_layer_placement(
         compute_expert_loads(layer_experts[layer_idx], num_experts);
 
     // Compute ratio for initial placement
-    const double input_ratio = compute_placement_ratio(
+    const double input_ratio = compute_placement_ratio_combined(
         input_layer_placement, input_layer_activations, layer_idx, num_ranks,
-        max_slots_per_rank, num_experts);
+        max_slots_per_rank, num_experts, 0);
 
     // If input_ratio is less than threshold, directly return
     // input_layer_placement
     if (input_ratio < input_ratio_threshold_) {
         return input_layer_placement;
     }
-    const double high_low_ratio = compute_placement_high_low_ratio(
-        input_layer_placement, input_layer_activations, layer_idx, num_ranks,
-        max_slots_per_rank, num_experts);
 
-    if (high_low_ratio > 500) {
+    const double high_low_ratio = compute_placement_ratio_combined(
+        input_layer_placement, input_layer_activations, layer_idx, num_ranks,
+        max_slots_per_rank, num_experts, 1);
+
+    if (high_low_ratio > 300) {
         return input_layer_placement;
     }
 
@@ -744,7 +653,6 @@ vector<int> ExpertLoadBalancer::select_best_layer_placement(
 vector<int> ExpertLoadBalancer::optimize_placement(
     const vector<int> &input_placement,
     const vector<int64_t> &input_activations) {
-
     auto layer_experts =
         extract_expert_info(input_placement, input_activations, num_layers_,
                             num_ranks_, num_experts_per_rank_,

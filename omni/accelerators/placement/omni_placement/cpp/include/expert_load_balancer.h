@@ -149,21 +149,13 @@ class ExpertLoadBalancer {
             expert_loads, num_experts, budget_limit, expert_redundant_limit);
     }
 
-    std::vector<int64_t> get_compute_expert_total_activations(
-        const std::vector<std::vector<ExpertInformation>> &layer_experts,
-        int num_layers, int num_ranks, int num_experts_per_rank) {
-        return compute_expert_total_activations(
-            layer_experts, num_layers, num_ranks, num_experts_per_rank);
-    }
-
-    double
-    get_compute_placement_ratio(const std::vector<int> &placement,
-                                const std::vector<int64_t> &expert_activations,
-                                int layer_idx, int num_ranks,
-                                int max_slots_per_rank, int num_experts) {
-        return compute_placement_ratio(placement, expert_activations, layer_idx,
-                                       num_ranks, max_slots_per_rank,
-                                       num_experts);
+    double get_compute_placement_ratio_combined(
+        const std::vector<int> &placement,
+        const std::vector<int64_t> &expert_activations, int layer_idx,
+        int num_ranks, int max_slots_per_rank, int num_experts, int type) {
+        return compute_placement_ratio_combined(
+            placement, expert_activations, layer_idx, num_ranks,
+            max_slots_per_rank, num_experts, type);
     }
 
     double get_simulate_placement_ratio(
@@ -268,18 +260,11 @@ class ExpertLoadBalancer {
                         const std::vector<int64_t> &activations, int num_layers,
                         int num_ranks, int num_experts_per_rank,
                         int num_redundant_per_rank, int expert_redundant_limit);
-    std::vector<int64_t> compute_expert_total_activations(
-        const std::vector<std::vector<ExpertInformation>> &layer_experts,
-        int num_layers, int num_ranks, int num_experts_per_rank);
 
-    double
-    compute_placement_ratio(const std::vector<int> &placement,
-                            const std::vector<int64_t> &expert_activations,
-                            int layer_idx, int num_ranks,
-                            int max_slots_per_rank, int num_experts);
-    double compute_placement_high_low_ratio(
-        const vector<int> &placement, const vector<int64_t> &expert_activations,
-        int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts);
+    double compute_placement_ratio_combined(
+        const std::vector<int> &placement,
+        const std::vector<int64_t> &expert_activations, int layer_idx,
+        int num_ranks, int max_slots_per_rank, int num_experts, int type);
 
     double simulate_placement_ratio(
         const std::vector<int> &placement,
