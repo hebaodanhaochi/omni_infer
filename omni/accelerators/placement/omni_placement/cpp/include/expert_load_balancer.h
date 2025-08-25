@@ -277,6 +277,9 @@ class ExpertLoadBalancer {
                             const std::vector<int64_t> &expert_activations,
                             int layer_idx, int num_ranks,
                             int max_slots_per_rank, int num_experts);
+    double compute_placement_high_low_ratio(
+        const vector<int> &placement, const vector<int64_t> &expert_activations,
+        int layer_idx, int num_ranks, int max_slots_per_rank, int num_experts);
 
     double simulate_placement_ratio(
         const std::vector<int> &placement,
