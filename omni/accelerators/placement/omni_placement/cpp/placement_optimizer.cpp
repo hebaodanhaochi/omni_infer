@@ -15,6 +15,12 @@ PlacementOptimizer::PlacementOptimizer(PlacementMapping *placement_mapping,
                                        ClusterActivation *clusterActivation)
     : placement_mapping_(placement_mapping),
       clusterActivation_(clusterActivation) {
+    if (!placement_mapping_ || !clusterActivation_) {
+        throw std::runtime_error(
+            "Invalid initialization parameters: placement_mapping or "
+            "clusterActivation is null");
+    }
+
     num_layers_ = placement_mapping->get_num_layers();
     rank_ = placement_mapping->get_rank();
     world_size_ = placement_mapping->get_world_size();
@@ -24,11 +30,6 @@ PlacementOptimizer::PlacementOptimizer(PlacementMapping *placement_mapping,
     expert_redundant_limit_ =
         placement_mapping->get_max_redundant_per_expert() - 1;
 
-    if (!placement_mapping_ || !clusterActivation_) {
-        throw std::runtime_error(
-            "Invalid initialization parameters: placement_mapping or "
-            "clusterActivation is null");
-    }
     if (num_layers_ <= 0 || world_size_ <= 0 || num_experts_ <= 0) {
         throw std::runtime_error("Invalid initialization parameters: number of "
                                  "layers, ranks, or experts is invalid");
