@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <iostream>
 #include <optional>
 #include <set>
 #include <string>
@@ -23,27 +24,44 @@ enum class OperationType {
 };
 
 struct ChangeInstruction {
-    int layer_idx;              // 层索引
-    OperationType type;         // 操作类型：SWAP、ADD、REMOVE
-    int source_rank;            // 源 rank
-    int source_expert_id;       // 源专家 ID
-    int source_global_position; // 源全局位置
-    int target_rank;            // 目标 rank
-    int target_expert_id;       // 目标专家 ID（对于 ADD 通常为 -1）
-    int target_global_position; // 目标全局位置
-    int prior;                  // 指令优先级
+    int layer_idx;              // Layer index
+    OperationType type;         // Operation type: SWAP, ADD, REMOVE
+    int source_rank;            // Source rank
+    int source_expert_id;       // Source expert ID
+    int source_global_position; // Source global position
+    int target_rank;            // Target rank
+    int target_expert_id;       // Target expert ID (typically -1 for ADD)
+    int target_global_position; // Target global position
+    int prior;                  // Instruction priority
+    int round = 1; // Generation round per layer: from 1 to max_slots_per_rank
+    int batch = 0; // Transfer batch
     bool operator<(const ChangeInstruction &other) const {
         return prior < other.prior;
+    }
+    void print() const {
+        std::cout << "ChangeInstruction {"
+                  << "  layer: " << layer_idx << ", "
+                  << "  batch: " << batch << ", "
+                  << "  round: " << round << ", "
+                  << "  type: " << (int)type << ", "
+                  << "  source_rank: " << source_rank << ", "
+                  << "  source_expert_id: " << source_expert_id << ", "
+                  << "  source_global_position: " << source_global_position
+                  << ", "
+                  << "  target_rank: " << target_rank << ", "
+                  << "  target_expert_id: " << target_expert_id << ", "
+                  << "  target_global_position: " << target_global_position
+                  << "}\n";
     }
 };
 
 struct ExpertInformation {
-    int layer_idx;       // 层索引
-    int rank_id;         // 设备 rank 标识
-    int expert_id;       // 专家标识
-    int64_t activations; // 激活值
-    int global_position; // 全局位置
-    int total_count;     // 该专家在层中的总出现次数
+    int layer_idx;       // Layer index
+    int rank_id;         // Device rank identifier
+    int expert_id;       // Expert identifier
+    int64_t activations; // Activation count
+    int global_position; // Global position
+    int total_count;     // Total occurrences of this expert in the layer
 };
 
 // 修改后的 generate_bucket_balanced_placement 返回类型

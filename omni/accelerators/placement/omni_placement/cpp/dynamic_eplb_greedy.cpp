@@ -26,6 +26,26 @@ GreedyExpertLoadBalancer::GreedyExpertLoadBalancer(
     }
 }
 
+void GreedyExpertLoadBalancer::reset_infomation() {
+    for (size_t idx = 0; idx < logit_expert_info_ptrs_.size(); ++idx)
+        delete logit_expert_info_ptrs_[idx];
+    for (size_t idx = 0; idx < rankinfo_ptrs_.size(); ++idx)
+        delete rankinfo_ptrs_[idx];
+
+    logit_expert_info_ptrs_.clear();
+    rankinfo_ptrs_.clear();
+
+    for (int layer_id = 0; layer_id < num_layers_; ++layer_id) {
+        for (int rank = 0; rank < world_size_; ++rank) {
+            rankinfo_ptrs_.emplace_back(new RankActivateInformation(
+                rank, num_deployed_experts_per_rank_));
+        }
+        for (int expert_id = 0; expert_id < num_experts_; ++expert_id) {
+            logit_expert_info_ptrs_.emplace_back(new LogitExpertInformation);
+        }
+    }
+}
+
 void GreedyExpertLoadBalancer::init_infomation(
     int layer_id, const std::vector<int> &placement,
     const std::vector<int64_t> &activations) {
@@ -60,7 +80,7 @@ void GreedyExpertLoadBalancer::init_infomation(
     // 输入的 激活值是0 的清空， 不进行已有的激活值累加更新
     if (ratio == 1)
         return;
-
+    reset_infomation();
     // float keep_ratio = 1-1/ratio; // 新来的数据越不均衡，
     // 原数据保留的越多；预防波动
     float keep_ratio = alpha_;
