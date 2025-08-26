@@ -27,23 +27,12 @@ from vllm.distributed import (
 )
 from vllm.logger import logger
 from omni.models.common.config.model_config import model_extra_config
+from omni.adaptors.vllm.platform import get_npu_device_count
 import os
 
 initialize_model_parallel_default = parallel_state.initialize_model_parallel
 
-_DIE_PER_NODE_910C = 16
-_DIE_PER_NODE_910B = 8
-
 is_device_a2 = os.getenv("ASCEND_PLATFORM", "A3") == "A2"
-
-
-def get_npu_device_count():
-    if is_device_a2:
-        return _DIE_PER_NODE_910B
-    else:
-        return _DIE_PER_NODE_910C
-
-
 class GroupCoordinator(GroupCoordinatorGPU):
 
     def all_to_all(
@@ -378,8 +367,7 @@ def initialize_local_world_group(backend) -> None:
     if not torch.distributed.is_initialized():
         raise RuntimeError("torch.distributed must be initialized")
     world_size: int = torch.distributed.get_world_size()
-    local_size = calculate_effective_local_size(torch.npu.device_count() if not int(os.getenv("NO_NPU_MOCK", "0")) \
-        else len(os.getenv("ASCEND_RT_VISIBLE_DEVICES").split(",")), world_size)
+    local_size = get_npu_device_count()
 
     backend = backend or torch.distributed.get_backend(get_world_group().device_group)
 
@@ -407,8 +395,7 @@ def initialize_local_comm_group_list(backend) -> None:
     if not torch.distributed.is_initialized():
         raise RuntimeError("torch.distributed must be initialized")
     world_size: int = torch.distributed.get_world_size()
-    local_size = calculate_effective_local_size(torch.npu.device_count() if not int(os.getenv("NO_NPU_MOCK", "0")) \
-        else len(os.getenv("ASCEND_RT_VISIBLE_DEVICES").split(",")), world_size)
+    local_size = get_npu_device_count()
 
     backend = backend or torch.distributed.get_backend(get_world_group().device_group)
 
@@ -442,8 +429,7 @@ def initialize_cross_comm_group_list(backend) -> None:
     if not torch.distributed.is_initialized():
         raise RuntimeError("torch.distributed must be initialized")
     world_size: int = torch.distributed.get_world_size()
-    local_size = calculate_effective_local_size(torch.npu.device_count() if not int(os.getenv("NO_NPU_MOCK", "0")) \
-        else len(os.getenv("ASCEND_RT_VISIBLE_DEVICES").split(",")), world_size)
+    local_size = get_npu_device_count()
 
     server_size = world_size // local_size
 
