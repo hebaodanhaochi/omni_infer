@@ -27,9 +27,9 @@ class PlacementOptimizer {
   private:
     PlacementMapping *placement_mapping_;  // Pointer to placement mapping data
     ClusterActivation *clusterActivation_; // Pointer to cluster activation data
-    ExpertLoadBalancer *load_balancer_;    // Load balancer instance
-    GreedyExpertLoadBalancer
-        *greedy_load_balancer_;  // Greedy load balancer instance
+    ExpertLoadBalancer *load_balancer_ = nullptr; // Load balancer instance
+    GreedyExpertLoadBalancer *greedy_load_balancer_ =
+        nullptr;                 // Greedy load balancer instance
     int num_layers_;             // Number of layers in the model
     int rank_;                   // Rank of the current process
     int world_size_;             // Total number of processes (world size)

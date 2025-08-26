@@ -14,23 +14,16 @@
 PlacementOptimizer::PlacementOptimizer(PlacementMapping *placement_mapping,
                                        ClusterActivation *clusterActivation)
     : placement_mapping_(placement_mapping),
-      clusterActivation_(clusterActivation),
-      num_layers_(placement_mapping ? placement_mapping->get_num_layers() : 0),
-      rank_(placement_mapping ? placement_mapping->get_rank() : 0),
-      world_size_(placement_mapping ? placement_mapping->get_world_size() : 0),
-      num_experts_(placement_mapping ? placement_mapping->get_num_experts()
-                                     : 0),
-      num_devices_per_host_(placement_mapping
-                                ? placement_mapping->get_num_devices_per_host()
-                                : 0),
-      num_redundant_per_rank_(
-          placement_mapping ? placement_mapping->get_num_redundant_per_rank()
-                            : 0),
-      expert_redundant_limit_(
-          placement_mapping
-              ? placement_mapping->get_max_redundant_per_expert() - 1
-              : 0),
-      load_balancer_(nullptr), greedy_load_balancer_(nullptr) {
+      clusterActivation_(clusterActivation) {
+    num_layers_ = placement_mapping->get_num_layers();
+    rank_ = placement_mapping->get_rank();
+    world_size_ = placement_mapping->get_world_size();
+    num_experts_ = placement_mapping->get_num_experts();
+    num_devices_per_host_ = placement_mapping->get_num_devices_per_host();
+    num_redundant_per_rank_ = placement_mapping->get_num_redundant_per_rank();
+    expert_redundant_limit_ =
+        placement_mapping->get_max_redundant_per_expert() - 1;
+
     if (!placement_mapping_ || !clusterActivation_) {
         throw std::runtime_error(
             "Invalid initialization parameters: placement_mapping or "
