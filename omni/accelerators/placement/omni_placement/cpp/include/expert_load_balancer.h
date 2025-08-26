@@ -71,85 +71,89 @@ class ExpertLoadBalancer {
                        int num_redundant_per_rank, int expert_redundant_limit,
                        int rank = 0, double input_ratio_threshold = 1.1,
                        double improvement_threshold = 0.05,
-                       int num_ranks_per_host = 16);
+                       int num_ranks_per_host = 16,
+                       double high_low_ratio_threshold = 300.0);
     // Main optimization function - now returns optimized placement instead of
     // instructions
     std::vector<int>
     optimize_placement(const std::vector<int> &input_placement,
                        const std::vector<int64_t> &input_activations);
 
-    // Getter methods: basic properties
-    int get_num_layers() const { return num_layers_; }
-    int get_num_ranks() const { return num_ranks_; }
-    int get_num_experts_per_rank() const { return num_experts_per_rank_; }
-    int get_num_redundant_per_rank() const { return num_redundant_per_rank_; }
-    int get_expert_redundant_limit() const { return expert_redundant_limit_; }
-    int get_num_experts() const { return num_ranks_ * num_experts_per_rank_; }
-    int get_max_slots_per_rank() const {
+    // Getter methods for UT: basic properties
+    int ut_num_layers() const { return num_layers_; }
+    int ut_num_ranks() const { return num_ranks_; }
+    int ut_num_experts_per_rank() const { return num_experts_per_rank_; }
+    int ut_num_redundant_per_rank() const { return num_redundant_per_rank_; }
+    int ut_expert_redundant_limit() const { return expert_redundant_limit_; }
+    int ut_num_experts() const { return num_ranks_ * num_experts_per_rank_; }
+    int ut_max_slots_per_rank() const {
         return num_experts_per_rank_ + num_redundant_per_rank_;
     }
-    int get_num_ranks_per_host() const { return num_ranks_per_host_; }
+    int ut_num_ranks_per_host() const { return num_ranks_per_host_; }
+    double ut_high_low_ratio_threshold() const {
+        return high_low_ratio_threshold_;
+    }
 
     // Getter methods for unit testing: public interfaces for private functions
     std::vector<std::set<int>>
-    get_compute_rank_sets(const std::vector<int> &placement, int num_ranks,
-                          int max_slots_per_rank) {
+    ut_compute_rank_sets(const std::vector<int> &placement, int num_ranks,
+                         int max_slots_per_rank) {
         return compute_rank_sets(placement, num_ranks, max_slots_per_rank);
     }
 
-    int get_find_position_with_expert(const std::vector<int> &placement, int r,
-                                      int k, int max_slots_per_rank) {
+    int ut_find_position_with_expert(const std::vector<int> &placement, int r,
+                                     int k, int max_slots_per_rank) {
         return find_position_with_expert(placement, r, k, max_slots_per_rank);
     }
 
-    int get_find_empty_position(const std::vector<int> &placement, int r,
-                                int max_slots_per_rank) {
+    int ut_find_empty_position(const std::vector<int> &placement, int r,
+                               int max_slots_per_rank) {
         return find_empty_position(placement, r, max_slots_per_rank);
     }
 
     std::unordered_map<int, int>
-    get_compute_expert_counts(const std::vector<int> &placement, int num_ranks,
-                              int max_slots_per_rank) {
+    ut_compute_expert_counts(const std::vector<int> &placement, int num_ranks,
+                             int max_slots_per_rank) {
         return compute_expert_counts(placement, num_ranks, max_slots_per_rank);
     }
 
-    bool get_validate_input_size(const std::vector<int> &placement,
-                                 const std::vector<int64_t> &activations,
-                                 int num_layers, int num_ranks,
-                                 int max_slots_per_rank) {
+    bool ut_validate_input_size(const std::vector<int> &placement,
+                                const std::vector<int64_t> &activations,
+                                int num_layers, int num_ranks,
+                                int max_slots_per_rank) {
         return validate_input_size(placement, activations, num_layers,
                                    num_ranks, max_slots_per_rank);
     }
 
-    bool get_validate_unique_expert_ids(const std::vector<int> &placement,
-                                        int layer_idx, int num_ranks,
-                                        int max_slots_per_rank) {
+    bool ut_validate_unique_expert_ids(const std::vector<int> &placement,
+                                       int layer_idx, int num_ranks,
+                                       int max_slots_per_rank) {
         return validate_unique_expert_ids(placement, layer_idx, num_ranks,
                                           max_slots_per_rank);
     }
 
-    bool get_validate_all_experts_present(const std::vector<int> &placement,
-                                          int layer_idx, int num_ranks,
-                                          int max_slots_per_rank,
-                                          int num_experts) {
+    bool ut_validate_all_experts_present(const std::vector<int> &placement,
+                                         int layer_idx, int num_ranks,
+                                         int max_slots_per_rank,
+                                         int num_experts) {
         return validate_all_experts_present(placement, layer_idx, num_ranks,
                                             max_slots_per_rank, num_experts);
     }
 
     std::unordered_map<int, double>
-    get_compute_expert_loads(const std::vector<ExpertInformation> &experts,
-                             int num_experts) {
+    ut_compute_expert_loads(const std::vector<ExpertInformation> &experts,
+                            int num_experts) {
         return compute_expert_loads(experts, num_experts);
     }
 
-    std::vector<int> get_allocate_expert_deployments(
+    std::vector<int> ut_allocate_expert_deployments(
         const std::unordered_map<int, double> &expert_loads, int num_experts,
         int budget_limit, int expert_redundant_limit) {
         return allocate_expert_deployments(
             expert_loads, num_experts, budget_limit, expert_redundant_limit);
     }
 
-    double get_compute_placement_ratio_combined(
+    double ut_compute_placement_ratio_combined(
         const std::vector<int> &placement,
         const std::vector<int64_t> &expert_activations, int layer_idx,
         int num_ranks, int max_slots_per_rank, int num_experts, int type) {
@@ -158,7 +162,7 @@ class ExpertLoadBalancer {
             max_slots_per_rank, num_experts, type);
     }
 
-    double get_simulate_placement_ratio(
+    double ut_simulate_placement_ratio(
         const std::vector<int> &placement,
         const std::unordered_map<int, double> &expert_loads, int layer_idx,
         int num_ranks, int max_slots_per_rank, int num_experts) {
@@ -167,7 +171,7 @@ class ExpertLoadBalancer {
                                         num_experts);
     }
 
-    std::vector<int> get_generate_layer_placement(
+    std::vector<int> ut_generate_layer_placement(
         const std::vector<std::vector<ExpertInformation>> &layer_experts,
         int layer_idx, int num_ranks, int num_experts_per_rank,
         int num_redundant_per_rank, int expert_redundant_limit,
@@ -177,7 +181,7 @@ class ExpertLoadBalancer {
             num_redundant_per_rank, expert_redundant_limit, budget_limit);
     }
 
-    std::vector<int> get_select_best_layer_placement(
+    std::vector<int> ut_select_best_layer_placement(
         const std::vector<std::vector<ExpertInformation>> &layer_experts,
         const std::vector<int> &input_placement,
         const std::vector<int64_t> &input_activations, int layer_idx,
@@ -189,7 +193,7 @@ class ExpertLoadBalancer {
             expert_redundant_limit);
     }
 
-    std::vector<ExpertInformation> get_extract_layer_expert_info(
+    std::vector<ExpertInformation> ut_extract_layer_expert_info(
         const std::vector<int> &placement,
         const std::vector<int64_t> &activations, int layer_idx, int num_ranks,
         int max_slots_per_rank, int num_experts, int expert_redundant_limit) {
@@ -198,17 +202,18 @@ class ExpertLoadBalancer {
                                          num_experts, expert_redundant_limit);
     }
 
-    std::vector<std::vector<ExpertInformation>> get_extract_expert_info(
-        const std::vector<int> &placement,
-        const std::vector<int64_t> &activations, int num_layers, int num_ranks,
-        int num_experts_per_rank, int num_redundant_per_rank,
-        int expert_redundant_limit) {
+    std::vector<std::vector<ExpertInformation>>
+    ut_extract_expert_info(const std::vector<int> &placement,
+                           const std::vector<int64_t> &activations,
+                           int num_layers, int num_ranks,
+                           int num_experts_per_rank, int num_redundant_per_rank,
+                           int expert_redundant_limit) {
         return extract_expert_info(
             placement, activations, num_layers, num_ranks, num_experts_per_rank,
             num_redundant_per_rank, expert_redundant_limit);
     }
 
-    std::pair<double, std::vector<int>> get_distribute_experts_to_ranks(
+    std::pair<double, std::vector<int>> ut_distribute_experts_to_ranks(
         const std::unordered_map<int, double> &expert_loads,
         const std::vector<int> &deployments, int num_ranks, int num_experts,
         int max_slots_per_rank, int current_experts_per_rank, int layer_idx) {
@@ -229,6 +234,7 @@ class ExpertLoadBalancer {
     double input_ratio_threshold_; // Threshold for input ratio comparison
     double
         improvement_threshold_; // Threshold for improvement in placement ratio
+    double high_low_ratio_threshold_;
 
     // Private member functions
     std::vector<std::set<int>>

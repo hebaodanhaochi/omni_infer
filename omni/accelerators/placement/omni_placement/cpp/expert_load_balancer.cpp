@@ -17,23 +17,22 @@
 using namespace std;
 
 // Constructor: Initialize optimizer parameters with validation
-ExpertLoadBalancer::ExpertLoadBalancer(int num_layers, int num_ranks,
-                                       int num_experts_per_rank,
-                                       int num_redundant_per_rank,
-                                       int expert_redundant_limit, int rank,
-                                       double input_ratio_threshold,
-                                       double improvement_threshold,
-                                       int num_ranks_per_host)
+ExpertLoadBalancer::ExpertLoadBalancer(
+    int num_layers, int num_ranks, int num_experts_per_rank,
+    int num_redundant_per_rank, int expert_redundant_limit, int rank,
+    double input_ratio_threshold, double improvement_threshold,
+    int num_ranks_per_host, double high_low_ratio_threshold)
     : num_layers_(num_layers), num_ranks_(num_ranks),
       num_experts_per_rank_(num_experts_per_rank),
       num_redundant_per_rank_(num_redundant_per_rank),
       expert_redundant_limit_(expert_redundant_limit), rank_(rank),
       num_ranks_per_host_(num_ranks_per_host),
       input_ratio_threshold_(input_ratio_threshold),
-      improvement_threshold_(improvement_threshold) {
+      improvement_threshold_(improvement_threshold),
+      high_low_ratio_threshold_(high_low_ratio_threshold) {
     if (num_layers <= 0 || num_ranks <= 0 || num_experts_per_rank <= 0 ||
         num_redundant_per_rank < 0 || expert_redundant_limit < 0 ||
-        num_ranks_per_host <= 0) {
+        num_ranks_per_host <= 0 || high_low_ratio_threshold <= 0) {
         throw runtime_error("Invalid initialization parameters");
     }
 }
@@ -607,7 +606,7 @@ vector<int> ExpertLoadBalancer::select_best_layer_placement(
         input_layer_placement, input_layer_activations, layer_idx, num_ranks,
         max_slots_per_rank, num_experts, 1);
 
-    if (high_low_ratio > 300) {
+    if (high_low_ratio > high_low_ratio_threshold_) {
         return input_layer_placement;
     }
 

@@ -68,7 +68,6 @@ Distribution::Distribution(size_t num_deploy_experts_per_rank, size_t rank,
 
     ACLCHECK(aclrtCreateStream(&memcopy_stream_));
     num_deploy_experts_per_rank_ = num_deploy_experts_per_rank;
-    // queue_size_ = num_deploy_experts_per_rank_ + 1;
     queue_size_ = num_deploy_experts_per_rank_;
     queue_item_num_ = 0;
     completed_sync_queue_.resize(queue_size_);
@@ -92,8 +91,6 @@ Distribution::~Distribution() {
 void Distribution::allocate_recv_buffs(size_t expert_size) {
     expert_size_ = expert_size;
     size_t total_size = expert_size_ * queue_size_;
-    std::cout << "expert_size_ is " << expert_size_ << std::endl;
-    std::cout << "queue_size_ is " << queue_size_ << std::endl;
     ACLCHECK(aclrtMalloc(&recv_buff_, total_size, ACL_MEM_MALLOC_HUGE_FIRST));
 }
 
