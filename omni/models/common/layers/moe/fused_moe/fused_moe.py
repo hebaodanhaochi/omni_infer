@@ -19,6 +19,9 @@ from vllm.distributed import (
     get_ep_group
 )
 from omni.models.common.config.model_config import model_extra_config
+import os
+
+enable_expert_prune = int(os.environ.get("EXPERTS_PRUNE", "0"))
 
 
 def fused_topk(
@@ -763,6 +766,11 @@ def moe_infer_fusion(
     ep_size = get_ep_group().world_size
     combine_tokens = combine_tokens.view(2, ep_size, -1).sum(2)
     all_tokens = combine_tokens[0].sum()
+
+    # prune
+    if enable_expert_prune:
+        all_input_tokens = combine_tokens[1].sum().item()
+
     combine_tokens_cpu = combine_tokens.cpu().tolist()
     # alltoall input splits, the total number of tokens routed from the current rank to other ranks
     input_splits = combine_tokens_cpu[1]
@@ -772,9 +780,33 @@ def moe_infer_fusion(
     gathered_tokens = expanded_x.new_empty(
         all_tokens.item(), expanded_x.shape[1]
     )
-    dist.all_to_all_single(gathered_tokens, expanded_x, output_splits, input_splits, group=group)
     gathered_pertoken_scale = pertoken_scale.new_empty(gathered_tokens.shape[0])
-    dist.all_to_all_single(gathered_pertoken_scale, pertoken_scale, output_splits, input_splits, group=group)
+
+    if enable_expert_prune:
+        x_view=torch.narrow(expanded_x, 0, 0,all_input_tokens)
+        scale_view = torch.narrow(pertoken_scale, 0, 0, all_input_tokens)
+        dist.all_to_all_single(
+            gathered_tokens, x_view, output_splits, input_splits, group=group)
+        dist.all_to_all_single(
+            gathered_pertoken_scale,
+            scale_view, 
+            output_splits, 
+            input_splits, 
+            group=group)
+        
+    else:
+        dist.all_to_all_single(
+            gathered_tokens, 
+            expanded_x, 
+            output_splits, 
+            input_splits, 
+            group=group)
+        dist.all_to_all_single(
+            gathered_pertoken_scale, 
+            pertoken_scale, 
+            output_splits, 
+            input_splits, 
+            group=group)
     # reroute
     # Tokens merged by experts, scales merged by experts, indices for FinalizeRouting, number of tokens processed by each expert
     hidden_states_sorted_by_experts, gathered_pertoken_scale, gathered_idxs_unsort, tokens_per_local_expert = torch_npu.npu_moe_re_routing(
@@ -794,7 +826,20 @@ def moe_infer_fusion(
                                gathered_idxs_unsort.to(torch.float32).argsort().to(torch.int32))
     gathered_tokens = new_x.new_empty(*expanded_x.shape)
 
-    dist.all_to_all_single(gathered_tokens, new_x, input_splits, output_splits, group=group)
+    # prune 3
+    if enable_expert_prune:
+        gathered_view = torch.narrow(gathered_tokens, 0, 0, all_input_tokens)
+        dist.all_to_all_single(gathered_view, 
+                               new_x, 
+                               input_splits, 
+                               output_splits, 
+                               group=group)
+    else:
+        dist.all_to_all_single(gathered_tokens, 
+                               new_x, 
+                               input_splits, 
+                               output_splits, 
+                               group=group)
     return hidden_states, gathered_tokens, topk_weight, expanded_row_idx
 
 
