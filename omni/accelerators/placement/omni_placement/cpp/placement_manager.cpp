@@ -470,8 +470,14 @@ void Placement::placement_handle_instrucions(
         }
 
         if (need_split_batch) {
+            std::cout << "[handle ins] start handle ins, round-batch: ."
+                      << cur_round << "-" << cur_batch << "\n";
+            for (size_t i = 0; i < changeInstructions_one_batch.size(); i++) {
+                changeInstructions_one_batch[i].print();
+            }
             dist_ptr_->sync_round_shakehand(cur_round, cur_batch);
             placement_handle_one_batch(changeInstructions_one_batch);
+
             cur_batch++;
             memset(rank_used, 0, sizeof(rank_used));
             memset(rank_src_used, 0, sizeof(rank_src_used));
