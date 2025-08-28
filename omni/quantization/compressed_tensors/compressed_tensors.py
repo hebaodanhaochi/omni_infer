@@ -33,7 +33,7 @@ from vllm.model_executor.layers.quantization.compressed_tensors.schemes import C
 from omni.models.common.layers.moe.fused_moe.layer import FusedMoE
 from omni.models.common.layers.fused_mlp import FusedMLP
 from omni.models.common.layers.linear import FlashCommLinearBase
-from omni.quantization.npu_w8a8_dynamic import NpuW8A8DynamicFusedMLPMethod
+from omni.quantization.npu_w8a8_dynamic.npu_w8a8_dynamic import NpuW8A8DynamicFusedMLPMethod
 from omni.adaptors.vllm.utils import ASCEND_COMPRESSED_TENSORS
 from .schemes.compressed_tensors_w8a8_int8 import AscendCompressedTensorsW8A8Int8LinearMethod
 from .schemes.compressed_tensors_w4a8_int8 import AscendCompressedTensorsW4A8Int8LinearMethod
