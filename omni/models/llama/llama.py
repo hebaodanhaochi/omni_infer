@@ -46,6 +46,7 @@ from vllm.model_executor.models.llama import LlamaAttention as GPULlamaAttention
 from vllm.model_executor.models.utils import PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers
 from omni.models.common.layers.attention.backend.attention import AscendAttentionState
 
+
 class LlamaAttention(GPULlamaAttention):
     def forward(
         self,
