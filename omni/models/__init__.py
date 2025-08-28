@@ -61,6 +61,10 @@ def register_model():
     )
 
     ModelRegistry.register_model(
+        "LlamaForCausalLM",
+        "omni.models.llama.llama:LlamaForCausalLM")
+
+    ModelRegistry.register_model(
         "PanguUltraMoEForCausalLM",
         "omni.models.pangu.pangu_ultra_moe:PanguUltraMoEForCausalLM")
 
