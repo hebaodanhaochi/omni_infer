@@ -8,6 +8,7 @@ from torch.nn import Parameter
 import torch_npu
 
 from compressed_tensors.quantization import QuantizationStrategy
+from vllm.model_executor.utils import set_weight_attrs
 from vllm.model_executor.layers.quantization.compressed_tensors.schemes import CompressedTensorsScheme
 from vllm.model_executor.parameter import (ChannelQuantScaleParameter,
                                            ModelWeightParameter,
@@ -44,14 +45,22 @@ class AscendCompressedTensorsW8A8Int8LinearMethod(CompressedTensorsScheme):
             weight_scale = PerTensorScaleParameter(data=torch.empty(
                 len(output_partition_sizes), dtype=torch.float32 if params_dtype == torch.float16 else torch.bfloat16),
                 weight_loader=weight_loader)
+            weight_offset = None
         else:
             weight_scale = ChannelQuantScaleParameter(
-                data=torch.empty(sum(output_partition_sizes),
+                data=torch.empty((sum(output_partition_sizes), 1),
+                                dtype=torch.float32 if params_dtype == torch.float16 else torch.bfloat16),
+                output_dim=0,
+                weight_loader=weight_loader)
+            weight_offset = ChannelQuantScaleParameter(
+                data=torch.zeros((sum(output_partition_sizes), 1),
                                 dtype=torch.float32 if params_dtype == torch.float16 else torch.bfloat16),
                 output_dim=0,
                 weight_loader=weight_loader)
 
         layer.register_parameter("weight_scale", weight_scale)
+        set_weight_attrs(weight_scale, {"is_2_dims": True})
+        layer.register_parameter("weight_offset", weight_offset)
         self.params_dtype = params_dtype
         layer.orig_dtype = self.params_dtype
 
@@ -62,10 +71,12 @@ class AscendCompressedTensorsW8A8Int8LinearMethod(CompressedTensorsScheme):
         weight_scale = layer.weight_scale
         if getattr(layer, 'throw_dequant', False):
             weight_scale = weight_scale.to(torch.float32)
+        weight_offset = layer.weight_offset
         weight = torch_npu.npu_format_cast(weight.t().contiguous(), 29)
         layer.weight = Parameter(weight, requires_grad=False)
 
         layer.weight_scale = Parameter(weight_scale.view(-1), requires_grad=False)
+        layer.weight_offset = Parameter(weight_offset.view(-1).float(), requires_grad=False)
         return
 
     def apply_weights(self, layer: torch.nn.Module,
