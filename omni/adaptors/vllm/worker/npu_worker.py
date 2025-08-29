@@ -268,7 +268,21 @@ class NPUWorker(WorkerBase):
         self,
         scheduler_output: "SchedulerOutput",
     ) -> Optional[ModelRunnerOutput]:
+        if envs.VLLM_TORCH_PROFILER_DIR:
+            if not self.profile_already_start and scheduler_output.total_num_scheduled_tokens == 128:
+                print(">>>>> profiling start")
+                self.profiler.start()
+                self.profile_already_start = True
+                self.profile_step = 0
         output = self.model_runner.execute_model(scheduler_output)
+        if envs.VLLM_TORCH_PROFILER_DIR:
+            if self.profile_alredy_start and not self.profile_finished:
+                print(f">>>>> profiling step {self.profile_step}")
+                self.profile_step += 1
+            if not self.profile_finished and self.profile_step > 4:
+                print(">>>> profiling stop")
+                self.profiler.stop()
+                self.profile_finished = True
         return output if self.is_driver_worker else None
 
     def load_model(self) -> None:
@@ -353,6 +367,9 @@ class NPUWorker(WorkerBase):
     def _init_profiler(self):
         # Torch profiler. Enabled and configured through env vars:
         # VLLM_TORCH_PROFILER_DIR=/path/to/save/trace
+        self.profile_already_start = True
+        self.profile_step = 0
+        self.profile_finished = True
         if envs.VLLM_TORCH_PROFILER_DIR:
             torch_profiler_trace_dir = envs.VLLM_TORCH_PROFILER_DIR
             logger.info("Profiling enabled. Traces will be saved to: %s",
@@ -369,7 +386,8 @@ class NPUWorker(WorkerBase):
                 record_op_args=False,
                 gc_detect_threshold=None,
             )
-
+            self.profile_already_start = False
+            self.profile_finished = False
             return torch_npu.profiler.profile(
                 activities=[
                     torch_npu.profiler.ProfilerActivity.CPU,
