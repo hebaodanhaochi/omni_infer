@@ -559,8 +559,6 @@ double ExpertLoadBalancer::simulate_placement_ratio(
 
     // Handle zero activation case
     if (avg_activation == 0) {
-        cerr << "Warning: Average activation is zero in layer " << layer_idx
-             << endl;
         return (max_activation == 0) ? 1.0 : numeric_limits<double>::infinity();
     }
     return max_activation / avg_activation;
