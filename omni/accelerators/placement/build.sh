@@ -29,7 +29,7 @@ check_dependencies() {
 install_gtest() {
     local GOOGLE_TEST_VERSION="googletest-1.16.0"
     echo "Installing Google Test ${GOOGLE_TEST_VERSION}"
-    local DEST="${SOURCE_ROOT}/omni_planner/cpp/test/${GOOGLE_TEST_VERSION}"
+    local DEST="${SOURCE_ROOT}/omni_placement/cpp/test/${GOOGLE_TEST_VERSION}"
 
     # 如果目录存在，先删除以强制重新安装
     if [ -d "$DEST" ]; then
@@ -55,13 +55,13 @@ install_gtest() {
     }
     echo -e "\033[32mGoogle Test installed to /usr/local successfully\033[0m"
 
-    safe_cd "${SOURCE_ROOT}/omni_planner/cpp/test"
+    safe_cd "${SOURCE_ROOT}/omni_placement/cpp/test"
 }
 
 # Function to build the C++ library
-setup_omni_planner_clib() {
-    echo "Setting up omni_planner C++ library"
-    safe_cd "${SOURCE_ROOT}/omni_planner/cpp"
+setup_omni_placement_clib() {
+    echo "Setting up omni_placement C++ library"
+    safe_cd "${SOURCE_ROOT}/omni_placement/cpp"
 
     python3 setup.py build_ext --inplace || {
         echo -e "\033[31mError: Failed to build extension\033[0m"
@@ -70,14 +70,14 @@ setup_omni_planner_clib() {
     echo -e "\033[32mC++ library setup completed\033[0m"
 }
 
-# Function to pip install omni_planner
-pip_install_omni_planner_whl() {
+# Function to pip install omni_placement
+pip_install_omni_placement_whl() {
     safe_cd "${SOURCE_ROOT}"
     pip install -e . || {
-        echo -e "\033[31mError: Failed to pip install omni_planner\033[0m"
+        echo -e "\033[31mError: Failed to pip install omni_placement\033[0m"
         exit 1
     }
-    echo -e "\033[32momni_planner installed successfully\033[0m"
+    echo -e "\033[32momni_placement installed successfully\033[0m"
 }
 
 # Function to run C++ unit tests with optional clean parameter
@@ -85,7 +85,7 @@ run_cpp_unittest() {
     local clean_flag="$1"
 
     echo "Running C++ tests"
-    safe_cd "${SOURCE_ROOT}/omni_planner/cpp/test"
+    safe_cd "${SOURCE_ROOT}/omni_placement/cpp/test"
 
     install_gtest
     cmake .
@@ -140,13 +140,13 @@ source ~/.bashrc
 safe_cd "${SOURCE_ROOT}"
 
 if [ "$1" = "clean" ]; then
-    setup_omni_planner_clib
-    pip_install_omni_planner_whl
+    setup_omni_placement_clib
+    pip_install_omni_placement_whl
     run_cpp_unittest "clean"
     run_pytest
 else
-    setup_omni_planner_clib
-    pip_install_omni_planner_whl
+    setup_omni_placement_clib
+    pip_install_omni_placement_whl
     run_cpp_unittest ""
     run_pytest
 fi
