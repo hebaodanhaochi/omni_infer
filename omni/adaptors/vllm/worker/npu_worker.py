@@ -276,11 +276,11 @@ class NPUWorker(WorkerBase):
                 self.profile_step = 0
         output = self.model_runner.execute_model(scheduler_output)
         if envs.VLLM_TORCH_PROFILER_DIR:
-            if self.profile_alredy_start and not self.profile_finished:
+            if self.profile_already_start and not self.profile_finished:
                 print(f">>>>> profiling step {self.profile_step}")
                 self.profile_step += 1
             if not self.profile_finished and self.profile_step > 4:
-                print(">>>> profiling stop")
+                print(">>>>> profiling stop")
                 self.profiler.stop()
                 self.profile_finished = True
         return output if self.is_driver_worker else None
