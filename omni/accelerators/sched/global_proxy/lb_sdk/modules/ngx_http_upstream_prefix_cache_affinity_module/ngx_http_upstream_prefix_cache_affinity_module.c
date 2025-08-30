@@ -181,6 +181,18 @@ static ngx_int_t ngx_http_prefix_cache_affinity_init_shm_zone(
     ngx_shmtx_sh_t *cache_mutex = ngx_slab_alloc(shpool, sizeof(ngx_shmtx_sh_t));
     ngx_shmtx_create(&cache->mutex, cache_mutex, (u_char *)"cache_mutex");
 
+    size_t sz = sizeof(prefill_upstream_info_t) + 
+                (peer_count - 1) * sizeof(ngx_http_least_total_load_shm_peer_t);
+    cache->prefill_shm = ngx_slab_alloc(shpool, sz);
+    if (shm_block == NULL) {
+        return NGX_ERROR;
+    }
+    cache->prefill_shm->peer_count = peer_count;
+    for (i = 0; i < peer_count; i++) {
+        cache->prefill_shm->peers[i].total_length_sum = 0;
+        cache->prefill_shm->peers[i].total_request_sum = 0;
+    }
+
     shm_zone->data = cache;
     global_cache = cache;
 
@@ -188,8 +200,8 @@ static ngx_int_t ngx_http_prefix_cache_affinity_init_shm_zone(
 }
 
 static ngx_command_t 
-ngx_http_upstream_prefix_cache_affinity_least_total_load_commands[] = {
-    {ngx_string("prefix_cache_affinity_least_total_load"),
+ngx_http_upstream_prefix_cache_affinity_commands[] = {
+    {ngx_string("prefix_cache_affinity"),
      NGX_HTTP_UPS_CONF | NGX_CONF_FLAG,
      ngx_conf_set_flag_slot,
      NGX_HTTP_SRV_CONF_OFFSET,
@@ -216,7 +228,7 @@ ngx_http_upstream_prefix_cache_affinity_least_total_load_commands[] = {
      ngx_null_command};
 
 static ngx_http_module_t 
-ngx_http_upstream_prefix_cache_affinity_least_total_load_module_ctx = {
+ngx_http_upstream_prefix_cache_affinity_module_ctx = {
     NULL,                                        /* preconfiguration */
     ngx_http_prefix_cache_affinity_postconfig,
     NULL,                                        /* create_main_conf */
@@ -226,10 +238,10 @@ ngx_http_upstream_prefix_cache_affinity_least_total_load_module_ctx = {
     NULL,                                        /* create_loc_conf */
     NULL};                                       /* merge_loc_conf */
 
-ngx_module_t ngx_http_upstream_prefix_cache_affinity_least_total_load_module = {
+ngx_module_t ngx_http_upstream_prefix_cache_affinity_module = {
     NGX_MODULE_V1,
-    &ngx_http_upstream_prefix_cache_affinity_least_total_load_module_ctx,
-    ngx_http_upstream_prefix_cache_affinity_least_total_load_commands,
+    &ngx_http_upstream_prefix_cache_affinity_module_ctx,
+    ngx_http_upstream_prefix_cache_affinity_commands,
     NGX_HTTP_MODULE,
     NULL,
     NULL,
@@ -303,8 +315,7 @@ extract_content_field(u_char *json, size_t len, ngx_str_t *content)
         if (tokens[i].type == JSMN_STRING &&
             (int)ngx_strlen("prompt") == tokens[i].end - tokens[i].start &&
             ngx_strncmp(
-                json + tokens[i].start, "prompt", sizeof("prompt") - 1) == 0)
-        {
+                json + tokens[i].start, "prompt", sizeof("prompt") - 1) == 0) {
             jsmntok_t *val = &tokens[i + 1];
             content->data = (u_char *)(json + val->start);
             content->len = val->end - val->start;
@@ -358,7 +369,7 @@ ngx_http_generate_request_hash_chain(ngx_http_request_t *r)
     return hash_chain;
 }
 
-static ngx_uint_t get(uint64_t key, ngx_uint_t peer_count, double* scores)
+static ngx_uint_t get(uint64_t key, ngx_uint_t peer_count, const double* scores)
 {
     ngx_uint_t count = 0;
     ngx_uint_t peer = peer_count;
@@ -370,8 +381,7 @@ static ngx_uint_t get(uint64_t key, ngx_uint_t peer_count, double* scores)
     ngx_shmtx_lock(&bucket->mutex);
 
     ngx_http_node_t *curr = bucket->head;
-    while (curr)
-    {
+    while (curr) {
         if (curr->key == key && curr->peer < peer_count) {
             if (count == 0 || scores[curr->peer] < min_score) {
                 count = 1;
@@ -389,7 +399,8 @@ static ngx_uint_t get(uint64_t key, ngx_uint_t peer_count, double* scores)
     return peer;
 }
 
-static ngx_int_t insert(uint64_t key, ngx_uint_t peer){
+static ngx_int_t insert(uint64_t key, ngx_uint_t peer)
+{
     ngx_slab_pool_t *shpool
         = (ngx_slab_pool_t *)ngx_http_prefix_cache_affinity_shm_zone->shm.addr;
 
@@ -487,8 +498,7 @@ static ngx_int_t insert(uint64_t key, ngx_uint_t peer){
 }
 
 static ngx_int_t 
-prefix_cache_affinity_least_total_load_select(
-    prefill_upstream_info_t *prefill_shm,
+prefix_cache_affinity_select(
     ngx_http_request_t *r,
     ngx_uint_t request_length,
     ngx_uint_t peer_count)
@@ -496,22 +506,16 @@ prefix_cache_affinity_least_total_load_select(
     const char                               *strategy;
     ngx_http_hash_chain_t                    hash_chain;
     ngx_uint_t                               chosen = 0;
-    ngx_uint_t                               count = 0;
-    double                                   min_score = 0;
-    double* scores = (double*) malloc(peer_count * sizeof(double));
-    ngx_uint_t                               min_peers;
-    double least_total_load_batch_size 
-        = (double)ngx_http_least_total_load_batch_size;
-
-    ngx_uint_t                               min_len = (ngx_uint_t) -1;  
+    double *scores = (double*) malloc(peer_count * sizeof(double));
+    ngx_uint_t                               min_len = (ngx_uint_t) - 1;  
     ngx_uint_t                               max_len = 0;
     ngx_uint_t                               max_hits = 0;
 
     for (ngx_uint_t i = 0; i < peer_count; ++i) {
-        ngx_uint_t length_sum_peers = ngx_atomic_fetch_add(
-            &(prefill_shm->peers[i].total_length_sum), 0);
-        ngx_uint_t request_sum_peers = ngx_atomic_fetch_add(
-            &(prefill_shm->peers[i].total_request_sum), 0);
+        ngx_uint_t length_sum_peers = 
+            global_cache->prefill_shm->peers[i].total_length_sum;
+        ngx_uint_t request_sum_peers = 
+            global_cache->prefill_shm->peers[i].total_request_sum;
 
         if (request_sum_peers < min_len) { 
             min_len = request_sum_peers; 
@@ -520,68 +524,60 @@ prefix_cache_affinity_least_total_load_select(
             max_len = request_sum_peers; 
         }
 
-        scores[i] = length_sum_peers 
-                    * ((ceil(request_sum_peers / least_total_load_batch_size) 
-                        + 1.0) 
-                        / 2.0);
-        if (count == 0 || scores[i] < min_score) {
-            min_score = scores[i];
-            count = 1;
-            min_peers = i;
-        } else if (scores[i] == min_score) {
-            count++;
-            if (ngx_random() % count == 0) {
-                min_peers = i;
-            }
-        }
+        scores[i] = least_total_load_get_score(
+            length_sum_peers, request_sum_peers,
+            (double)ngx_http_least_total_load_batch_size);
     }
 
     hash_chain = ngx_http_generate_request_hash_chain(r);
     ngx_uint_t request_diff = max_len - min_len;
     if (request_diff > REQUEST_DIFF_THRESHOLD) {
         strategy = "least_total_load";
-        chosen = min_peers;
+        least_total_load_select_solver(
+            global_cache->prefill_shm, peer_count, request_length, &chosen);
     } else {
         strategy = "prefix_cache_affinity";
-        chosen = min_peers;
-        int l = 0, r = hash_chain.count;
-        while(r > l) {
-            int mid = (l + r) / 2;
+        chosen = peer_count;
+        int L = 0, R = hash_chain.count;
+        while(R > L) {
+            int mid = (L + R) / 2;
             ngx_uint_t peer = get(hash_chain.blocks[mid], peer_count, scores);
             if (peer == peer_count) {
-                r = mid;
+                R = mid;
             } else {
-                l = mid + 1;
+                L = mid + 1;
                 chosen = peer;
             }
         }
-        max_hits = l;
+        max_hits = L;
+        if (max_hits == 0) {
+            strategy = "least_total_load";
+            least_total_load_select_solver(
+                global_cache->prefill_shm, peer_count, request_length, &chosen);
+        }
     }
 
     for (ngx_int_t j = hash_chain.count - 1; j >= 0; j--) {
         insert(hash_chain.blocks[j], chosen);
     }
 
-    ngx_slab_pool_t *least_total_load_shpool 
-        = (ngx_slab_pool_t *) ngx_http_least_total_load_shm_zone->shm.addr;
-    ngx_shmtx_lock(&least_total_load_shpool->mutex);
+    ngx_shmtx_lock(&global_cache->mutex);
     ngx_atomic_fetch_add(
-        &(prefill_shm->peers[chosen].total_length_sum), 
+        &(global_cache->prefill_shm->peers[chosen].total_length_sum), 
         (ngx_atomic_int_t)request_length);
     ngx_atomic_fetch_add(
-        &(prefill_shm->peers[chosen].total_request_sum), 
+        &(global_cache->prefill_shm->peers[chosen].total_request_sum), 
         (ngx_atomic_int_t)1);
-    ngx_shmtx_unlock(&least_total_load_shpool->mutex);
+    ngx_shmtx_unlock(&global_cache->mutex);
 
     ngx_log_error(
         NGX_LOG_WARN, 
         r->connection->log, 
         0,
-        "[prefix_cache_affinity_least_total_load][%s] chosen peer=%ui, "
-        "min_score=%.2f, hits=%ui/%ui, request_length=%ui",
+        "[prefix_cache_affinity][%s] chosen peer=%ui, "
+        "hits=%ui/%ui, request_length=%ui",
         strategy,
         chosen,
-        min_score,
         max_hits, 
         hash_chain.count, 
         request_length);
@@ -594,11 +590,11 @@ ngx_http_prefix_cache_affinity_upstream_init(
     ngx_http_request_t *r,
     ngx_http_upstream_srv_conf_t *uscf)
 {
-    ngx_http_upstream_t                      *u;
-    ngx_http_upstream_rr_peer_data_t         *rrp;
-    ngx_http_prefix_cache_affinity_peer_data_t   *pdata;
-    ngx_uint_t                               chosen = 0;
-    ngx_uint_t                               peer_count;
+    ngx_http_upstream_t                        *u;
+    ngx_http_upstream_rr_peer_data_t           *rrp;
+    ngx_http_prefix_cache_affinity_peer_data_t *pdata;
+    ngx_uint_t                                 chosen = 0;
+    ngx_uint_t                                 peer_count;
 
     u = r->upstream;
     if (ngx_http_upstream_init_round_robin_peer(r, uscf) != NGX_OK) {
@@ -611,13 +607,13 @@ ngx_http_prefix_cache_affinity_upstream_init(
     }
 
     peer_count = rrp->peers->number;
-    peer_count = ngx_min(peer_count, prefill_shm->peer_count);
+    peer_count = ngx_min(peer_count, global_cache->prefill_shm->peer_count);
     if (peer_count == 0) {
         return NGX_ERROR;
     }
     
-    chosen = prefix_cache_affinity_least_total_load_select(
-        prefill_shm, r, (ngx_uint_t) r->request_length, peer_count);
+    chosen = prefix_cache_affinity_select(
+        r, (ngx_uint_t) r->request_length, peer_count);
 
     pdata = ngx_pcalloc(r->pool, sizeof(*pdata));
     if (pdata == NULL) {
@@ -664,15 +660,13 @@ static void ngx_http_prefix_cache_affinity_free_peer(
     ngx_http_prefix_cache_affinity_peer_data_t *pdata = data;
 
     if (prefill_shm != NULL && pdata->chosen < pdata->rrp->peers->number) {
-        ngx_slab_pool_t *shpool;
-        shpool = (ngx_slab_pool_t *)ngx_http_least_total_load_shm_zone->shm.addr;
-        ngx_shmtx_lock(&shpool->mutex);
+        ngx_shmtx_lock(&global_cache->mutex);
         ngx_atomic_fetch_add(
-            &prefill_shm->peers[pdata->chosen].total_request_sum, 
+            &global_cache->prefill_shm->peers[pdata->chosen].total_request_sum, 
             (ngx_atomic_int_t) - 1);
         ngx_atomic_fetch_add(
-            &prefill_shm->peers[pdata->chosen].total_length_sum, 
-            (ngx_atomic_int_t) - (pdata->request_length));
+            &global_cache->prefill_shm->peers[pdata->chosen].total_length_sum, 
+            (ngx_atomic_int_t) - (ngx_int_t)(pdata->request_length));
         ngx_shmtx_unlock(&shpool->mutex);
         pdata->chosen = pdata->rrp->peers->number;
     }
@@ -684,23 +678,15 @@ static void ngx_http_prefix_cache_affinity_free_peer(
 static ngx_int_t 
 ngx_http_prefix_cache_affinity_postconfig(ngx_conf_t *cf)
 {
-    ngx_str_t least_total_load_shm_name, prefix_cache_affinity_shm_name;
-    ngx_http_upstream_main_conf_t     *upcf;
-    ngx_http_upstream_srv_conf_t      **uscfp;
-    ngx_http_prefix_cache_affinity_conf_t  *conf;
-    ngx_uint_t                         i;
+    ngx_str_t prefix_cache_affinity_shm_name;
+    ngx_http_upstream_main_conf_t         *upcf;
+    ngx_http_upstream_srv_conf_t          **uscfp;
+    ngx_http_prefix_cache_affinity_conf_t *conf;
+    ngx_uint_t                            i;
 
-    if (ngx_http_least_total_load_shm_size == 0) {
-        ngx_http_least_total_load_shm_size = 32 * ngx_pagesize;
-    }
     if (ngx_http_prefix_cache_affinity_shm_size == 0) {
         ngx_http_prefix_cache_affinity_shm_size = 2048 * ngx_pagesize;
     }
-
-    least_total_load_shm_name.len  
-        = sizeof("upstream_prefill_least_total_load")  - 1;
-    least_total_load_shm_name.data 
-        = (u_char *)"upstream_prefill_least_total_load";
 
     prefix_cache_affinity_shm_name.len  
         = sizeof("upstream_prefill_prefix_cache_affinity") - 1;
@@ -715,8 +701,7 @@ ngx_http_prefix_cache_affinity_postconfig(ngx_conf_t *cf)
     uscfp = upcf->upstreams.elts;
     for (i = 0; i < upcf->upstreams.nelts; i++) {
         conf = ngx_http_conf_upstream_srv_conf(
-            uscfp[i],
-            ngx_http_upstream_prefix_cache_affinity_least_total_load_module);
+            uscfp[i], ngx_http_upstream_prefix_cache_affinity_module);
 
         if (conf->enable != 1) {
             continue;
@@ -745,49 +730,33 @@ ngx_http_prefix_cache_affinity_postconfig(ngx_conf_t *cf)
             peer_count = uscfp[i]->servers->nelts;
         }
 
-        ngx_http_least_total_load_shm_zone 
-            = ngx_shared_memory_add(
-                cf,
-                &least_total_load_shm_name,
-                ngx_http_least_total_load_shm_size,
-                &ngx_http_upstream_prefix_cache_affinity_least_total_load_module);
-        if (ngx_http_least_total_load_shm_zone == NULL) {
-            return NGX_ERROR;
-        }
-        ngx_http_least_total_load_shm_zone->init 
-            = ngx_http_least_total_load_init_shm_zone;
-        ngx_http_least_total_load_shm_zone->tag = uscfp[i];
-
-        ngx_http_prefix_cache_affinity_shm_zone 
-            = ngx_shared_memory_add(
+        ngx_http_prefix_cache_affinity_shm_zone = 
+            ngx_shared_memory_add(
                 cf,
                 &prefix_cache_affinity_shm_name,
                 ngx_http_prefix_cache_affinity_shm_size,
-                &ngx_http_upstream_prefix_cache_affinity_least_total_load_module);
+                &ngx_http_upstream_prefix_cache_affinity_module);
 
         if (ngx_http_prefix_cache_affinity_shm_zone == NULL) {
             return NGX_ERROR;
         }
-        ngx_http_prefix_cache_affinity_shm_zone->init 
-            = ngx_http_prefix_cache_affinity_init_shm_zone;
+        ngx_http_prefix_cache_affinity_shm_zone->init = 
+            ngx_http_prefix_cache_affinity_init_shm_zone;
         ngx_http_prefix_cache_affinity_shm_zone->tag = uscfp[i];
 
-        uscfp[i]->peer.init 
-            = ngx_http_prefix_cache_affinity_least_total_load_upstream_init;
+        uscfp[i]->peer.init = ngx_http_prefix_cache_affinity_upstream_init;
 
         ngx_log_error(NGX_LOG_WARN, cf->log, 0,
-                      "[prefix_cache_affinity_least_total_load] \"%V\" peers=%ui "
+                      "[prefix_cache_affinity] \"%V\" peers=%ui "
                       "least_total_load_batch_size=%ui "
                       "prefix_cache_affinity_dict_size=%ui "
                       "prefix_cache_affinity_block_size=%ui "
-                      "least_total_load_shm_size=%z "
                       "prefix_cache_affinity_shm_size=%z",
                       &uscfp[i]->host,
                       peer_count,
                       ngx_http_least_total_load_batch_size,
                       ngx_http_prefix_cache_affinity_dict_size,
                       ngx_http_prefix_cache_affinity_block_size,
-                      ngx_http_least_total_load_shm_size,
                       ngx_http_prefix_cache_affinity_shm_size);
     }
 
