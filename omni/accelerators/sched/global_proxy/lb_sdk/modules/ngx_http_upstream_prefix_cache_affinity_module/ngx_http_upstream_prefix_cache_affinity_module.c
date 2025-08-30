@@ -134,7 +134,7 @@ static ngx_int_t ngx_http_prefix_cache_affinity_init_shm_zone(
 
     cache->peer_count = peer_count;
     cache->max_size = ngx_http_prefix_cache_affinity_dict_size;
-    cache->bucket_count = cache->peer_count*cache->max_size;
+    cache->bucket_count = cache->peer_count * cache->max_size;
 
     ngx_http_bucket_t *buckets = ngx_slab_alloc(
         shpool, sizeof(ngx_http_bucket_t) * cache->bucket_count);
@@ -184,7 +184,7 @@ static ngx_int_t ngx_http_prefix_cache_affinity_init_shm_zone(
     size_t sz = sizeof(prefill_upstream_info_t) + 
                 (peer_count - 1) * sizeof(ngx_http_least_total_load_shm_peer_t);
     cache->prefill_shm = ngx_slab_alloc(shpool, sz);
-    if (shm_block == NULL) {
+    if (cache->prefill_shm == NULL) {
         return NGX_ERROR;
     }
     cache->prefill_shm->peer_count = peer_count;
@@ -369,7 +369,7 @@ ngx_http_generate_request_hash_chain(ngx_http_request_t *r)
     return hash_chain;
 }
 
-static ngx_uint_t get(uint64_t key, ngx_uint_t peer_count, const double* scores)
+static ngx_uint_t get(uint64_t key, ngx_uint_t peer_count, const double *scores)
 {
     ngx_uint_t count = 0;
     ngx_uint_t peer = peer_count;
@@ -401,8 +401,8 @@ static ngx_uint_t get(uint64_t key, ngx_uint_t peer_count, const double* scores)
 
 static ngx_int_t insert(uint64_t key, ngx_uint_t peer)
 {
-    ngx_slab_pool_t *shpool
-        = (ngx_slab_pool_t *)ngx_http_prefix_cache_affinity_shm_zone->shm.addr;
+    ngx_slab_pool_t *shpool = 
+        (ngx_slab_pool_t *)ngx_http_prefix_cache_affinity_shm_zone->shm.addr;
 
     ngx_uint_t index = key % global_cache->bucket_count;
     ngx_http_bucket_t *bucket = &global_cache->buckets[index];
@@ -416,7 +416,7 @@ static ngx_int_t insert(uint64_t key, ngx_uint_t peer)
             ngx_shmtx_lock(&list->mutex);
             if (curr->next) {
                 curr->next->prev = curr->prev;
-                if(curr->prev) {
+                if (curr->prev) {
                     curr->prev->next = curr->next;
                 } else {
                     list->head = curr->next;
@@ -497,7 +497,7 @@ static ngx_int_t insert(uint64_t key, ngx_uint_t peer)
     return NGX_OK;
 }
 
-static ngx_int_t 
+static ngx_uint_t 
 prefix_cache_affinity_select(
     ngx_http_request_t *r,
     ngx_uint_t request_length,
@@ -538,8 +538,8 @@ prefix_cache_affinity_select(
     } else {
         strategy = "prefix_cache_affinity";
         chosen = peer_count;
-        int L = 0, R = hash_chain.count;
-        while(R > L) {
+        int L = 0, R = (int)hash_chain.count;
+        while (R > L) {
             int mid = (L + R) / 2;
             ngx_uint_t peer = get(hash_chain.blocks[mid], peer_count, scores);
             if (peer == peer_count) {
@@ -602,8 +602,8 @@ ngx_http_prefix_cache_affinity_upstream_init(
     }
     rrp = u->peer.data;
 
-    if (prefill_shm == NULL) {
-        prefill_shm = ngx_http_least_total_load_shm_zone->data;
+    if (global_cache == NULL) {
+        global_cache = ngx_http_prefix_cache_affinity_shm_zone->data;
     }
 
     peer_count = rrp->peers->number;
@@ -613,13 +613,13 @@ ngx_http_prefix_cache_affinity_upstream_init(
     }
     
     chosen = prefix_cache_affinity_select(
-        r, (ngx_uint_t) r->request_length, peer_count);
+        r, (ngx_uint_t)r->request_length, peer_count);
 
     pdata = ngx_pcalloc(r->pool, sizeof(*pdata));
     if (pdata == NULL) {
         return NGX_ERROR;
     }
-    pdata->original_get  = u->peer.get;
+    pdata->original_get = u->peer.get;
     pdata->original_free = u->peer.free;
     pdata->original_data = u->peer.data;
     pdata->rrp = rrp;
@@ -627,7 +627,7 @@ ngx_http_prefix_cache_affinity_upstream_init(
     pdata->chosen = chosen;
     pdata->request_length = (ngx_uint_t)r->request_length;
     u->peer.data = pdata;
-    u->peer.get  = ngx_http_prefix_cache_affinity_get_peer;
+    u->peer.get = ngx_http_prefix_cache_affinity_get_peer;
     u->peer.free = ngx_http_prefix_cache_affinity_free_peer;
 
     return NGX_OK;
@@ -659,7 +659,7 @@ static void ngx_http_prefix_cache_affinity_free_peer(
 {
     ngx_http_prefix_cache_affinity_peer_data_t *pdata = data;
 
-    if (prefill_shm != NULL && pdata->chosen < pdata->rrp->peers->number) {
+    if (global_cache != NULL && pdata->chosen < pdata->rrp->peers->number) {
         ngx_shmtx_lock(&global_cache->mutex);
         ngx_atomic_fetch_add(
             &global_cache->prefill_shm->peers[pdata->chosen].total_request_sum, 
@@ -667,7 +667,7 @@ static void ngx_http_prefix_cache_affinity_free_peer(
         ngx_atomic_fetch_add(
             &global_cache->prefill_shm->peers[pdata->chosen].total_length_sum, 
             (ngx_atomic_int_t) - (ngx_int_t)(pdata->request_length));
-        ngx_shmtx_unlock(&shpool->mutex);
+        ngx_shmtx_unlock(&global_cache->mutex);
         pdata->chosen = pdata->rrp->peers->number;
     }
 
@@ -688,10 +688,10 @@ ngx_http_prefix_cache_affinity_postconfig(ngx_conf_t *cf)
         ngx_http_prefix_cache_affinity_shm_size = 2048 * ngx_pagesize;
     }
 
-    prefix_cache_affinity_shm_name.len  
-        = sizeof("upstream_prefill_prefix_cache_affinity") - 1;
-    prefix_cache_affinity_shm_name.data 
-        = (u_char *)"upstream_prefill_prefix_cache_affinity";
+    prefix_cache_affinity_shm_name.len = 
+        sizeof("upstream_prefill_prefix_cache_affinity") - 1;
+    prefix_cache_affinity_shm_name.data = 
+        (u_char *)"upstream_prefill_prefix_cache_affinity";
 
     upcf = ngx_http_conf_get_module_main_conf(cf, ngx_http_upstream_module);
     if (upcf == NULL) {
