@@ -45,6 +45,7 @@ from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer,
                     maybe_prefix)
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 
+from omni.adaptors.vllm.worker.npu_model_runner import GraphCompileConfiguration
 from omni.models.common.layers.attention.backend.attention import AscendAttentionState
 from omni.models.qwen.qwen2 import Qwen2DecoderLayer, Qwen2Model, Qwen2ForCausalLM
 
@@ -97,9 +98,11 @@ class EagleQwen2Model(Qwen2Model):
         self.fc = torch.nn.Linear(self.config.hidden_size * 2,
                                   self.config.hidden_size,
                                   bias=False)
-        
+
         self.full_cos = None # get from main model
         self.full_sin = None # get from main model
+
+        self.aux_hidden_state_layers = tuple()
 
     def forward(
         self,
@@ -119,74 +122,15 @@ class EagleQwen2Model(Qwen2Model):
 
         attn_metadata = get_forward_context().attn_metadata
         if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache and self.tp_size > 1:
-            hidden_states, residual = self.forward_layers_prefill_microbatch_tp8_allreduce(positions, hidden_states, residual, kv_caches, cos, sin)
+            hidden_states, residual, _ = self.forward_layers_prefill_microbatch_tp8_allreduce(positions, hidden_states, residual, kv_caches, cos, sin)
         else:
-            hidden_states, residual = self.forward_layers(positions, hidden_states, residual, kv_caches, cos, sin)
+            hidden_states, residual, _ = self.forward_layers(positions, hidden_states, residual, kv_caches, cos, sin)
 
         hidden_states = hidden_states + residual
         return None, hidden_states
 
-    def load_weights(self, weights: Iterable[tuple[str,
-                                                   torch.Tensor]]) -> set[str]:
-        stacked_params_mapping = [
-            # (param_name, shard_name, shard_id)
-            ("qkv_proj", "q_proj", "q"),
-            ("qkv_proj", "k_proj", "k"),
-            ("qkv_proj", "v_proj", "v"),
-            ("gate_up_proj", "gate_proj", 0),
-            ("gate_up_proj", "up_proj", 1),
-        ]
-        params_dict = dict(self.named_parameters(remove_duplicate=False))
-        loaded_params: set[str] = set()
-        for name, loaded_weight in weights:
-            if "rotary_emb.inv_freq" in name:
-                continue
-            if (self.quant_config is not None and
-                (scale_name := self.quant_config.get_cache_scale(name))):
-                # Loading kv cache quantization scales
-                param = params_dict[scale_name]
-                weight_loader = getattr(param, "weight_loader",
-                                        default_weight_loader)
-                loaded_weight = (loaded_weight if loaded_weight.dim() == 0 else
-                                 loaded_weight[0])
-                weight_loader(param, loaded_weight)
-                loaded_params.add(scale_name)
-                continue
-            for (param_name, weight_name, shard_id) in stacked_params_mapping:
-                if weight_name not in name:
-                    continue
-                name = name.replace(weight_name, param_name)
-                # Skip loading extra bias for GPTQ models.
-                if name.endswith(".bias") and name not in params_dict:
-                    continue
-                if is_pp_missing_parameter(name, self):
-                    continue
-                param = params_dict[name]
-                weight_loader = param.weight_loader
-                weight_loader(param, loaded_weight, shard_id)
-                break
-            else:
-                # Skip loading extra bias for GPTQ models.
-                if name.endswith(".bias") and name not in params_dict:
-                    continue
-                # Remapping the name of FP8 kv-scale.
-                name = maybe_remap_kv_scale_name(name, params_dict)
-                if name is None:
-                    continue
-                if is_pp_missing_parameter(name, self):
-                    continue
-                # share
-                if self.share_embed and name.startswith("embed_tokens"):
-                    continue
-                param = params_dict[name]
-                weight_loader = getattr(param, "weight_loader",
-                                        default_weight_loader)
-                weight_loader(param, loaded_weight)
-            loaded_params.add(name)
-        return loaded_params
-
 @support_torch_compile
-class EagleQwen2ForCausalLM(Qwen2ForCausalLM):
+class EagleQwen2ForCausalLM(Qwen2ForCausalLM, GraphCompileConfiguration):
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         nn.Module.__init__(self)
@@ -205,6 +149,8 @@ class EagleQwen2ForCausalLM(Qwen2ForCausalLM):
         logit_scale = getattr(self.config, "logit_scale", 1.0)
         self.logits_processor = LogitsProcessor(self.config.vocab_size,
                                                 scale=logit_scale)
+
+        self.share_lm_head = True
         self.lm_head = None # get from main model
 
     def forward(
@@ -241,6 +187,10 @@ class EagleQwen2ForCausalLM(Qwen2ForCausalLM):
         )
         model_weights = {}
         for name, loaded_weight in weights:
+            if self.model.share_embed and "embed_tokens" in name:
+                continue
+            if self.share_lm_head and "lm_head" in name:
+                continue
             if "lm_head" not in name:
                 name = "model." + name
             model_weights[name] = loaded_weight
@@ -253,3 +203,7 @@ class EagleQwen2ForCausalLM(Qwen2ForCausalLM):
         if isinstance(attn_metadata, dict):
             attn_metadata = attn_metadata[self.model.layers[self.model.start_layer].layer_name]
         return attn_metadata.attn_state != AscendAttentionState.DecodeOnly
+
+    def mark_static_for_graph(self, *args, **kwargs):
+        torch._dynamo.mark_static(self.model.full_cos)
+        torch._dynamo.mark_static(self.model.full_sin)
