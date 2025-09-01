@@ -11,7 +11,7 @@
 #include <math.h>
 #include <ngx_atomic.h>
 #include "../../../modules/ngx_http_prefill_module/jsmn.h"
-#include "ngx_http_upstream_least_total_load_module.h"
+#include "../ngx_http_upstream_least_total_load_module/ngx_http_upstream_least_total_load_module.h"
 
 #define DEFAULT_BATCH_SIZE 16
 #define MAX_PEERS          512
