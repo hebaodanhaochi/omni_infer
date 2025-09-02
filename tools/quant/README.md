@@ -2,7 +2,7 @@
 --input-bf16-hf-path   原始bf16权重路径  
 --output-path  生成量化权重路径  
 --device               设备类型，支持cpu和npu  
---model-name           hugginface权重名称，在没有元数据配置时自动根据权重名下载配置文件  
+--model-name           hugginface权重名称，在没有元数据配置时自动根据权重名下载配置文件   
 --w4                   int4量化标识, 不加该参数时为int8量化  
 
 操作步骤  
