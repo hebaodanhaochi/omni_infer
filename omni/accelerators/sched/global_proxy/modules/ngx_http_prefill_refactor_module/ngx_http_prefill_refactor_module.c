@@ -651,7 +651,7 @@ static void ngx_http_prefill_refactor_request_handler(ngx_http_request_t *r) {
         ngx_http_core_run_phases(r);
     }
 
-    ngx_http_finalize_request(r, NGX_OK);
+    ngx_http_finalize_request(r, NGX_DONE);
 
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0, "prefill_refactor: subrequest created for URI: %V", &uri);
 }
