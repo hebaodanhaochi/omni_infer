@@ -137,7 +137,7 @@ class ProbCache:
             except ValueError:
                 raise RuntimeError("penalty cache: a scheduled new req is not in req id list")
             self.topk_spec_token_ids[index] = torch.zeros_like(self.topk_spec_token_ids[index])
-            self.topk_spec_token_probs[index] = torch.zeros_like(self.topk_spec_token_probs[index])
+            self.topk_spec_token_probs[index] = torch.ones_like(self.topk_spec_token_probs[index]) / 100000000
             self.computed[index] = False
     
     def update_sparse_rejection_sampler(self, topk_spec_token_ids, topk_spec_token_probs, idx):

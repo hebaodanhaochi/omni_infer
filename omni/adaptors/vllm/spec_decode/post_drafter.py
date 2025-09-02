@@ -207,10 +207,8 @@ class PostDrafter(EagleProposer):
                                 drafter_logits = self.model.compute_logits(next_hidden_states[sample_indices], None)
                         if self.use_rejection_sampler:
                             mtp_probs = torch.nn.functional.softmax(drafter_logits[last_accepted_index], dim=-1)
-                            batch_size = last_accepted_index.numel()
                             mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
-                            mtp_topk_token_ids = mtp_topk_token_ids.view(batch_size, -1)
-                            mtp_topk_token_probs = mtp_topk_token_probs.view(batch_size, -1)
+                            mtp_topk_token_probs = mtp_topk_token_probs / torch.sum(mtp_topk_token_probs, dim=-1, keepdim=True)
                             self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, i)
                             draft_forward_tokens = mtp_topk_token_ids[:, 0].view(-1)
                             draft_forward_tokens_list.append(draft_forward_tokens)
