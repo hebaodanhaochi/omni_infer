@@ -29,7 +29,7 @@ import torch
 import torch.distributed as dist
 from vllm.config import CompilationLevel, VllmConfig, get_layers_from_vllm_config
 from vllm.attention import AttentionType
-from vllm.attention.later import Attention
+from vllm.attention.layer import Attention
 from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group
 from vllm.logger import logger
 from vllm.model_executor.model_loader import get_model
