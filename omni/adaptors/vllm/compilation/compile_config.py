@@ -2,6 +2,7 @@ import hashlib
 import os
 from typing import Any, Callable, Optional, Union
 
+import os
 import torch
 import torch_npu
 import torchair
@@ -73,6 +74,10 @@ class NPUCompilationConfig:
         self.level = raw_graph_config.get("level", CompilationLevel.NO_COMPILATION)
         self.backend = raw_graph_config.get("backend", None)
         self.use_aclgraph = raw_graph_config.get("use_aclgraph", False)
+        if self.use_aclgraph and os.environ['TASK_QUEUE_ENABLE']=="2":
+            # TASK_QUEUE_ENABLE=2 does not work in aclgraph mode
+            logger.warning(f"TASK_QUEUE_ENABLE is set to 1 in aclgraph mode")
+            os.environ['TASK_QUEUE_ENABLE'] = "1"
         self.aclgraph_num_of_warmups = raw_graph_config.get("aclgraph_num_of_warmups", 0)
         self.aclgraph_capture_sizes = raw_graph_config.get("aclgraph_capture_sizes", None)
         self.use_ge_graph_cached = raw_graph_config.get("use_ge_graph_cached", False)
@@ -117,6 +122,9 @@ class NPUCompilationConfig:
         ]:
             if not self.backend or self.backend == "":
                 config = get_torchair_config()
+                if self.use_aclgraph:
+                    config.mode = "reduce-overhead"
+                    config.debug.aclgraph.disable_reinplace_inplaceable_ops_pass=True
                 npu_backend = torchair.get_npu_backend(compiler_config=config)
                 logger.info(f"Using torchair backend!")
                 return npu_backend

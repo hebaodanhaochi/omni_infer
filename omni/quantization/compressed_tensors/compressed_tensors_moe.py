@@ -24,6 +24,9 @@ from omni.models.common.layers.moe.fused_moe.fused_moe import (
 
 SEQ_SPLIT_LENGTH = 4096
 torch.npu.config.allow_internal_format = True
+if model_extra_config.operator_opt_config.use_aclgraph:
+    # ACLGraph does not allow internal format
+    torch.npu.config.allow_internal_format = False
 
 
 class AscendCompressedTensorsW8A8Int8MoEMethod(CompressedTensorsMoEMethod):

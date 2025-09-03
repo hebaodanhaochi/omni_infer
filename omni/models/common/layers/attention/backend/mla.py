@@ -456,7 +456,10 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 if self._num_decode_tokens % self._num_decodes != 0:
                     raise RuntimeError("self._num_decode_tokens must be divisible by self._num_decodes")
                 num_tokens_per_req = self._num_decode_tokens // self._num_decodes
-                seq_lens = (input_positions + 1).to(self.runner.seq_lens.dtype)
+                if self.runner.vllm_config.npu_compilation_config.use_aclgraph:
+                    seq_lens = (input_positions + 1).to(self.runner.seq_lens.dtype).cpu().tolist()
+                else:
+                    seq_lens = (input_positions + 1).to(self.runner.seq_lens.dtype)
                 block_table = block_table[:self._num_decodes, ...]
                 # has speculative tokens
                 if num_tokens_per_req > 1:
@@ -531,7 +534,11 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             num_tokens_per_req = num_decode_tokens // num_decodes
 
             block_table = torch.zeros_like(ref_d.block_table)
-            seq_lens = (input_positions + 1).to(dtype=torch.int64)
+
+            if self.runner.vllm_config.npu_compilation_config.use_aclgraph:
+                seq_lens = (input_positions + 1).to(dtype=torch.int64).cpu().tolist()
+            else:
+                seq_lens = (input_positions + 1).to(dtype=torch.int64)
             slot_mapping = torch.full_like(ref.slot_mapping, PAD_SLOT_ID)
             slot_mapping[:num_actual_tokens].copy_(omni_slot_mapping, non_blocking=True)
 
@@ -586,6 +593,10 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         )
 
         seq_lens = torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device, pin_memory=True) * 2
+        if self.runner.vllm_config.npu_compilation_config.use_aclgraph:
+            seq_lens = (torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device) * 2).cpu().tolist()
+        else:
+            seq_lens = torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device, pin_memory=True) * 2
         cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
         best_topk = None
         self.generate_activate_mask(0, max_pad_size)
@@ -624,7 +635,8 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             torch._dynamo.mark_static(attn_metadata.decode.best_topk)
         if attn_metadata.decode.block_table is not None:
             torch._dynamo.mark_static(attn_metadata.decode.block_table)
-        if attn_metadata.decode.seq_lens is not None:
+        if attn_metadata.decode.seq_lens is not None \
+            and isinstance(attn_metadata.decode.seq_lens, torch.Tensor):
             torch._dynamo.mark_static(attn_metadata.decode.seq_lens)
         if attn_metadata.slot_mapping is not None:
             torch._dynamo.mark_static(attn_metadata.slot_mapping)
