@@ -44,6 +44,9 @@ from vllm.v1.request import RequestStatus
 import queue
 from concurrent.futures import ThreadPoolExecutor
 
+import tempfile
+import fcntl
+
 GET_META_MSG = b"get_meta_msg"
 
 logger = init_logger(__name__)
@@ -53,6 +56,47 @@ BLOCK_RELEASE_DELAY = 30  # seconds, use to free blocks when the request is fini
 
 from omni.accelerators.pd.llmdatadist_manager import LLMDataDistManager, LLMDataDistConfig
 
+# File-based ZMQ port registry for daemon-safe multi-process port sharing
+ZMQ_PORT_REGISTRY_PATH = os.path.join(tempfile.gettempdir(), "vllm_zmq_port_registry.json")
+
+import atexit
+import signal
+
+# Path to ZMQ port registry file defined earlier in the code
+# ZMQ_PORT_REGISTRY_PATH = os.path.join(tempfile.gettempdir(), "vllm_zmq_port_registry.json")
+
+def clean_zmq_port_registry():
+    """
+    Clean up the ZMQ port registry file.
+    This ensures ports are released when the process exits, preventing port conflicts
+    when restarting applications.
+    """
+    try:
+        if os.path.exists(ZMQ_PORT_REGISTRY_PATH):
+            os.remove(ZMQ_PORT_REGISTRY_PATH)
+            logger.info(f"Cleaned up ZMQ port registry: {ZMQ_PORT_REGISTRY_PATH}")
+    except Exception as e:
+        logger.error(f"Failed to remove ZMQ port registry file: {e}")
+
+def signal_handler(signum, frame):
+    """
+    Handle termination signals by cleaning up resources before exiting.
+    
+    Args:
+        signum: Signal number
+        frame: Current stack frame
+    """
+    logger.info(f"Received signal {signum}, cleaning up resources")
+    clean_zmq_port_registry()
+    # Use os._exit instead of exit() to avoid hanging on other exit handlers
+    os._exit(0)
+
+# Register cleanup function to run when Python interpreter exits normally
+atexit.register(clean_zmq_port_registry)
+
+# Register signal handlers for graceful termination
+for sig in [signal.SIGINT, signal.SIGTERM]:
+    signal.signal(sig, signal_handler)
 
 @dataclass
 class ReqMeta:
@@ -117,15 +161,26 @@ class LLMDataDistConnector(KVConnectorBase_V1):
 
         self.datadist_config = LLMDataDistConfig(vllm_config, ignore_load_rank=True)
         self.cluster_id_start = self.datadist_config.cluster_id_start
-        self.host_ip = self.datadist_config.local_group.host_ip
         # Introduce the environment variable VLLM_LLMDATADIST_ZMQ_PORT to resolve ZMQ connection conflicts during
         # multi-P deployments on the same machine.
         # This variable should not be set separately unless specifically required for this scenario.
-        self.host_port = get_config_from_dict_or_env(vllm_config.kv_transfer_config, "kv_port",
-                                                     "VLLM_LLMDATADIST_ZMQ_PORT", "5568", int)
-        dp_rank = vllm_config.parallel_config.data_parallel_rank
-        self.host_port += dp_rank
         self.is_prefill = vllm_config.kv_transfer_config.kv_role == "kv_producer"
+        kv_rank = vllm_config.kv_transfer_config.kv_rank
+        # initialize zmq port for tensor parallel in prefill instance
+        if vllm_config.parallel_config.data_parallel_size == 1 or not self.is_prefill:
+            self.host_ip = self.datadist_config.local_group.host_ip
+            self.host_port = get_config_from_dict_or_env(vllm_config.kv_transfer_config, "kv_port",
+                                                     "VLLM_LLMDATADIST_ZMQ_PORT", "5568", int)
+        # initialize zmq port for data parallel in prefill instance
+        else:
+            dp_rank = vllm_config.parallel_config.data_parallel_rank
+            # find the host ip that run the dp process 
+            self.host_ip = self._find_server_ip_by_rank_id(
+                    self.datadist_config.local_group,
+                    self.cluster_id_start + dp_rank
+                )
+            # Use file-based registry for daemon-safe port sharing
+            self.host_port = get_zmq_port_for_dp_rank(kv_rank, dp_rank, 5000, 6000)
 
         if role == KVConnectorRole.SCHEDULER:
             if self.is_prefill:
@@ -140,6 +195,13 @@ class LLMDataDistConnector(KVConnectorBase_V1):
             else:
                 self.connector_worker = DecodeConnectorWorker(vllm_config, str(self.host_ip), self.cluster_id_start)
             self.connector_scheduler = None
+
+    def _find_server_ip_by_rank_id(self, group_data, target_rank_id):
+        for server in group_data.server_list:
+            for device in server.device_list:
+                if device.rank_id == target_rank_id:
+                    return server.server_ip
+        return None
 
     ############################################################
     # Scheduler Side Methods
@@ -281,15 +343,16 @@ class PrefillConnectorWorker:
         # Metadata.
         self.host_ip = host_ip
         self.host_port = host_port
-        self.rank = get_tensor_model_parallel_rank()
-        if self.rank == 0:
+        self.tp_rank = get_tensor_model_parallel_rank()
+        self.dp_rank = vllm_config.parallel_config.data_parallel_rank
+        if self.tp_rank == 0:
             self.ctx = zmq.Context()
             self.input_socket = self.ctx.socket(zmq.constants.PULL)
             self.input_socket.bind(f"tcp://{self.host_ip}:{self.host_port}")
             logger.info(f"ConnectWorker bind tcp://{self.host_ip}:{self.host_port}")
             self._transfer_lock = threading.Lock()
             self.receive_req_list = []
-            thread_name = "prefill_connector_get_pulled_kv_req_list"
+            thread_name = "prefill_connector_get_pulled_kv_req_list" + str(self.dp_rank)
             self.thread = threading.Thread(target=self.get_pulled_kv_req_list, daemon=True, name=thread_name)
             self.thread.start()
             dump_thread_to_file(self.thread, thread_name, thread_dump_path)
@@ -322,7 +385,7 @@ class PrefillConnectorWorker:
         """
         all_done_sending: set[str] = set()
         all_done_recving: set[str] = set()
-        if self.rank == 0:
+        if self.tp_rank == 0:
             # Update requests_finish_time with new finish times from metadata
             with self._transfer_lock:
                 self.requests_finish_time.update(
@@ -833,6 +896,63 @@ def handle_exception(future):
     if future.exception():
         logger.error(f"Exception occurred in future: {future.exception()}")
         raise future.exception()
+
+def get_zmq_port_for_dp_rank(kv_rank, dp_rank, start_port=5000, end_port=6000):
+    import json
+    # Try to read registry file
+    if not os.path.exists(ZMQ_PORT_REGISTRY_PATH):
+        registry = {}
+    else:
+        with open(ZMQ_PORT_REGISTRY_PATH, "r") as f:
+            try:
+                registry = json.load(f)
+            except Exception:
+                registry = {}
+    
+    # Create composite key from kv_rank and dp_rank
+    key = f"{kv_rank}_{dp_rank}"
+    
+    # If already assigned, return
+    if key in registry:
+        return registry[key]
+        
+    # Find available port
+    pid = os.getpid()
+    timestamp = int(time.time() * 1000) % 1000
+    offset_seed = f"{pid}_{timestamp}".encode()
+    import hashlib
+    offset = int(hashlib.md5(offset_seed).hexdigest()[:8], 16) % (end_port - start_port)
+    total_range = end_port - start_port + 1
+    for i in range(total_range):
+        port = start_port + (offset + i) % total_range
+        sock = None
+        try:
+            context = zmq.Context()
+            sock = context.socket(zmq.PULL)
+            sock.bind(f"tcp://localhost:{port}")
+            sock.close()
+            context.term()
+            # Write to registry file (atomic)
+            with open(ZMQ_PORT_REGISTRY_PATH, "r+" if os.path.exists(ZMQ_PORT_REGISTRY_PATH) else "w+") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX)
+                    try:
+                        registry = json.load(f)
+                    except Exception:
+                        registry = {}
+                    registry[key] = port
+                    f.seek(0)
+                    json.dump(registry, f)
+                    f.truncate()
+                finally:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+            time.sleep(1)
+            return port
+        except OSError:
+            if sock:
+                sock.close()
+            continue
+    return None
 
 def dump_thread_to_file(thread, thread_name: str, folder_path: str):
 
