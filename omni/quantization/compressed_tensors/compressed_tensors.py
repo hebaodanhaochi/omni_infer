@@ -31,9 +31,7 @@ from vllm.model_executor.layers.quantization.compressed_tensors.utils import (
 from vllm.model_executor.layers.quantization.compressed_tensors.compressed_tensors import CompressedTensorsLinearMethod, CompressedTensorsKVCacheMethod
 from vllm.model_executor.layers.quantization.compressed_tensors.schemes import CompressedTensorsScheme
 from omni.models.common.layers.moe.fused_moe.layer import FusedMoE
-from omni.models.common.layers.fused_mlp import FusedMLP
-from omni.models.common.layers.linear import FlashCommLinearBase
-from omni.quantization.npu_w8a8_dynamic.npu_w8a8_dynamic import NpuW8A8DynamicFusedMLPMethod
+from omni.models.common.layers.fused_mlp import FusedMLP, W8A8DynamicFusedMLPMethod
 from omni.adaptors.vllm.utils import ASCEND_COMPRESSED_TENSORS
 from .schemes.compressed_tensors_w8a8_int8 import AscendCompressedTensorsW8A8Int8LinearMethod
 from .schemes.compressed_tensors_w4a8_int8 import AscendCompressedTensorsW4A8Int8LinearMethod
@@ -249,12 +247,12 @@ class AscendCompressedTensorsConfig(CompressedTensorsConfig):
 
     def get_quant_method(self, layer: torch.nn.Module,
                          prefix: str) -> Optional["QuantizeMethodBase"]:
-        if isinstance(layer, (LinearBase, FlashCommLinearBase)):
+        if isinstance(layer, LinearBase):
             scheme = self.get_scheme(layer=layer, layer_name=prefix)
             layer.scheme = scheme
             return AscendCompressedTensorsLinearMethod(self)
         elif isinstance(layer, FusedMLP):
-            return NpuW8A8DynamicFusedMLPMethod(self)
+            return W8A8DynamicFusedMLPMethod(self)
         elif isinstance(layer, FusedMoE):
             layer.weight_num_bits = 0
             moe_method, weight_num_bits = self.get_moe_method(prefix)

@@ -922,7 +922,7 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
         else:
             return torch.matmul(x, layer.weight)
 
-class FlashCommLinearBase(torch.nn.Module):
+class FlashCommLinearBase(LinearBase):
 
     def __init__(
         self,
@@ -935,7 +935,7 @@ class FlashCommLinearBase(torch.nn.Module):
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
     ):
-        super().__init__()
+        super().__init__(input_size, output_size, skip_bias_add, params_dtype, quant_config, prefix)
 
         # Keep input parameters
         self.input_size = input_size
