@@ -907,9 +907,9 @@ class SimpleSampler(RejectionSamplerV1):
 
                 topk_spec_token_ids = self.main_sampler.prob_cache.topk_spec_token_ids[:batch_size].view(-1, self.topk)
                 topk_spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, self.topk)
+                draft_token_indices = self.main_sampler.prob_cache.selected_indices[:batch_size].view(-1)
 
                 num_tokens = num_spec_tokens_per_req * batch_size
-                draft_token_indices = random_choice(topk_spec_token_probs, sampling_metadata.generators, self.main_sampler.topk_topp_sampler.dsa_stream)
                 token_indices = self.arange[:num_tokens]
                 draft_token_ids = topk_spec_token_ids[token_indices, draft_token_indices].view(-1)
                 draft_token_probs = topk_spec_token_probs[token_indices, draft_token_indices].view(-1)

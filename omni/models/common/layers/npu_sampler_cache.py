@@ -110,6 +110,10 @@ class ProbCache:
                                         dtype=torch.bfloat16,
                                         device=device,
                                         pin_memory=is_pin_memory_available())
+        self.selected_indices = torch.zeros((num_req + 1, num_tokens),
+                                        dtype=torch.int32,
+                                        device=device,
+                                        pin_memory=is_pin_memory_available())
         self.computed = torch.zeros(num_req + 1,
                                         dtype=torch.bool,
                                         device=device,
@@ -127,7 +131,7 @@ class ProbCache:
                 src[index] = i
             except ValueError:
                 pass
-        move_cached_tensors([self.topk_spec_token_ids, self.topk_spec_token_probs, self.computed], src)
+        move_cached_tensors([self.topk_spec_token_ids, self.topk_spec_token_probs, self.selected_indices, self.computed], src)
         self.cached_req_ids = new_req_ids
     
     def prepare_new_reqs(self, scheduled_new_reqs):
@@ -137,7 +141,8 @@ class ProbCache:
             except ValueError:
                 raise RuntimeError("penalty cache: a scheduled new req is not in req id list")
             self.topk_spec_token_ids[index] = torch.zeros_like(self.topk_spec_token_ids[index])
-            self.topk_spec_token_probs[index] = torch.ones_like(self.topk_spec_token_probs[index]) / 100000000
+            self.topk_spec_token_probs[index] = torch.zeros_like(self.topk_spec_token_probs[index])
+            self.selected_indices[index] = torch.zeros_like(self.selected_indices[index])
             self.computed[index] = False
     
     def update_sparse_rejection_sampler(self, topk_spec_token_ids, topk_spec_token_probs, idx):

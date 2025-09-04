@@ -19,6 +19,7 @@
 #
 
 import torch
+import torch_npu
 import torch.nn as nn
 from typing import Optional, List, Dict
 
@@ -30,6 +31,7 @@ from vllm.v1.spec_decode.eagle import EagleProposer
 
 from omni.adaptors.vllm.forward_context import set_forward_context
 from omni.models.common.layers.attention.backend.attention import AscendAttentionState
+from omni.models.common.layers.sampler import random_choice
 
 logger = init_logger(__name__)
 
@@ -67,7 +69,8 @@ class PostDrafter(EagleProposer):
                                      device=device)
         self.positions = None
         self.hidden_states = None
-        self.arange = None
+        self.arange = torch.arange(runner.decode_max_num_tokens, device=device)
+        self.dsa_stream = torch_npu.npu.Stream()
 
         # TODO check model type
         if self.method not in ('deepseek_mtp', 'eagle', 'eagle3'):
@@ -209,8 +212,10 @@ class PostDrafter(EagleProposer):
                             mtp_probs = torch.nn.functional.softmax(drafter_logits[last_accepted_index], dim=-1)
                             mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
                             mtp_topk_token_probs = mtp_topk_token_probs / torch.sum(mtp_topk_token_probs, dim=-1, keepdim=True)
-                            self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, i)
-                            draft_forward_tokens = mtp_topk_token_ids[:, 0].view(-1)
+                            mtp_selected_indices = random_choice(mtp_topk_token_probs, None, self.dsa_stream)
+                            self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, mtp_selected_indices, i)
+                            num_tokens = last_accepted_index.numel()
+                            draft_forward_tokens = mtp_topk_token_ids[self.arange[:num_tokens], mtp_selected_indices].view(-1)
                             draft_forward_tokens_list.append(draft_forward_tokens)
                         else:
                             draft_forward_tokens = drafter_logits[last_accepted_index].argmax(dim=-1)
