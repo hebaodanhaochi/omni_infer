@@ -80,18 +80,6 @@ install_gtest() {
     safe_cd "${SOURCE_ROOT}/omni_placement/cpp/test"
 }
 
-# Function to build the C++ library
-setup_omni_placement_clib() {
-    echo "Setting up omni_placement C++ library"
-    safe_cd "${SOURCE_ROOT}/omni_placement/cpp"
-
-    python3 setup.py build_ext --inplace || {
-        echo -e "\033[31mError: Failed to build extension\033[0m"
-        exit 1
-    }
-    echo -e "\033[32mC++ library setup completed\033[0m"
-}
-
 # Function to pip install omni_placement
 pip_install_omni_placement_whl() {
     safe_cd "${SOURCE_ROOT}"
@@ -168,7 +156,6 @@ source ~/.bashrc
 safe_cd "${SOURCE_ROOT}"
 
 # Simplified execution flow
-setup_omni_placement_clib
 pip_install_omni_placement_whl
 run_cpp_unittest
 run_pytest
