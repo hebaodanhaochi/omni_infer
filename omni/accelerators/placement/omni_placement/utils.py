@@ -4,10 +4,17 @@
 import torch
 import torch_npu
 import time
+import yaml
+import os
 from functools import wraps
 import ctypes
 from . import omni_placement
 from collections import defaultdict
+
+# 获取函数定义所在文件的目录
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# 默认路径设置为项目根目录下的 config.yaml
+DEFAULT_YAML_PATH = os.path.join(BASE_DIR, "..", "..", "..", "omni", "accelerators", "placement", "config.yaml")
 
 def get_expert_ids(local_rank_pattern):
     """
@@ -177,3 +184,23 @@ def calculate_time(func):
             print(f"rank: {rank}:, {prefix}Function '{func.__name__}' took {elapsed_time:.6f} seconds to execute",flush=True)
         return result  # 返回原函数的结果
     return wrapper
+
+def apply_omni_placement_attributes(additional_config: dict, yaml_file_path: str = DEFAULT_YAML_PATH):
+    try :
+        try:
+            with open(yaml_file_path, 'r', encoding='utf-8') as file:
+                    existing_data = yaml.safe_load(file) or {}
+        except FileNotFoundError:
+                existing_data = {}
+                
+        if additional_config is None or "enable_omni_placement" not in additional_config:
+            return 
+        if additional_config["enable_omni_placement"]:
+            config_dict = additional_config["omni_placement_config"]
+            for key,value in config_dict.items():
+                existing_data[key] = value   
+            with open(yaml_file_path, 'w', encoding='utf-8') as file:
+                yaml.safe_dump(existing_data, file, allow_unicode=True, sort_keys=False)
+                print(f"Successfully updated YAML file: {yaml_file_path}")    
+    except Exception as e:
+        print(f"Error updating YAML file: {str(e)}")

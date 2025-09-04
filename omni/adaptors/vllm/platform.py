@@ -209,6 +209,7 @@ class ConfigUpdater:
         cls._update_cache_config(vllm_config)
         cls._enable_custom_ops(vllm_config)
         cls._may_enable_omni_attn(vllm_config)
+        cls._may_enable_omni_placement(vllm_config)
 
     @staticmethod
     def _handle_graph_mode(vllm_config: 'VllmConfig') -> None:
@@ -262,6 +263,22 @@ class ConfigUpdater:
         is_kv_consumer = kv_transfer_config is None or kv_transfer_config.kv_role == 'kv_consumer'
         omni_attn_config = vllm_config.additional_config.get("omni_attn_config", None)
         apply_omni_attn_patch(enable=enable_omni_attn, is_kv_consumer=is_kv_consumer, config=omni_attn_config)
+    
+    @staticmethod
+    def _may_enable_omni_placement(vllm_config: 'VllmConfig') -> None:
+        if vllm_config.additional_config is None:
+            return
+        if not vllm_config.additional_config.get("enable_omni_placement", False):
+            return
+        else:
+            from omni.models.common.config.model_config import model_extra_config
+            
+            #TODO:replace operator_opt_config by taskconfig
+            model_extra_config.operator_opt_config.use_omni_placement = True
+            
+            from omni.accelerators.placement.omni_placement.utils import apply_omni_placement_attributes
+            apply_omni_placement_attributes(additional_config=vllm_config.additional_config)
+         
 
 
 class NPUPlatform(Platform):
