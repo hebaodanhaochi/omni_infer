@@ -29,6 +29,7 @@ include_dirs = [
 library_dirs = [
     os.environ.get("ASCEND_TOOLKIT_PATH", "/usr/local/Ascend/ascend-toolkit/latest/arm64-linux") + "/lib64",
     "/usr/lib64",
+]
 
 # 自定义编译类，移除默认优化标志
 class OmniBuildExt(build_ext):
