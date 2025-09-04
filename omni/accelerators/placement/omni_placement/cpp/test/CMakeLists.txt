@@ -27,7 +27,7 @@ set(PYTHON_LIBRARIES ${Python3_LIBRARIES})
 set(PYTHON_LIBRARY_DIRS ${Python3_LIBRARY_DIRS})
 
 # Support dynamic path for Ascend (via environment variable or candidate paths)
-set(ASCEND_TOOLKIT_PATH $ENV{ASCEND_TOOLKIT_PATH})
+set(ASCEND_TOOLKIT_PATH $ENV{ASCEND_TOOLKIT_HOME})
 if(NOT ASCEND_TOOLKIT_PATH)
     set(ASCEND_POSSIBLE_PATHS
         "/usr/local/Ascend/latest/aarch64-linux"
