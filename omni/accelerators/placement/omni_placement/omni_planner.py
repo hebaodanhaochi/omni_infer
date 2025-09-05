@@ -84,7 +84,7 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             exit(1)
 
         # Load and validate placement pattern
-        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.world_size, self.num_devices_per_host, self.enable_dynamic, num_experts, self.enable_rank_round_robin)
+        self.expert_mapping = ExpertMapping(self.config, self.device, self.rank, self.world_size, self.hccl_comm_world_size, self.num_devices_per_host, self.enable_dynamic, num_experts, self.enable_rank_round_robin)
         if (self.expert_mapping.get_world_size() != self.world_size):
             print(f"[Placement-Error]-Pattern world_size is {self.expert_mapping.get_world_size()} should be {self.world_size}.")
             exit(1)
