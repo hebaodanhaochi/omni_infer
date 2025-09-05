@@ -303,6 +303,8 @@ def main(args, bf16_path, output_path, pangu_mode, model_name="deepseek-ai/DeepS
 
         new_safetensor_file = os.path.join(output_path, file_name)
         save_file(new_state_dict, new_safetensor_file)
+        del state_dict
+        del new_state_dict
 
     print(quant_count, scale_count)
     print(f"{quant_count} weights are quantized")
