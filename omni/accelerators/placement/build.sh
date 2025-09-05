@@ -27,9 +27,54 @@ check_dependencies() {
             echo -e "\033[31mError: Failed to install cmake using yum. Please install it manually.\033[0m"
             exit 1
         }
-        echo -e "\033[32mcmake installed successfully.\033[0m"
+        echo -e "\032mcmake installed successfully.\033[0m"
     fi
 }
+
+# Function to find and source the Ascend CANN environment script
+source_ascend_env() {
+    echo "Attempting to source Ascend CANN environment script..."
+    # 定义昇腾套件的基础路径
+    local ASCEND_TOOLKIT_PATH="/usr/local/Ascend/ascend-toolkit"
+    # 初始化环境变量脚本路径变量
+    local CANN_ENV_SCRIPT=""
+
+    # 检查基础路径是否存在且为目录
+    if [ -d "$ASCEND_TOOLKIT_PATH" ]; then
+        # 首先，检查预期的默认位置
+        if [ -f "$ASCEND_TOOLKIT_PATH/set_env.sh" ]; then
+            CANN_ENV_SCRIPT="$ASCEND_TOOLKIT_PATH/set_env.sh"
+        else
+            # 如果默认位置没有，则在所有子目录中搜索 set_env.sh
+            echo "Default set_env.sh not found. Searching in subdirectories of $ASCEND_TOOLKIT_PATH..."
+            # 使用 find 命令查找，并通过 -print -quit 来获取第一个找到的结果并立即退出，以提高效率
+            CANN_ENV_SCRIPT=$(find "$ASCEND_TOOLKIT_PATH" -name "set_env.sh" -type f -print -quit)
+        fi
+    fi
+
+    # 检查是否找到了有效的 set_env.sh 文件路径
+    if [ -n "$CANN_ENV_SCRIPT" ] && [ -f "$CANN_ENV_SCRIPT" ]; then
+        # 如果找到了，就加载它
+        echo "Sourcing Ascend CANN environment script: $CANN_ENV_SCRIPT"
+        source "$CANN_ENV_SCRIPT"
+    else
+        # 如果最终没有找到，则打印警告信息并继续执行
+        echo -e "\033[33mWarning: Ascend CANN environment script 'set_env.sh' not found in '$ASCEND_TOOLKIT_PATH' or its subdirectories. NPU detection and related hardware tests may fail.\033[0m"
+    fi
+}
+
+# Function to check for a functional NPU using npu-smi
+check_npu_presence() {
+    # Check if npu-smi command exists and runs successfully
+    if command -v npu-smi &> /dev/null && npu-smi info &> /dev/null; then
+        echo -e "\033[32mNPU detected. Hardware integration tests will be enabled.\033[0m"
+        return 0 # Return success (true)
+    else
+        echo -e "\033[33mWarning: NPU not detected or npu-smi command failed. Skipping hardware tests.\033[0m"
+        return 1 # Return failure (false)
+    fi
+}
+
 
 # Function to install Google Test and Google Mock if not found
 install_gtest() {
@@ -90,22 +135,28 @@ pip_install_omni_placement_whl() {
     echo -e "\033[32momni_placement installed successfully\033[0m"
 }
 
-# Function to run C++ unit tests (now always performs a clean build)
-run_cpp_unittest() {
-    echo "Running C++ tests"
+# Function to run C++ tests with conditional hardware test build
+run_cpp_tests() {
+    echo "--- Running C++ Tests ---"
     safe_cd "${SOURCE_ROOT}/omni_placement/cpp/test"
 
     install_gtest
     
-    # BEST PRACTICE: Always start with a clean build directory for predictable results.
+    # Always start with a clean build directory
     echo "Recreating a clean build directory for C++ tests..."
     if [ -d "build" ]; then
         rm -rf build
     fi
     mkdir -p build && safe_cd build
 
-    echo "Configuring the project with cmake..."
-    cmake .. || {
+    # Determine if we should build hardware tests
+    local CMAKE_OPTIONS=""
+    if check_npu_presence; then
+        CMAKE_OPTIONS="-DBUILD_HARDWARE_TESTS=ON"
+    fi
+
+    echo "Configuring the project with cmake... Options: ${CMAKE_OPTIONS:-None}"
+    cmake ${CMAKE_OPTIONS} .. || {
         echo -e "\033[31mError: cmake configuration failed\033[0m"
         exit 1
     }
@@ -116,12 +167,22 @@ run_cpp_unittest() {
         exit 1
     }
 
-    echo "Executing the test binary..."
-    ./test_placement || {
-        echo -e "\033[31mError: test_placement execution failed\033[0m"
+    echo "--- Executing Unit Tests (No Hardware Required) ---"
+    ./unit_tests || {
+        echo -e "\033[31mError: C++ unit_tests execution failed\033[0m"
         exit 1
     }
-    echo -e "\033[32mC++ tests completed successfully\033[0m"
+    echo -e "\033[32mC++ unit tests completed successfully\033[0m"
+
+    # Conditionally execute hardware tests if they were built
+    if [ -f "./hardware_tests" ]; then
+        echo "--- Executing Hardware Integration Tests (NPU Required) ---"
+        ./hardware_tests || {
+            echo -e "\033[31mError: C++ hardware_tests execution failed\033[0m"
+            exit 1
+        }
+        echo -e "\033[32mC++ hardware tests completed successfully\033[0m"
+    fi
     
     safe_cd ..
 }
@@ -129,7 +190,8 @@ run_cpp_unittest() {
 # Function to run Python tests with fixed test list
 run_pytest() {
     local TEST_LIST="tests/test_moe_weights.py tests/test_ada_router_optimizer.py"
-    echo "Running Python tests: $TEST_LIST"
+    echo "--- Running Python Tests ---"
+    echo "Test list: $TEST_LIST"
     safe_cd "${SOURCE_ROOT}"
 
     for test_file in $TEST_LIST; do
@@ -151,21 +213,18 @@ echo "Starting build and test process..."
 
 check_dependencies
 
-CANN_ENV_SCRIPT="/usr/local/Ascend/ascend-toolkit/set_env.sh"
-if [ -f "$CANN_ENV_SCRIPT" ]; then
-    echo "Sourcing Ascend CANN environment script: $CANN_ENV_SCRIPT"
-    source "$CANN_ENV_SCRIPT"
-else
-    echo -e "\033[33mWarning: Ascend CANN environment script not found. C++ tests requiring NPU will likely fail.\033[0m"
-fi
+# Find and source the Ascend environment script
+source_ascend_env
 
+# It's generally better to avoid sourcing .bashrc in scripts. 
+# If specific environment variables are needed, they should be set explicitly.
 source ~/.bashrc
 
 safe_cd "${SOURCE_ROOT}"
 
 # Simplified execution flow
 pip_install_omni_placement_whl
-run_cpp_unittest
+run_cpp_tests
 run_pytest
 
 # Return to the directory where the script was started
