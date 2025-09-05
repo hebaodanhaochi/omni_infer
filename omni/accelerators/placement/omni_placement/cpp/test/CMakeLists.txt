@@ -85,7 +85,6 @@ endif()
 
 set(UNIT_TEST_SOURCES
     test_distribution.cpp
-    test_placement_manager.cpp
     test_expert_load_balancer.cpp
     test_dynamic_eplb_greedy.cpp
     ../distribution.cpp
@@ -134,6 +133,7 @@ if(BUILD_HARDWARE_TESTS)
     # The find_library calls were moved outside, so we don't need them here anymore.
 
     set(HARDWARE_TEST_SOURCES
+        test_placement_manager.cpp
         test_tensor.cpp
         test_moe_weights.cpp
         test_placement_mapping.cpp
