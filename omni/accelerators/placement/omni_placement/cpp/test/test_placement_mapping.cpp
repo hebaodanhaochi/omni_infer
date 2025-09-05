@@ -416,8 +416,8 @@ TEST_F(PlacementMappingRRTest, UpdateSelectorWithRR) {
                 ACL_MEMCPY_DEVICE_TO_HOST);
 
     EXPECT_EQ(selector.get_length(), num_layers_ * num_experts_);
-    EXPECT_EQ(selector_host[0], 0);             // Expert 0 -> Pos 0
-    EXPECT_EQ(selector_host[1], 1);             // Expert 1 -> Pos 1 (local rank
-    preference) EXPECT_EQ(selector_host[2], 2); // Expert 2 -> Pos 2 (local
-    rank preference) EXPECT_EQ(selector_host[3], 5); // Expert 3 -> Pos 5
+    EXPECT_EQ(selector_host[0], 0); // Expert 0 -> Pos 0
+    EXPECT_EQ(selector_host[1], 1); // Expert 1 -> Pos 1 (local rank preference)
+    EXPECT_EQ(selector_host[2], 2); // Expert 2 -> Pos 2 (local rank preference)
+    EXPECT_EQ(selector_host[3], 5); // Expert 3 -> Pos 5
 }
