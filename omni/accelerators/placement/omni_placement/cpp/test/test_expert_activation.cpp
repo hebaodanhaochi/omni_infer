@@ -109,6 +109,8 @@ class ClusterActivationTest : public ::testing::Test {
     std::unique_ptr<PlacementMapping> pm;
 
     void SetUp() override {
+        ACLCHECK(aclInit(nullptr));
+        ACLCHECK(aclrtSetDevice(0));
         old_activation_quiesce = config.activation_quiesce;
         config.activation_quiesce = 0;
 
@@ -133,10 +135,15 @@ class ClusterActivationTest : public ::testing::Test {
             world_size * num_deploy_experts_per_rank;
         size_t selector_size = num_layers * pm_num_experts * sizeof(int32_t);
         size_t redundant_size = num_layers * pm_num_experts * sizeof(int32_t);
-        selector_ptr = malloc(selector_size);
-        num_redundant_ptr = malloc(redundant_size);
-        memset(selector_ptr, 0, selector_size);
-        memset(num_redundant_ptr, 0, redundant_size);
+
+        ACLCHECK(aclrtMalloc(&selector_ptr, selector_size,
+                             ACL_MEM_MALLOC_HUGE_FIRST));
+        ACLCHECK(aclrtMalloc(&num_redundant_ptr, redundant_size,
+                             ACL_MEM_MALLOC_HUGE_FIRST));
+
+        ACLCHECK(aclrtMemset(selector_ptr, selector_size, 0, selector_size));
+        ACLCHECK(
+            aclrtMemset(num_redundant_ptr, redundant_size, 0, redundant_size));
 
         // Initialize PlacementMapping
         pm = std::make_unique<PlacementMapping>(
@@ -159,10 +166,10 @@ class ClusterActivationTest : public ::testing::Test {
         config.activation_quiesce = old_activation_quiesce;
 
         // Free allocated memory
-        free(selector_ptr);
-        free(num_redundant_ptr);
+        ACLCHECK(aclrtFree(selector_ptr));
+        ACLCHECK(aclrtFree(num_redundant_ptr));
         if (npu_count_tensor.get_data_ptr()) {
-            free(npu_count_tensor.get_data_ptr());
+            ACLCHECK(aclrtFree(npu_count_tensor.get_data_ptr()));
         }
 
         // Clean up created files
@@ -173,6 +180,9 @@ class ClusterActivationTest : public ::testing::Test {
         if (access("test_activations.txt", F_OK) == 0) {
             remove("test_activations.txt");
         }
+
+        ACLCHECK(aclrtResetDevice(0));
+        ACLCHECK(aclFinalize());
     }
 
     Tensor CreateTensor(size_t layers, size_t experts_per_rank,
@@ -180,8 +190,11 @@ class ClusterActivationTest : public ::testing::Test {
         size_t element_size = sizeof(int64_t);
         size_t length = layers * experts_per_rank;
         size_t size = length * element_size;
-        void *data_ptr = malloc(size);
-        memset(data_ptr, 0, size);
+        void *data_ptr = nullptr; // 初始化为 nullptr
+
+        ACLCHECK(aclrtMalloc(&data_ptr, size, ACL_MEM_MALLOC_HUGE_FIRST));
+        ACLCHECK(aclrtMemset(data_ptr, size, 0, size));
+
         return Tensor(data_ptr, length, element_size, name);
     }
 };
@@ -203,7 +216,7 @@ TEST_F(ClusterActivationTest, ConstructorValidation) {
                  std::invalid_argument); // hccl_comm_world_size < world_size
     EXPECT_THROW(ClusterActivation(dummy_tensor, 100, 1, 1, 1, 2, 2, 2),
                  std::runtime_error); // rank >= hccl_comm_world_size
-    free(dummy_tensor.get_data_ptr());
+    ACLCHECK(aclrtFree(dummy_tensor.get_data_ptr()));
 }
 
 // Test updateDeltaActivationCount logic
@@ -300,9 +313,10 @@ TEST_F(ClusterActivationTest, SlidingWindowAndLogitActivation) {
     // --- First update cycle ---
     int64_t *delta_counts =
         static_cast<int64_t *>(ca->get_delta_experts_counts_ptr());
-    memset(delta_counts, 0,
-           num_layers * world_size * num_deploy_experts_per_rank *
-               sizeof(int64_t));
+    size_t delta_counts_size =
+        num_layers * world_size * num_deploy_experts_per_rank * sizeof(int64_t);
+    ACLCHECK(
+        aclrtMemset(delta_counts, delta_counts_size, 0, delta_counts_size));
 
     // Manually set delta counts for layer 0 based on the placement pattern
     // From pattern: L0 mapping is: pos 0->E0, pos 1->E1, pos 4->E0, pos 5->E1
