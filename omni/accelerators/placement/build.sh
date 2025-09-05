@@ -214,11 +214,11 @@ echo "Starting build and test process..."
 check_dependencies
 
 # Find and source the Ascend environment script
-source_ascend_env
+# source_ascend_env
 
 # It's generally better to avoid sourcing .bashrc in scripts. 
 # If specific environment variables are needed, they should be set explicitly.
-# source ~/.bashrc
+source ~/.bashrc
 
 safe_cd "${SOURCE_ROOT}"
 
