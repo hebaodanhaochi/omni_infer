@@ -113,8 +113,8 @@ add_executable(test_placement
     test_distribution.cpp
     test_dynamic_eplb_greedy.cpp
     test_placement_mapping.cpp
-    # test_tensor.cpp
-    # test_placement_optimizer.cpp
+    test_tensor.cpp
+    test_placement_optimizer.cpp
     test_expert_load_balancer.cpp
     test_moe_weights.cpp
     test_expert_activation.cpp

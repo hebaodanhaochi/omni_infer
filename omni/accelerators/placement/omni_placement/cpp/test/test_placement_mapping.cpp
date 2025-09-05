@@ -154,23 +154,23 @@ TEST_F(PlacementMappingTest, InvalidInputHandling) {
     EXPECT_THROW(pm_->get_redundant_count(0, num_experts_), std::out_of_range);
 }
 
-// // Test update_selector (for enable_rank_round_robin = false)
-// TEST_F(PlacementMappingTest, UpdateSelector) {
-//     std::vector<bool> all_layers_update(num_layers_, true);
-//     pm_->update_selector(all_layers_update);
+// Test update_selector (for enable_rank_round_robin = false)
+TEST_F(PlacementMappingTest, UpdateSelector) {
+    std::vector<bool> all_layers_update(num_layers_, true);
+    pm_->update_selector(all_layers_update);
 
-//     size_t selector_len =
-//         num_layers_ * max_redundant_per_expert_ * num_experts_;
-//     std::vector<int32_t> selector_host(selector_len);
-//     aclrtMemcpy(selector_host.data(), selector_len * sizeof(int32_t),
-//                 pm_->get_selector().get_data_ptr(),
-//                 selector_len * sizeof(int32_t), ACL_MEMCPY_DEVICE_TO_HOST);
+    size_t selector_len =
+        num_layers_ * max_redundant_per_expert_ * num_experts_;
+    std::vector<int32_t> selector_host(selector_len);
+    aclrtMemcpy(selector_host.data(), selector_len * sizeof(int32_t),
+                pm_->get_selector().get_data_ptr(),
+                selector_len * sizeof(int32_t), ACL_MEMCPY_DEVICE_TO_HOST);
 
-//     EXPECT_EQ(selector_host[0 * max_redundant_per_expert_ + 0], 0);
-//     EXPECT_EQ(selector_host[1 * max_redundant_per_expert_ + 0], 1);
-//     EXPECT_EQ(selector_host[2 * max_redundant_per_expert_ + 0], 3);
-//     EXPECT_EQ(selector_host[3 * max_redundant_per_expert_ + 0], 4);
-// }
+    EXPECT_EQ(selector_host[0 * max_redundant_per_expert_ + 0], 0);
+    EXPECT_EQ(selector_host[1 * max_redundant_per_expert_ + 0], 1);
+    EXPECT_EQ(selector_host[2 * max_redundant_per_expert_ + 0], 3);
+    EXPECT_EQ(selector_host[3 * max_redundant_per_expert_ + 0], 4);
+}
 
 // Test init_selector (which calls update_selector)
 TEST_F(PlacementMappingTest, InitSelector) {
@@ -407,17 +407,17 @@ class PlacementMappingRRTest : public PlacementMappingComplexTest {
     // PlacementMappingComplexTest
 };
 
-// // Test the update_selector logic when enable_rank_round_robin is true
-// TEST_F(PlacementMappingRRTest, UpdateSelectorWithRR) {
-//     auto selector = pm_->get_selector();
-//     std::vector<int32_t> selector_host(selector.get_length());
-//     aclrtMemcpy(selector_host.data(), selector_host.size() * sizeof(int32_t),
-//                 selector.get_data_ptr(), selector_host.size() *
-//                 sizeof(int32_t), ACL_MEMCPY_DEVICE_TO_HOST);
+// Test the update_selector logic when enable_rank_round_robin is true
+TEST_F(PlacementMappingRRTest, UpdateSelectorWithRR) {
+    auto selector = pm_->get_selector();
+    std::vector<int32_t> selector_host(selector.get_length());
+    aclrtMemcpy(selector_host.data(), selector_host.size() * sizeof(int32_t),
+                selector.get_data_ptr(), selector_host.size() * sizeof(int32_t),
+                ACL_MEMCPY_DEVICE_TO_HOST);
 
-//     EXPECT_EQ(selector.get_length(), num_layers_ * num_experts_);
-//     EXPECT_EQ(selector_host[0], 0); // Expert 0 -> Pos 0
-//     EXPECT_EQ(selector_host[1], 1); // Expert 1 -> Pos 1 (local rank
-//     preference) EXPECT_EQ(selector_host[2], 2); // Expert 2 -> Pos 2 (local
-//     rank preference) EXPECT_EQ(selector_host[3], 5); // Expert 3 -> Pos 5
-// }
+    EXPECT_EQ(selector.get_length(), num_layers_ * num_experts_);
+    EXPECT_EQ(selector_host[0], 0);             // Expert 0 -> Pos 0
+    EXPECT_EQ(selector_host[1], 1);             // Expert 1 -> Pos 1 (local rank
+    preference) EXPECT_EQ(selector_host[2], 2); // Expert 2 -> Pos 2 (local
+    rank preference) EXPECT_EQ(selector_host[3], 5); // Expert 3 -> Pos 5
+}

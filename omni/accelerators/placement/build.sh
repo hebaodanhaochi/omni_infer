@@ -147,10 +147,18 @@ run_pytest() {
 }
 
 # --- Main execution ---
-# The 'clean' argument is no longer needed as the C++ build is always clean.
 echo "Starting build and test process..."
 
 check_dependencies
+
+CANN_ENV_SCRIPT="/usr/local/Ascend/ascend-toolkit/set_env.sh"
+if [ -f "$CANN_ENV_SCRIPT" ]; then
+    echo "Sourcing Ascend CANN environment script: $CANN_ENV_SCRIPT"
+    source "$CANN_ENV_SCRIPT"
+else
+    echo -e "\033[33mWarning: Ascend CANN environment script not found. C++ tests requiring NPU will likely fail.\033[0m"
+fi
+
 source ~/.bashrc
 
 safe_cd "${SOURCE_ROOT}"
