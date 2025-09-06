@@ -133,6 +133,7 @@ if(BUILD_HARDWARE_TESTS)
     # The find_library calls were moved outside, so we don't need them here anymore.
 
     set(HARDWARE_TEST_SOURCES
+        test_main.cpp
         test_tensor.cpp
         test_moe_weights.cpp
         test_placement_mapping.cpp
@@ -162,9 +163,7 @@ if(BUILD_HARDWARE_TESTS)
 
     target_link_libraries(hardware_tests PRIVATE
         GTest::gtest
-        GTest::gtest_main
         GTest::gmock
-        GTest::gmock_main
         rt
         ${Python3_LIBRARIES}
         ${ASCEND_ASCENDCL_LIB}
