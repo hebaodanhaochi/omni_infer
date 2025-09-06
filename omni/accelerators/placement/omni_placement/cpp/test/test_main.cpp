@@ -18,7 +18,7 @@ class AclTestEnvironment : public ::testing::Environment {
                   << std::endl;
 
         // Initialize ACL.
-        aclError ret = aclInit(nullptr);
+        aclError ret = aclInit(NULL);
         if (ret != ACL_ERROR_NONE) {
             // Use a GTest assertion macro to abort all tests and report an
             // error if initialization fails.
