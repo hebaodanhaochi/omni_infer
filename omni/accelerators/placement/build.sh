@@ -58,7 +58,7 @@ source_cann_env() {
         # Output important environment variables for debugging
         echo "Environment variables for debugging:"
         echo "ASCEND_TOOLKIT_HOME: $ASCEND_TOOLKIT_HOME"
-        echo "LD_LIBRARY_PATH contains Ascend: $(echo $LD_LIBRARY_PATH | grep -o ascend || echo 'No')"
+        echo "LD_LIBRARY_PATH contains Ascend: $(echo $LD_LIBRARY_PATH | grep -o ascend | head -1 || echo 'No')"
         
     else
         echo -e "\033[33mWarning: ~/.bashrc not found. CANN environment may not be properly configured.\033[0m"
@@ -328,7 +328,7 @@ check_dependencies
 # Source CANN and torch-npu environment from ~/.bashrc
 source_cann_env
 
-safe_cd "${SOURCE_ROOT"
+safe_cd "${SOURCE_ROOT}"
 
 # Simplified execution flow
 pip_install_omni_placement_whl
