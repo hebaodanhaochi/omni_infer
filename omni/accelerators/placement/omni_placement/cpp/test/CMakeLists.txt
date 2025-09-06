@@ -133,12 +133,12 @@ if(BUILD_HARDWARE_TESTS)
     # The find_library calls were moved outside, so we don't need them here anymore.
 
     set(HARDWARE_TEST_SOURCES
-        test_placement_manager.cpp
         test_tensor.cpp
         test_moe_weights.cpp
         test_placement_mapping.cpp
         test_placement_optimizer.cpp
         test_expert_activation.cpp
+        test_placement_manager.cpp
         ../distribution.cpp
         ../placement_manager.cpp
         ../placement_mapping.cpp
