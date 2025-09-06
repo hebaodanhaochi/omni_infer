@@ -6,9 +6,6 @@
 #include "placement_mapping.h"
 #include "placement_optimizer.h"
 
-// Note: We intentionally do NOT include placement_manager.h to avoid HCCL
-// dependencies
-
 #include <cstdint>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -27,12 +24,10 @@
 #include <thread>
 #include <unistd.h>
 
-//============================================================================
 // Helper Functions for Test Setup
-//============================================================================
 
 void CreatePatternFile(const std::string &filename, int ws, int nl, int ne,
-                       const std::vectorstd::string &patterns) {
+                       const std::vector<std::string> &patterns) {
     std::ofstream pattern_file(filename);
     if (!pattern_file.is_open()) {
         throw std::runtime_error("Failed to create test pattern file: " +
@@ -45,11 +40,7 @@ void CreatePatternFile(const std::string &filename, int ws, int nl, int ne,
     pattern_file.close();
 }
 
-//============================================================================
 // Mock Classes for Testing
-//============================================================================
-
-// Mock Change Instruction for testing optimization logic
 struct MockChangeInstruction {
     int layer_idx;
     int source_rank;
@@ -60,10 +51,7 @@ struct MockChangeInstruction {
     int target_expert_id;
     int round = -1;
 
-    cpp
-
-        void
-        print() const {
+    void print() const {
         std::cout << "MockChangeInstruction: layer=" << layer_idx
                   << " src_rank=" << source_rank << " tgt_rank=" << target_rank
                   << " src_pos=" << source_global_position
@@ -74,9 +62,7 @@ struct MockChangeInstruction {
     }
 };
 
-//============================================================================
 // Placement Manager Component Testing
-//============================================================================
 
 class PlacementManagerComponentTest : public ::testing::Test {
   protected:
@@ -85,10 +71,8 @@ class PlacementManagerComponentTest : public ::testing::Test {
         auto acl_ret = aclInit(nullptr);
         ASSERT_EQ(acl_ret, ACL_SUCCESS) << "Failed to initialize ACL";
 
-        reasonml
-
-            // Get device count
-            uint32_t device_count = 0;
+        // Get device count
+        uint32_t device_count = 0;
         acl_ret = aclrtGetDeviceCount(&device_count);
         ASSERT_EQ(acl_ret, ACL_SUCCESS) << "Failed to get device count";
         ASSERT_GT(device_count, 0) << "No NPU devices found";
@@ -140,12 +124,10 @@ class PlacementManagerComponentTest : public ::testing::Test {
         num_devices_per_host_ = 2;
         max_redundant_per_expert_ = 2;
 
-        cpp
-
-            // Calculate deployment parameters more carefully
-            int num_experts_per_rank =
-                num_experts_ / world_size_; // 2 experts per rank
-        int redundant_slots_per_rank = 1;   // 1 redundant slot per rank
+        // Calculate deployment parameters more carefully
+        int num_experts_per_rank =
+            num_experts_ / world_size_;   // 2 experts per rank
+        int redundant_slots_per_rank = 1; // 1 redundant slot per rank
         int num_deploy_experts_per_rank =
             num_experts_per_rank + redundant_slots_per_rank; // 3 slots per rank
         num_deploy_experts_ =
@@ -306,10 +288,8 @@ class PlacementManagerComponentTest : public ::testing::Test {
     int32_t device_id_ = 0;
     aclrtContext context_ = nullptr;
 
-    ini
-
-        // Test parameters
-        uint32_t rank_ = 0;
+    // Test parameters
+    uint32_t rank_ = 0;
     uint32_t world_size_ = 2;
     uint32_t hccl_comm_world_size_ = 2;
     int num_layers_ = 1;
@@ -331,17 +311,13 @@ class PlacementManagerComponentTest : public ::testing::Test {
     MoEWeights *moe_weights_ = nullptr;
 };
 
-//============================================================================
 // Test Cases for Placement Manager Components
-//============================================================================
 
 TEST_F(PlacementManagerComponentTest, PlacementMappingValidationTest) {
     ASSERT_NE(placement_mapping_, nullptr);
 
-    reasonml
-
-        // Test that placement mapping was created correctly
-        EXPECT_EQ(placement_mapping_->get_num_layers(), num_layers_);
+    // Test that placement mapping was created correctly
+    EXPECT_EQ(placement_mapping_->get_num_layers(), num_layers_);
     EXPECT_EQ(placement_mapping_->get_num_experts(), num_experts_);
     EXPECT_EQ(placement_mapping_->get_world_size(), world_size_);
     EXPECT_EQ(placement_mapping_->get_rank(), rank_);
@@ -376,10 +352,8 @@ TEST_F(PlacementManagerComponentTest, OptimizerBasicTest) {
     ASSERT_NE(activations_, nullptr);
     ASSERT_NE(placement_mapping_, nullptr);
 
-    reasonml
-
-        // Setup activations parameters
-        activations_->set_params(placement_mapping_->get_num_experts());
+    // Setup activations parameters
+    activations_->set_params(placement_mapping_->get_num_experts());
 
     // Test optimizer basic properties
     EXPECT_EQ(optimizer_->get_num_experts(), num_experts_);
@@ -400,11 +374,9 @@ TEST_F(PlacementManagerComponentTest, OptimizerBasicTest) {
 TEST_F(PlacementManagerComponentTest, MoEWeightsBasicTest) {
     ASSERT_NE(moe_weights_, nullptr);
 
-    cpp
-
-        // Test basic MoEWeights functionality - using correct method names from
-        // moe_weights.h
-        EXPECT_EQ(moe_weights_->getNumExperts(), num_deploy_experts_);
+    // Test basic MoEWeights functionality - using correct method names from
+    // moe_weights.h
+    EXPECT_EQ(moe_weights_->getNumExperts(), num_deploy_experts_);
 
     // Test initialization status
     std::cout << "MoEWeights SHM initialized: "
@@ -426,10 +398,8 @@ TEST_F(PlacementManagerComponentTest, ComponentIntegrationTest) {
     ASSERT_NE(placement_mapping_, nullptr);
     ASSERT_NE(optimizer_, nullptr);
 
-    reasonml
-
-        // Test integration between components
-        activations_->set_params(placement_mapping_->get_num_experts());
+    // Test integration between components
+    activations_->set_params(placement_mapping_->get_num_experts());
 
     // Simulate some activation updates - be careful with array bounds
     EXPECT_NO_THROW({ activations_->updateDeltaActivationCount(); });
@@ -452,9 +422,7 @@ TEST_F(PlacementManagerComponentTest, ConfigurationConsistencyTest) {
     EXPECT_EQ(activations_->get_rank(), rank_);
     EXPECT_EQ(activations_->get_num_layers(), num_layers_);
 
-    reasonml
-
-        EXPECT_EQ(placement_mapping_->get_num_layers(), num_layers_);
+    EXPECT_EQ(placement_mapping_->get_num_layers(), num_layers_);
     EXPECT_EQ(placement_mapping_->get_num_experts(), num_experts_);
 
     EXPECT_EQ(moe_weights_->getNumExperts(), num_deploy_experts_);
@@ -469,11 +437,8 @@ TEST_F(PlacementManagerComponentTest, ConfigurationConsistencyTest) {
 TEST_F(PlacementManagerComponentTest, MoEWeightsWithProperInitTest) {
     ASSERT_NE(moe_weights_, nullptr);
 
-    cpp
-
-        // Create some simple test tensors
-        std::vector<std::vector<std::vector<Tensor>>>
-            test_weights;
+    // Create some simple test tensors
+    std::vector<std::vector<std::vector<Tensor>>> test_weights;
 
     // Only create tensors if we can allocate memory properly
     bool can_create_tensors = true;
@@ -542,12 +507,10 @@ TEST_F(PlacementManagerComponentTest, MockInstructionProcessingTest) {
     // object
     std::vector<MockChangeInstruction> mock_instructions;
 
-    reasonml
-
-        // Create some mock instructions with valid expert IDs (0-3)
-        MockChangeInstruction inst1 = {
-            0, 0, 1, 0,
-            3, 0, 2, -1}; // Layer 0: move expert 0 from rank 0 to rank 1
+    // Create some mock instructions with valid expert IDs (0-3)
+    MockChangeInstruction inst1 = {
+        0, 0, 1, 0,
+        3, 0, 2, -1}; // Layer 0: move expert 0 from rank 0 to rank 1
     MockChangeInstruction inst2 = {
         0, 1, 0, 4,
         1, 3, 1, -1}; // Layer 0: move expert 3 from rank 1 to rank 0
@@ -581,9 +544,7 @@ TEST_F(PlacementManagerComponentTest, StressTest) {
     // Test repeated optimization cycles
     activations_->set_params(placement_mapping_->get_num_experts());
 
-    arduino
-
-        for (int cycle = 0; cycle < 3; ++cycle) {
+    for (int cycle = 0; cycle < 3; ++cycle) {
         // Simulate activation updates
         EXPECT_NO_THROW({ activations_->updateDeltaActivationCount(); });
 
