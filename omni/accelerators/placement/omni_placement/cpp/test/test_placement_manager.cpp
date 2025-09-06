@@ -17,12 +17,12 @@
 #include "hccl/hccl.h"
 #include "hccl/hccl_types.h"
 
+#include <chrono> // Add this include for chrono
 #include <cstdlib>
 #include <fstream>
 #include <memory>
 #include <thread>
 #include <unistd.h>
-
 
 //============================================================================
 // Helper Functions for Test Setup
@@ -398,7 +398,8 @@ TEST_F(Real910CPlacementTest, HCCLCommunicationTest) {
     dist->allocate_recv_buffs(expert_size);
 
     // Test buffer management in multi-card scenario
-    for (int i = 0; i < world_size_; ++i) {
+    // Fix: Change int to uint32_t to match world_size_ type
+    for (uint32_t i = 0; i < world_size_; ++i) {
         void *addr = dist->get_recv_buff_address(true, i * 10);
         EXPECT_NE(addr, nullptr);
     }
@@ -427,7 +428,10 @@ TEST_F(Real910CPlacementTest, MultiCardActivationProcessing) {
     EXPECT_EQ(cluster_activations->get_world_size(), world_size_);
     EXPECT_EQ(cluster_activations->get_rank(), rank_);
     EXPECT_EQ(cluster_activations->get_num_layers(), num_layers_);
-    EXPECT_EQ(cluster_activations->get_experts_per_layer(), experts_per_layer_);
+    // Fix: Use get_num_deploy_experts_per_rank() instead of
+    // get_experts_per_layer()
+    EXPECT_EQ(cluster_activations->get_num_deploy_experts_per_rank(),
+              experts_per_layer_);
 
     std::cout << "Multi-card activation processing verified" << std::endl;
 }
@@ -525,12 +529,13 @@ TEST_F(Real910CPlacementTest, MultiDevicePerformanceTest) {
         EXPECT_NE(addr, nullptr);
     }
     end = std::chrono::high_resolution_clock::now();
-    duration =
+    // Fix: Declare duration variable with correct type
+    auto duration_micros =
         std::chrono::duration_cast<std::chrono::microseconds>(end - start);
 
     std::cout << num_operations << " buffer access operations with "
-              << world_size_ << " devices took: " << duration.count() << " μs"
-              << std::endl;
+              << world_size_ << " devices took: " << duration_micros.count()
+              << " μs" << std::endl;
 
     // Cleanup
     dist->release_recv_buffs();
