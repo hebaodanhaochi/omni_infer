@@ -423,7 +423,7 @@ class DecodeConnectorScheduler:
             "num_external_tokens=%s, kv_transfer_params=%s",
             num_external_tokens, params)
 
-	 self.processed_request.add(request.request_id)
+	    self.processed_request.add(request.request_id)
         if params is not None:
             if params.get("remote_block_ids"):
                 if all(p in params for p in ("remote_cluster_id", "remote_host_ip")):
