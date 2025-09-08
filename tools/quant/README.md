@@ -10,3 +10,6 @@
 2、执行量化命令  
 int8量化: python quant_deepseek_kimi2.py --input-bf16-hf-path {bf16权重路径} --output-path {量化权重路径} --device "cpu"  
 int4量化: python quant_deepseek_kimi2.py --input-bf16-hf-path {bf16权重路径} --output-path {量化权重路径} --device "cpu" --w4
+
+编译步骤  
+进入python目录下执行： python setup.py bdist_wheel  
