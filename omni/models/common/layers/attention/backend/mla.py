@@ -237,6 +237,10 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             self.mc2_mask = torch.zeros(self.decode_gear_list[-1], dtype=torch.bool, device=current_platform.device_type)
         self.already_mark_static = False
 
+        self.decode_num_tokens = torch.zeros(
+            runner.max_num_reqs, dtype=torch.int32, device=runner.device
+        )
+
     def generate_activate_mask(self, actual_seqs_num, batch_size):
         if len(self.decode_gear_list) > 1:
             gear = next((g for g in self.decode_gear_list if g >= batch_size), self.decode_gear_list[-1])
@@ -271,6 +275,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         # where attention is likely compute-bound
         decodes = []
         prefills = []
+        decode_num_tokens = []
         num_decode_tokens = 0
         num_prefill_tokens = 0
 
@@ -283,6 +288,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             # Only in decode the spec tokens are scheduled
             if req_id in scheduler_output.scheduled_spec_decode_tokens or num_tokens == 1:
                 decodes.append(i)
+                decode_num_tokens.append(num_tokens)
                 num_decode_tokens += num_tokens
             else:
                 prefills.append(i)
@@ -319,6 +325,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         self._num_prefills = num_prefills
         self._num_decode_tokens = num_decode_tokens
         self._num_prefill_tokens = num_prefill_tokens
+        self.decode_num_tokens[:num_decodes].copy_(torch.tensor(decode_num_tokens), non_blocking=True)
 
         return modified_batch
 
@@ -451,12 +458,11 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             if self.runner.attn_state == AscendAttentionState.DecodeOnly:
                 if self._num_decode_tokens % self._num_decodes != 0:
                     raise RuntimeError("self._num_decode_tokens must be divisible by self._num_decodes")
-                num_tokens_per_req = self._num_decode_tokens // self._num_decodes
                 seq_lens = (input_positions + 1).to(self.runner.seq_lens.dtype)
                 block_table = block_table[:self._num_decodes, ...]
                 # has speculative tokens
-                if num_tokens_per_req > 1:
-                    block_table = block_table.repeat_interleave(num_tokens_per_req, dim=0)
+                if self._num_decode_tokens > self._num_decodes:
+                    block_table = block_table.repeat_interleave(self.decode_num_tokens[:self._num_decodes], dim=0)
                 block_table = torch.cat([block_table,
                                          torch.zeros(
                                             (graph_pad_size, ) + block_table.shape[1:],
@@ -524,19 +530,18 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
 
             input_positions, cos, sin, best_topk = \
                 ref_d.input_positions, ref_d.cos, ref_d.sin, ref_d.best_topk
-            num_tokens_per_req = num_decode_tokens // num_decodes
 
             block_table = torch.zeros_like(ref_d.block_table)
             seq_lens = (input_positions + 1).to(dtype=torch.int64)
             slot_mapping = torch.full_like(ref.slot_mapping, PAD_SLOT_ID)
             slot_mapping[:num_actual_tokens].copy_(omni_slot_mapping, non_blocking=True)
 
-            if num_tokens_per_req > 1:
-                omni_block_table = omni_block_table.repeat_interleave(num_tokens_per_req, dim=0)
+            if self._num_decode_tokens > self._num_decodes:
+                omni_block_table = omni_block_table.repeat_interleave(self.decode_num_tokens[:self._num_decodes], dim=0)
             m, n = omni_block_table.shape
             block_table[:m, :n].copy_(omni_block_table, non_blocking=True)
 
-            if num_tokens_per_req == 1:
+            if self._num_decode_tokens == self._num_decodes:
                 seq_lens.clamp_(min=0, max=self.kv_cache_spec.max_compressed_len)
             else:
                 seq_lens[:num_actual_tokens].copy_(omni_seq_lens, non_blocking=True)

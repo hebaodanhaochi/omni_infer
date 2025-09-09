@@ -96,29 +96,26 @@ class PostDrafter(EagleProposer):
     def verify_and_prepare_inputs(self,
                                   input_ids,
                                   logits,
-                                  logits_indices,
                                   sampling_metadata,
-                                  num_decodes,
+                                  spec_decode_metadata,
                                   num_prefills,
+                                  num_decodes,
                                   chunk_next_tokens: Optional[torch.Tensor] = None,
                                   chunk_next_indices: Optional[torch.Tensor] = None,
-                                  ):
+    ):
         sampler_output, forward_tokens, last_accepted_index, accepted_num = self.rejection_sampler(
-            input_ids=input_ids,
+            metadata=spec_decode_metadata,
+            draft_probs=None,
             logits=logits,
-            logits_indices=logits_indices,
+            input_ids=input_ids,
             sampling_metadata=sampling_metadata,
-            num_decodes=num_decodes,
-            num_prefills=num_prefills,
         )
+        
         self.input_ids[:input_ids.numel() - 1] = input_ids[1:]
-        if num_decodes > 0:
-            self.input_ids[last_accepted_index] = forward_tokens.view(-1)[last_accepted_index]
-        elif num_prefills> 0:
-            self.input_ids[logits_indices] = forward_tokens.view(-1)[last_accepted_index]
-            if chunk_next_indices is not None:
-                self.input_ids[chunk_next_indices] = chunk_next_tokens
-
+        self.input_ids[spec_decode_metadata.logits_indices[last_accepted_index]] = forward_tokens
+        if chunk_next_indices is not None:
+            self.input_ids[chunk_next_indices] = chunk_next_tokens
+        
         return sampler_output, last_accepted_index, accepted_num
 
     def prepare_dummy_input(self, input_ids):
