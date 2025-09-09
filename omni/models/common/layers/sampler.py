@@ -901,8 +901,8 @@ class SimpleSampler(RejectionSamplerV1):
             accepted_num = 0
         else:
             if self.use_rejection_sampler:
-                num_tokens = num_sampling_tokens_per_req * batch_size
-                main_probs = torch.nn.functional.softmax(logits[:num_tokens].half(), dim=-1)
+                num_input_tokens = num_sampling_tokens_per_req * batch_size
+                main_probs = torch.nn.functional.softmax(logits[:num_input_tokens].half(), dim=-1)
                 vocab_size = main_probs.shape[1]
                 target_probs = main_probs.view(batch_size, -1, vocab_size)[:, :-1, :].view(-1, vocab_size)
 
@@ -922,7 +922,7 @@ class SimpleSampler(RejectionSamplerV1):
                 computed_msk = self.main_sampler.prob_cache.computed[:batch_size].unsqueeze(1).expand(-1, num_spec_tokens_per_req)
                 accepted = torch.where(computed_msk, accepted, computed_msk)
 
-                forward_tokens[:, :-1] = input_ids[:num_tokens].view(batch_size, -1)[:, 1:]
+                forward_tokens[:, :-1] = input_ids[:num_input_tokens].view(batch_size, -1)[:, 1:]
             else:
                 accepted = input_ids[logits_indices].view(batch_size, -1)[:, 1:] == forward_tokens[:, :-1]
       
