@@ -153,10 +153,10 @@ check_npu_presence() {
     
     # Summary
     if [ "$npu_detected" = true ]; then
-        echo -e "\033[32mNPU detected using $detection_methods method(s). Hardware integration tests will be enabled.\033[0m"
+        echo -e "\033[32mNPU detected using $detection_methods method(s). Unit tests with NPU will be enabled.\033[0m"
         return 0
     else
-        echo -e "\033[33mWarning: NPU not detected by any method. Skipping hardware tests.\033[0m"
+        echo -e "\033[33mWarning: NPU not detected by any method. Skipping unit tests with NPU.\033[0m"
         return 1
     fi
 }
@@ -253,9 +253,9 @@ run_cpp_tests() {
     local CMAKE_OPTIONS=""
     if check_npu_presence; then
         CMAKE_OPTIONS="-DBUILD_HARDWARE_TESTS=ON"
-        echo "NPU detected. Hardware tests will be built."
+        echo "NPU detected. Unit tests with NPU will be built."
     else
-        echo "NPU not detected. Only unit tests will be built."
+        echo "NPU not detected. Only CPU-based unit tests will be built."
     fi
 
     echo "Configuring the project with cmake... Options: ${CMAKE_OPTIONS:-None}"
@@ -285,15 +285,15 @@ run_cpp_tests() {
     echo -e "\033[32mC++ unit tests completed successfully\033[0m"
 
     # Conditionally execute hardware tests if they were built
-    if [ -f "./hardware_tests" ]; then
-        echo "--- Executing Hardware Integration Tests (NPU Required) ---"
-        ./hardware_tests || {
-            echo -e "\033[31mError: C++ hardware_tests execution failed\033[0m"
+    if [ -f "./unit_tests_with_npu" ]; then
+        echo "--- Executing Unit Tests with NPU (NPU Required) ---"
+        ./unit_tests_with_npu || {
+            echo -e "\033[31mError: C++ unit_tests_with_npu execution failed\033[0m"
             exit 1
         }
-        echo -e "\033[32mC++ hardware tests completed successfully\033[0m"
+        echo -e "\033[32mC++ unit tests with NPU completed successfully\033[0m"
     else
-        echo -e "\033[33mHardware tests were not built (NPU not detected or BUILD_HARDWARE_TESTS=OFF)\033[0m"
+        echo -e "\033[33mUnit tests with NPU were not built (NPU not detected or BUILD_HARDWARE_TESTS=OFF)\033[0m"
     fi
     
     safe_cd ..
