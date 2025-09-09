@@ -901,7 +901,8 @@ class SimpleSampler(RejectionSamplerV1):
             accepted_num = 0
         else:
             if self.use_rejection_sampler:
-                main_probs = torch.nn.functional.softmax(logits[logits_indices], dim=-1)
+                num_tokens = num_spec_tokens_per_req * batch_size
+                main_probs = torch.nn.functional.softmax(logits[:num_tokens].half(), dim=-1)
                 vocab_size = main_probs.shape[1]
                 target_probs = main_probs.view(batch_size, -1, vocab_size)[:, :-1, :].view(-1, vocab_size)
 
@@ -909,7 +910,6 @@ class SimpleSampler(RejectionSamplerV1):
                 topk_spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, self.topk)
                 draft_token_indices = self.main_sampler.prob_cache.selected_indices[:batch_size].view(-1)
 
-                num_tokens = num_spec_tokens_per_req * batch_size
                 token_indices = self.arange[:num_tokens]
                 draft_token_ids = topk_spec_token_ids[token_indices, draft_token_indices].view(-1)
                 draft_token_probs = topk_spec_token_probs[token_indices, draft_token_indices].view(-1)
@@ -921,6 +921,8 @@ class SimpleSampler(RejectionSamplerV1):
                 
                 computed_msk = self.main_sampler.prob_cache.computed[:batch_size].unsqueeze(1).expand(-1, num_spec_tokens_per_req)
                 accepted = torch.where(computed_msk, accepted, computed_msk)
+
+                forward_tokens[:, :-1] = input_ids[:num_tokens].view(batch_size, -1)[:, 1:]
             else:
                 accepted = input_ids[logits_indices].view(batch_size, -1)[:, 1:] == forward_tokens[:, :-1]
       
@@ -970,8 +972,7 @@ class SimpleSampler(RejectionSamplerV1):
         j_indices = topk_spec_token_ids
 
         draft_probs[i_indices.flatten(), j_indices.flatten()] = topk_spec_token_probs.flatten()
-        recovered_probs = torch.clamp(target_probs - draft_probs, min=0)
-        recovered_probs = recovered_probs / torch.sum(recovered_probs, dim=-1, keepdim=True)
+        recovered_probs = target_probs - draft_probs
 
         sampled_token_ids = random_choice(recovered_probs, generators, self.main_sampler.topk_topp_sampler.dsa_stream)
         return sampled_token_ids
