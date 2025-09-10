@@ -69,7 +69,8 @@ class Qwen3MoeSparseMoeBlock(nn.Module):
     ):
         super().__init__()
 
-        self.experts = FusedMoE(num_experts=config.num_experts,
+        self.experts = FusedMoE(vllm_config=vllm_config,
+                                num_experts=config.num_experts,
                                 top_k=config.num_experts_per_tok,
                                 hidden_size=config.hidden_size,
                                 intermediate_size=config.moe_intermediate_size,
@@ -218,6 +219,7 @@ class Qwen3MoeDecoderLayer(nn.Module):
 
     def __init__(
         self,
+        vllm_config: VllmConfig,
         config: PretrainedConfig,
         cache_config: Optional[CacheConfig] = None,
         quant_config: Optional[QuantizationConfig] = None,
@@ -252,7 +254,8 @@ class Qwen3MoeDecoderLayer(nn.Module):
         if (layer_idx not in mlp_only_layers) and (
                 config.num_experts > 0 and
             (layer_idx + 1) % config.decoder_sparse_step == 0):
-            self.mlp = Qwen3MoeSparseMoeBlock(config=config,
+            self.mlp = Qwen3MoeSparseMoeBlock(vllm_config=vllm_config,
+                                              config=config,
                                               quant_config=quant_config,
                                               prefix=f"{prefix}.mlp")
         else:
@@ -310,6 +313,7 @@ class Qwen3MoeDecoderLayer(nn.Module):
 class Qwen3MoeModel(nn.Module):
 
     def __init__(self,
+                 vllm_config: VllmConfig,
                  config: PretrainedConfig,
                  cache_config: Optional[CacheConfig] = None,
                  quant_config: Optional[QuantizationConfig] = None,
@@ -330,7 +334,8 @@ class Qwen3MoeModel(nn.Module):
 
         self.start_layer, self.end_layer, self.layers = make_layers(
             config.num_hidden_layers,
-            lambda prefix: Qwen3MoeDecoderLayer(config=config,
+            lambda prefix: Qwen3MoeDecoderLayer(vllm_config=vllm_config,
+                                                config=config,
                                                 cache_config=cache_config,
                                                 quant_config=quant_config,
                                                 prefix=prefix),
@@ -486,7 +491,10 @@ class Qwen3MoeForCausalLM(nn.Module, SupportsPP, GraphCompileConfiguration):
         quant_config = vllm_config.quant_config
         self.config = config
         self.quant_config = quant_config
-        self.model = Qwen3MoeModel(config, vllm_config.cache_config, quant_config,
+        self.model = Qwen3MoeModel(vllm_config=vllm_config,
+                                   config=config,
+                                   cache_config=vllm_config.cache_config,
+                                   quant_config=quant_config,
                                    prefix=f"model")
         self.lm_head = ParallelLMHead(config.vocab_size,
                                       config.hidden_size,
