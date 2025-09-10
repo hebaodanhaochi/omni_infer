@@ -23,9 +23,9 @@
 #include <vector>
 
 class ExpertWeights {
-    // 专家类， 包含多个权重信息
+    // Expert class containing multiple weight information
   public:
-    // 构造函数
+    // Constructor
     ExpertWeights() {}
     ExpertWeights(int expert_id, std::vector<Tensor> weights)
         : expert_id_(expert_id), weights_(weights) {
@@ -47,7 +47,8 @@ class ExpertWeights {
     // 新增公共方法获取私有成员
     int get_expert_id() const {
         return expert_id_;
-    } // TODO: 不再维护，后期废弃， 统一在placement_mapping中维护
+    } // TODO: No longer maintained, to be deprecated, unified in
+      // placement_mapping
     size_t get_total_size() const { return total_size_; }
     aclError to_host(char *host_ptr) const {
         aclError ret;
@@ -99,14 +100,15 @@ class ExpertWeights {
 
 struct CountData {
     std::atomic<int> completed_processes;
-    std::atomic<int> init_flag; // 用于标记是否已初始化
+    std::atomic<int>
+        init_flag; // Used to indicate whether initialization is complete
 };
 
 class MoEWeights {
   private:
     std::vector<std::vector<ExpertWeights>> npu_weights_;
 
-    void *count_ptr_; // 共享引用计数
+    void *count_ptr_; // Shared reference counter
 
     std::string shm_name_ = "/omni_moe_weights"; // Shared memory name
     void *shm_ptr_;                              // Pointer to shared DRAM
@@ -123,13 +125,13 @@ class MoEWeights {
     void init_shared_memory(size_t shm_size);
     void replicate_to_shared_memory();
 
-    // 创建或附加共享内存
+    // Create or attach shared memory
     void *create_or_attach_shmem(const std::string &name, size_t size);
 
-    // 权重分布式通信变量
+    // Distributed communication variables for weights
     Distribution *dist_ptr_ = nullptr;
 
-    // 根据Queue_size, 分配一块显存;
+    // Allocate a block of GPU memory based on Queue_size
     void *recv_buff_;
 
   public:
@@ -145,6 +147,10 @@ class MoEWeights {
     void init_weights(
         const std::vector<std::vector<std::vector<Tensor>>> &npu_weights,
         bool init_shm);
+    // Overloaded function for testing
+    void init_weights(
+        const std::vector<std::vector<std::vector<Tensor>>> &npu_weights,
+        const std::vector<std::vector<int>> &expert_ids, bool init_shm);
     void replacement(Distribution *dist_ptr, size_t layer_idx,
                      size_t source_rank, size_t source_global_position,
                      size_t target_rank, size_t target_global_position,
@@ -158,8 +164,8 @@ class MoEWeights {
     }
     size_t getLocalExpertPositionOffset(size_t layer_id,
                                         size_t local_expert_idx) const {
-        // Rank 内部的专家位置 便宜 < layer_id*num_deployed_expert_per_rank +
-        // local_expert_idx
+        // Expert position offset within rank: layer_id *
+        // num_deployed_expert_per_rank + local_expert_idx
         size_t num_deployed_expert_per_rank = npu_weights_[0].size();
         return layer_id * num_deployed_expert_per_rank + local_expert_idx;
     }
@@ -178,7 +184,7 @@ class MoEWeights {
     std::string getShmName() const { return shm_name_; }
     void unittest_for_init_shared_memory(size_t shm_size) {
         init_shared_memory(shm_size);
-    } // 仅供Unitest调用
+    } // Only for unittest
     size_t get_expert_size();
 };
 #endif // MOEWEIGHTS_H

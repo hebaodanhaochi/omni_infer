@@ -17,7 +17,7 @@
 #     rather, experts may be replicated across multiple devices to enable parallelism or redundancy.
 
 #     Defaults to None.
-pattern_path: "../tests/patterns/placement_pattern_3d_v3_base_4devices.npy"
+pattern_path: "./tests/patterns/placement_pattern_3d_v3_base_4devices.npy"
 
 # Optimizers
 Optimizers:

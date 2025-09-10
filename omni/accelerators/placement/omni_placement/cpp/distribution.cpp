@@ -12,7 +12,7 @@ const std::map<std::string, HcclDataType> NAME2DATATYPE = {
     {"bfloat16", HCCL_DATA_TYPE_BFP16}};
 
 Distribution::Distribution(size_t rank, const char *rankTableFile) {
-    // 构建 HCCL 通信域
+    // Initialize HCCL communication domain
     std::cout << "rank TableFile is " << rankTableFile << std::endl;
     HCCLCHECK(HcclCommInitClusterInfo(rankTableFile, rank, &hcclComm_));
     HCCLCHECK(HcclGetRankId(hcclComm_, &rank_));
@@ -21,7 +21,7 @@ Distribution::Distribution(size_t rank, const char *rankTableFile) {
 Distribution::Distribution(size_t num_deploy_experts_per_rank, size_t rank,
                            size_t world_size, const char *infoStr,
                            HcclCommInitType type) {
-    // 构建 HCCL 通信域
+    // Initialize HCCL communication domain
     if (type == HcclCommInitType::RootInfoString) {
         HcclRootInfo rootInfo;
         memcpy(rootInfo.internal, infoStr, HCCL_ROOT_INFO_BYTES);
@@ -77,7 +77,7 @@ Distribution::Distribution(size_t num_deploy_experts_per_rank, size_t rank,
 }
 
 Distribution::~Distribution() {
-    // 销毁HCCL通信域
+    // Destroy HCCL communication domain
     HCCLCHECK(HcclCommDestroy(hcclComm_));
     aclrtDestroyStream(stream_);
     aclrtDestroyStream(memcopy_stream_);
@@ -287,15 +287,15 @@ void Distribution::warmup() {
 }
 
 void Distribution::printCommInfo() {
-    // 获取当前进程的秩（Rank）
+    // Get the rank of the current process
     uint32_t rank = 0;
     HCCLCHECK(HcclGetRankId(hcclComm_, &rank));
 
-    // 获取通信域的大小（Size）
+    // Get the size of the communication domain
     uint32_t size = 0;
     HCCLCHECK(HcclGetRankSize(hcclComm_, &size));
 
-    // 打印通信域信息
+    // Print communication domain information
     std::cout << "HCCL Communicator Info:\n";
     std::cout << "  Rank: " << rank << std::endl;
     std::cout << "  Size: " << size << std::endl;

@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
 #include "placement_mapping.h"
-#include <algorithm> // for std::find
+#include <algorithm> // Include for std::find
 #include <assert.h>
 #include <iostream>
 #include <string.h>
@@ -10,6 +10,8 @@
 #include <tuple>
 
 const int global_ScalarType_Int = 3;
+
+// Constructor for PlacementMapping class
 PlacementMapping::PlacementMapping(
     const std::string &placement_pattern_filename, int rank,
     int num_devices_per_host, int max_redundant_per_expert,
@@ -20,10 +22,17 @@ PlacementMapping::PlacementMapping(
       max_redundant_per_expert_(max_redundant_per_expert),
       enable_rank_round_robin_(enable_rank_round_robin) {
 
-    // init_placement_pattern
+    // Initialize placement pattern
     init_placement_pattern(placement_pattern_filename, placement_pattern_ptr,
                            placement_shape);
 
+    // Validate number of devices per host
+    if (num_devices_per_host <= 0) {
+        throw std::invalid_argument(
+            "Invalid num_devices_per_host: must be greater than 0");
+    }
+
+    // Validate world size, number of layers, and number of experts
     assert(world_size_ >= 1);
     assert(num_layers_ >= 1);
     assert(num_experts_ >= 1);
@@ -32,11 +41,13 @@ PlacementMapping::PlacementMapping(
     num_experts_per_device_ = num_experts_ / world_size_;
     assert(num_experts_per_device_ >= 1);
 
+    // Set number of deployed experts
     num_deploy_experts_ = max_num_deployed_expert;
     num_deploy_experts_per_device_ = num_deploy_experts_ / world_size_;
     assert(num_deploy_experts_ >= num_experts_);
     assert(num_deploy_experts_per_device_ >= num_experts_per_device_);
 
+    // Calculate maximum redundant experts per rank
     max_redundant_per_rank_ =
         num_deploy_experts_per_device_ - num_experts_per_device_;
     assert(max_redundant_per_rank_ >= 1);
@@ -48,37 +59,42 @@ PlacementMapping::PlacementMapping(
                get_num_layers() * get_num_experts(), sizeof(int32_t), "int32_t",
                "redundant_nums");
 
-    // Mapping更新到HBM用的Stream
+    // Create stream for updating mapping to HBM
     ACLCHECK(aclrtCreateStream(&stream_));
 
-    // Init selector
+    // Initialize selector
     init_selector(selector_ptr);
 }
 
-PlacementMapping::~PlacementMapping() { aclrtDestroyStream(stream_); }
+// Destructor for PlacementMapping class
+PlacementMapping::~PlacementMapping() {
+    // Destroy stream
+    aclrtDestroyStream(stream_);
+}
 
+// Initialize placement pattern from file or memory pointer
 void PlacementMapping::init_placement_pattern(
     const std::string &placement_pattern_filename, size_t placement_pattern_ptr,
     std::vector<int64_t> placement_shape) {
-    // 检查是否提供了文件名且指针为空
+    // Check if filename is provided and pointer is null
     bool use_file = (!placement_pattern_filename.empty() &&
                      placement_pattern_filename[0] != '\0');
     if (use_file) {
-        // 从文件加载 placement_pattern
+        // Load placement pattern from file
         placement_pattern_vector_ = load_placement_pattern_from_file(
             placement_pattern_filename.c_str());
 
-        // 根据读取的数据计算参数
+        // Calculate parameters based on loaded data
         world_size_ = placement_pattern_vector_.size();
         num_layers_ = placement_pattern_vector_[0].size();
         num_experts_ = placement_pattern_vector_[0][0].size();
 
-        // placement_pattern_ 指针设为 nullptr，因为我们直接使用 vector
+        // Set placement pattern pointer to nullptr as vector is used
         placement_pattern_ = nullptr;
         placement_pattern_dtype_ =
-            global_ScalarType_Int; // 假设文件中的数据是 int32 类型
+            global_ScalarType_Int; // Assume data in file is int32 type
     } else {
-        // 原来的方式：从内存指针构造
+        // Original method: Construct from memory pointer
         if (placement_pattern_ptr == 0) {
             throw std::invalid_argument(
                 "Both placement_pattern_ptr and "
@@ -87,20 +103,21 @@ void PlacementMapping::init_placement_pattern(
         placement_pattern_dtype_ = 3;
         placement_pattern_ = (int32_t *)placement_pattern_ptr;
 
-        // 初始化基于 placement pattern 的属性
+        // Initialize attributes based on placement pattern
         world_size_ = placement_shape[0];
         num_layers_ = placement_shape[1];
         num_experts_ = placement_shape[2];
 
-        // 转换 placement pattern tensor 为 3D vector
+        // Convert placement pattern tensor to 3D vector
         placement_pattern_vector_ = torch_tensor_to_3d_vector_int32();
     }
 }
 
-// 从文件加载 placement pattern 的辅助方法
+// Load placement pattern from file
 std::vector<std::vector<std::vector<int>>>
 PlacementMapping::load_placement_pattern_from_file(const char *filename) {
-    std::ifstream file(filename); // Open in text mode
+    // Open file in text mode
+    std::ifstream file(filename);
     if (!file.is_open()) {
         throw std::runtime_error("Failed to open placement pattern file: " +
                                  std::string(filename));
@@ -166,6 +183,7 @@ PlacementMapping::load_placement_pattern_from_file(const char *filename) {
     return pattern;
 }
 
+// Convert torch tensor to 3D vector of int32
 std::vector<std::vector<std::vector<int>>>
 PlacementMapping::torch_tensor_to_3d_vector_int32() {
     std::vector<std::vector<std::vector<int>>> result(
@@ -193,9 +211,10 @@ PlacementMapping::torch_tensor_to_3d_vector_int32() {
     return result;
 }
 
+// Get expert ID for a given layer and position
 int32_t PlacementMapping::get_position_expert_id(int32_t layer_id,
                                                  int32_t position_id) {
-    // 边界检查
+    // Boundary check
     if (layer_id < 0 || layer_id >= num_layers_) {
         throw std::out_of_range("layer_id out of range: " +
                                 std::to_string(layer_id));
@@ -205,14 +224,16 @@ int32_t PlacementMapping::get_position_expert_id(int32_t layer_id,
                                 std::to_string(get_num_deploy_experts()));
     }
 
-    // 计算三维数组的线性化偏移量
+    // Calculate linear offset for 3D array
     int64_t offset = (layer_id * get_num_deploy_experts()) + position_id;
 
     return pos_to_ep_[offset];
 }
 
+// Get redundant count for a given layer and expert
 int32_t PlacementMapping::get_redundant_count(int32_t layer_id,
                                               int32_t expert_id) {
+    // Boundary check
     if (layer_id < 0 || layer_id >= num_layers_) {
         throw std::out_of_range("layer_id out of range: " +
                                 std::to_string(layer_id));
@@ -226,30 +247,32 @@ int32_t PlacementMapping::get_redundant_count(int32_t layer_id,
     return expert_id_deployed_nums_host_[offset];
 }
 
+// Initialize mapping from deployed position to logistics ID
 void PlacementMapping::init_DeployedPositionToLogisticsIdMapping() {
+    // Resize expert_id_deployed_nums_ vector
+    expert_id_deployed_nums_.resize(get_num_layers() * get_num_experts(), 0);
 
-    expert_id_deployed_nums_host_.resize(get_num_layers() * get_num_experts(),
-                                         0);
-
+    // Resize global mapping vector
     size_t length = num_layers_ * num_deploy_experts_;
     pos_to_ep_.resize(length, -1);
 
+    // Iterate through layers, ranks, and experts
     for (int32_t layer = 0; layer < num_layers_; ++layer) {
         for (int32_t rank = 0; rank < world_size_; ++rank) {
             int32_t local_position_id = 0;
             for (int32_t expert = 0; expert < num_experts_; ++expert) {
                 if (placement_pattern_vector_[rank][layer][expert] == 1) {
-                    expert_id_deployed_nums_host_[layer * num_experts_ +
-                                                  expert]++;
-                    // 确保冗余计数不超过最大允许值
-                    assert(expert_id_deployed_nums_host_[layer * num_experts_ +
-                                                         expert] <
+                    // Increment deployed count for expert
+                    expert_id_deployed_nums_[layer * num_experts_ + expert]++;
+                    // Ensure redundant count does not exceed maximum
+                    assert(expert_id_deployed_nums_[layer * num_experts_ +
+                                                    expert] <=
                            max_redundant_per_expert_);
 
-                    // 计算全局位置ID：使用设备编号乘以每设备最大专家数作为基础偏移，再加上当前位置
+                    // Calculate global position ID
                     int32_t global_position_id_per_layer =
                         num_deploy_experts_per_device_ * rank +
-                        local_position_id; // offset + cumsum;
+                        local_position_id;
                     size_t offset = layer * num_deploy_experts_ +
                                     global_position_id_per_layer;
 
@@ -263,6 +286,7 @@ void PlacementMapping::init_DeployedPositionToLogisticsIdMapping() {
     }
 }
 
+// Check if position is consistent with expert ID
 bool PlacementMapping::checkPositionIsConsistency(size_t layer_id,
                                                   size_t global_position,
                                                   int expert_id) {
@@ -281,9 +305,9 @@ bool PlacementMapping::checkPositionIsConsistency(size_t layer_id,
     }
 }
 
+// Check if update operation is valid
 bool PlacementMapping::checkUpdateIsValied(size_t layer_id, int expert_id,
                                            int ops) {
-    // 判断更新是否符合
     if (expert_id == -1)
         throw std::runtime_error("[Error]-rank[" + std::to_string(rank_) +
                                  "]  checkUpdateIsValied");
@@ -310,26 +334,23 @@ void PlacementMapping::update_pos_to_ep(int layer_id, int offset,
     pos_to_ep_[offset] = expert_id;
 }
 
+// Get global position offset
 int PlacementMapping::getGlobalPositionOffset(
     int layer_id, int global_position_id_this_layer) {
     return layer_id * num_deploy_experts_ + global_position_id_this_layer;
 }
 
+// Initialize selector
 void PlacementMapping::init_selector(size_t selector_ptr) {
-    size_t size;
-    if (enable_rank_round_robin_) {
-        size = num_layers_ * num_experts_;
-    } else {
-        size = num_layers_ * get_max_redundant_per_expert() * num_experts_;
-    }
-
-    selector_host_.resize(size, 0);
-    selector_ = Tensor((uint64_t)selector_ptr, size, sizeof(int32_t), "int32_t",
-                       "selector");
+    // Resize selector host vector
+    selector_host_.resize(num_layers_ * num_experts_, 0);
+    selector_ = Tensor((uint64_t)selector_ptr, num_layers_ * num_experts_,
+                       sizeof(int32_t), "int32_t", "selector");
     std::vector<bool> tmp(num_layers_, true);
     update_selector(tmp);
 }
 
+// Update selector for a specific layer
 void PlacementMapping::update_selector_layer(
     int layer_id, std::vector<int> finish_table,
     std::vector<std::vector<int32_t>> same_host_candidates,
@@ -337,12 +358,14 @@ void PlacementMapping::update_selector_layer(
     size_t position_offset = layer_id * this->num_deploy_experts_;
     size_t logits_offset = layer_id * this->num_experts_;
 
+    // Clear finish table and candidate vectors
     for (int i = 0; i < num_experts_; ++i) {
         finish_table[i] = 0;
         same_host_candidates[i].clear();
         distant_candidates[i].clear();
     }
 
+    // Iterate through positions
     for (int pos_id = 0; pos_id < num_deploy_experts_; ++pos_id) {
 
         int logit_expert_id = pos_to_ep_[position_offset + pos_id];
@@ -350,12 +373,14 @@ void PlacementMapping::update_selector_layer(
         if (logit_expert_id == -1)
             continue;
 
+        // Handle case with single redundant expert
         if (get_redundant_count(layer_id, logit_expert_id) == 1) {
             selector_host_[logit_expert_id + logits_offset] = pos_id;
             finish_table[logit_expert_id] = true;
             continue;
         }
 
+        // Calculate physical device and host
         int phy_device = pos_id / num_deploy_experts_per_device_;
         int phy_host = phy_device / num_devices_per_host_;
         int rank_host = rank_ / num_devices_per_host_;
@@ -363,6 +388,7 @@ void PlacementMapping::update_selector_layer(
         if (finish_table[logit_expert_id] == 2)
             continue;
 
+        // Update selector based on device and host
         if (phy_device == rank_) {
             selector_host_[logit_expert_id + logits_offset] = pos_id;
             finish_table[logit_expert_id] = 2;
@@ -407,18 +433,20 @@ void PlacementMapping::update_selector_layer(int layer_id) {
 }
 
 void PlacementMapping::update_selector(std::vector<bool> is_layer_update) {
-
+    // Initialize finish table and candidate vectors
     std::vector<int> finish_table(num_experts_, 0);
     std::vector<std::vector<int32_t>> same_host_candidates(
         num_experts_, std::vector<int32_t>());
     std::vector<std::vector<int32_t>> distant_candidates(
         num_experts_, std::vector<int32_t>());
 
+    // Reserve space for candidate vectors
     for (int i = 0; i < num_experts_; ++i) {
         same_host_candidates[i].reserve(max_redundant_per_expert_);
         distant_candidates[i].reserve(max_redundant_per_expert_);
     }
 
+    // Update selector for each layer
     for (int layer_id = 0; layer_id < num_layers_; ++layer_id) {
         if (is_layer_update[layer_id])
             if (enable_rank_round_robin_) {
@@ -429,6 +457,7 @@ void PlacementMapping::update_selector(std::vector<bool> is_layer_update) {
             }
     }
 
+    // Copy selector data to device
     selector_.to_device(selector_host_.data(), stream_);
     expert_id_deployed_nums_.to_device(expert_id_deployed_nums_host_.data(),
                                        stream_);

@@ -23,34 +23,26 @@
 #include <sstream>
 
 std::string getTimestamp() {
-    // 获取当前时间点
+    // Get current time point
     auto now = std::chrono::system_clock::now();
 
-    // 转换为 time_t（秒级精度）和本地时间结构体 std::tm
+    // Convert to time_t (second precision) and local time structure std::tm
     auto time = std::chrono::system_clock::to_time_t(now);
     std::tm localTime = *std::localtime(&time);
 
-    // 提取毫秒或微秒部分
+    // Extract microseconds part
     auto since_epoch = now.time_since_epoch();
-    // auto ms =
-    // std::chrono::duration_cast<std::chrono::milliseconds>(since_epoch) %
-    // 1000;
-    // // 毫秒
     auto us =
         std::chrono::duration_cast<std::chrono::microseconds>(since_epoch) %
-        1000000; // 微秒
+        1000000; // Microseconds
 
-    // 格式化输出
+    // Format output
     std::ostringstream oss;
-    oss << "[" << std::put_time(&localTime, "%T"); // 先输出 "HH:MM:SS"
-
-    // 追加毫秒或微秒
-    // oss << ":" << std::setfill('0') << std::setw(3) << ms.count() << "] "; //
-    // 毫秒版
+    oss << "[" << std::put_time(&localTime, "%T"); // Output "HH:MM:SS" first
     oss << ":" << std::setfill('0') << std::setw(6) << us.count()
-        << "] "; // 微秒版
+        << "] "; // Append microseconds
 
-    return oss.str(); // 返回 "HH:MM:SS:ms" 或 "HH:MM:SS:us"
+    return oss.str(); // Return "HH:MM:SS:us"
 }
 
 struct TimeTracker {
@@ -64,7 +56,7 @@ struct TimeTracker {
             std::chrono::duration_cast<std::chrono::milliseconds>(duration)
                 .count();
 
-        if (ms >= 1) { // 仅打印超过1ms的耗时
+        if (ms >= 1) { // Only print durations exceeding 1ms
             std::cout << getTimestamp() << "[elapse warn] " << tag << ": " << ms
                       << "ms\n";
         }
@@ -92,14 +84,12 @@ namespace py = pybind11;
  *
  * @param rank Global device ID
  * @param world_size Number of devices in the world
+ * @param hccl_comm_world_size Size of HCCL communication world
  * @param num_devices_per_host Number of devices per host
  * @param activations Pointer to ClusterActivation object
- * @param expert_mapping_ptr Pointer to expert mapping data
- * @param shape Shape of expert mapping data
- * @param dtype Data type of expert mapping data
- * @param placement_pattern_ptr Pointer to placement pattern data
- * @param placement_shape Shape of placement pattern data
- * @param placement_dtype Data type of placement pattern data
+ * @param placement_mapping Pointer to PlacementMapping object
+ * @param root_info Pointer to root info data
+ * @param enable_dynamic Flag to enable dynamic placement
  *
  * Calls initialize_components immediately and starts a separate thread to check
  * shared memory weights
@@ -117,14 +107,13 @@ Placement::Placement(int rank, int world_size, int hccl_comm_world_size,
     initialize_components(root_info);
     activations_->set_params(num_experts_);
     is_layer_update.resize(num_layers_, false);
-
-    // Start a separate thread to check shared memory weights
-    // start_thread(); // 快速验证
-    // Shm is instead of HCCL, No need to check weights is ready or not!
-    // init_thread_ = std::thread(&Placement::check_shm_weights, this);
-    // init_thread_.detach();
 }
 
+/**
+ * Initialize components for Placement
+ *
+ * @param root_info Pointer to root info data
+ */
 void Placement::initialize_components(char *root_info) {
     num_layers_ = mapping_->get_num_layers();
     num_experts_ = mapping_->get_num_experts();
@@ -170,9 +159,18 @@ Placement::Placement(int rank, int world_size, int num_devices_per_host,
 
     // Start a separate thread to check shared memory weights
     init_thread_ = std::thread(&Placement::check_shm_weights, this);
-    // init_thread_.detach();
 }
 
+/**
+ * Initialize components for Placement
+ *
+ * @param expert_mapping_ptr Pointer to expert mapping data
+ * @param shape Shape of expert mapping data
+ * @param dtype Data type of expert mapping data
+ * @param placement_pattern_ptr Pointer to placement pattern data
+ * @param placement_shape Shape of placement pattern data
+ * @param placement_dtype Data type of placement pattern data
+ */
 void Placement::initialize_components(size_t expert_mapping_ptr,
                                       std::vector<int64_t> shape, int dtype,
                                       size_t placement_pattern_ptr,
@@ -196,9 +194,88 @@ void Placement::initialize_components(size_t expert_mapping_ptr,
     optimizer_ = new PlacementOptimizer(mapping_, activations_);
 }
 
+/**
+ * Constructor for Placement class with additional parameters
+ *
+ * @param rank Global device ID
+ * @param world_size Number of devices in the world
+ * @param num_devices_per_host Number of devices per host
+ * @param activations Pointer to ClusterActivation object
+ * @param expert_mapping_ptr Pointer to expert mapping data
+ * @param expert_shape Shape of expert mapping data
+ * @param expert_dtype Data type of expert mapping data
+ * @param placement_pattern_ptr Pointer to placement pattern data
+ * @param placement_shape Shape of placement pattern data
+ * @param placement_dtype Data type of placement pattern data
+ * @param max_redundant_per_expert Maximum redundancy per expert
+ * @param max_num_deployed_expert Maximum number of deployed experts
+ * @param custom_moe_weights Pointer to custom MoEWeights object
+ */
+Placement::Placement(int rank, int world_size, int num_devices_per_host,
+                     ClusterActivation *activations, size_t selector_ptr,
+                     std::vector<int64_t> expert_shape, int expert_dtype,
+                     size_t placement_pattern_ptr,
+                     std::vector<int64_t> placement_shape, int placement_dtype,
+                     int max_redundant_per_expert, int max_num_deployed_expert,
+                     MoEWeights *custom_moe_weights)
+    : rank_(rank), world_size_(world_size),
+      num_devices_per_host_(num_devices_per_host), activations_(activations) {
+
+    // Initialize components with new parameters
+    initialize_components(selector_ptr, placement_shape, placement_dtype,
+                          placement_pattern_ptr, max_redundant_per_expert,
+                          max_num_deployed_expert, custom_moe_weights);
+
+    // Start a thread to check shared memory weights
+    init_thread_ = std::thread(&Placement::check_shm_weights, this);
+}
+
+/**
+ * Initialize components for Placement with additional parameters
+ *
+ * @param selector_ptr Pointer to selector data (used as expert_mapping_ptr)
+ * @param placement_shape Shape of placement pattern data
+ * @param placement_dtype Data type of placement pattern data
+ * @param placement_pattern_ptr Pointer to placement pattern data
+ * @param max_redundant_per_expert Maximum redundancy per expert
+ * @param max_num_deployed_expert Maximum number of deployed experts
+ * @param custom_moe_weights Pointer to custom MoEWeights object
+ */
+void Placement::initialize_components(size_t selector_ptr,
+                                      std::vector<int64_t> placement_shape,
+                                      int placement_dtype,
+                                      size_t placement_pattern_ptr,
+                                      int max_redundant_per_expert,
+                                      int max_num_deployed_expert,
+                                      MoEWeights *custom_moe_weights) {
+
+    assert(placement_shape.size() == 3);
+
+    // Create PlacementMapping with correct max_redundant_per_expert and
+    // max_num_deployed_expert
+    mapping_ = new PlacementMapping(
+        "", rank_, num_devices_per_host_, max_redundant_per_expert,
+        max_num_deployed_expert, placement_pattern_ptr, placement_shape,
+        selector_ptr);
+
+    num_layers_ = mapping_->get_num_layers();
+    num_experts_ = mapping_->get_num_experts();
+    num_deploy_experts_ = mapping_->get_num_deploy_experts();
+    num_deploy_experts_per_rank_ = num_deploy_experts_ / world_size_;
+
+    if (custom_moe_weights) {
+        moe_weight_ = custom_moe_weights;
+    } else {
+        moe_weight_ = new MoEWeights(num_deploy_experts_, world_size_);
+    }
+    optimizer_ = new PlacementOptimizer(mapping_, activations_);
+}
+
+/**
+ * Check shared memory weights periodically
+ */
 void Placement::check_shm_weights() {
-    std::cout << "check_shm_weights start success." << std::endl;
-    while (!should_stop_init_) { // 使用标志控制退出
+    while (!should_stop_init_) { // Use flag to control exit
         if (moe_weight_ && moe_weight_->isShmInitialized()) {
             start_thread();
             break;
@@ -208,23 +285,32 @@ void Placement::check_shm_weights() {
     }
 }
 
+/**
+ * Destructor for Placement class
+ */
 Placement::~Placement() {
     stop_thread();
     delete moe_weight_;
-    // delete mapping_;
     delete optimizer_;
-    // delete activations_;
     delete dist_ptr_;
 }
 
-// 等待合适的时机等待专家权重替换
+/**
+ * Wait for an appropriate time before moving weights to new positions
+ */
 void quiesce() {
-    // wait 5s before move weights to new postion
+    // Wait 5 seconds before moving weights to new position
     std::this_thread::sleep_for(std::chrono::seconds(5));
 
-    // TODO: triger by vLLM when token finish
+    // TODO: Trigger by vLLM when token processing finishes
 }
 
+/**
+ * Convert ChangeInstruction to string for logging
+ *
+ * @param instruction ChangeInstruction object to convert
+ * @return String representation of the instruction
+ */
 std::string convertInstructionToString(ChangeInstruction instruction) {
     std::string result =
         "layer_idx: " + std::to_string(instruction.layer_idx) +
@@ -507,7 +593,7 @@ void Placement::placement_manager(aclrtContext currentContext) {
     aclrtStream stream;
     ACLCHECK(aclrtCreateStream(&stream));
 
-    // 设置Stream
+    // Set stream
     MoEWeights *moe_weights = get_moe_weights();
     Distribution *dist_ptr = get_distribution();
     dist_ptr->set_stream(stream);
@@ -515,25 +601,26 @@ void Placement::placement_manager(aclrtContext currentContext) {
     if (enable_dynamic_ && !is_redundant_share_expert_rank()) {
         while (!moe_weight_->isHbmInitialized()) {
             std::this_thread::sleep_for(
-                std::chrono::seconds(1)); // Run every 1 seconds
+                std::chrono::seconds(1)); // Run every 1 second
         }
         size_t expert_size =
-            moe_weight_->get_expert_size(); // 根据QueueSize 预分配 接受buffs
+            moe_weight_->get_expert_size(); // Pre-allocate receive buffers
+                                            // based on queue size
 
         dist_ptr->allocate_recv_buffs(expert_size);
         dist_ptr->init_hccl_buffs(moe_weight_->get_expert_itemnum());
     }
 
-    // 获取更新的 Mapping
+    // Get updated mapping
     PlacementMapping *mapping = get_mapping();
 
     std::cout << "placement worker thread started\n";
 
     size_t dump_count = 0;
-    size_t collect_times = 60; // 6 mins  to collect information
+    size_t collect_times = 60; // 6 minutes to collect information
 
     activations_->collect(dist_ptr,
-                          stream); // update the last & delta activation
+                          stream); // Update the last and delta activation
 
     while (!should_stop_) {
         dump_count++;
@@ -545,9 +632,9 @@ void Placement::placement_manager(aclrtContext currentContext) {
         }
 
         std::string log_info = "";
-        // 构建下发交换队列
+        // Build exchange queue
         std::vector<ChangeInstruction>
-            changeInstructions; // all rank total instructions
+            changeInstructions; // All rank total instructions
         std::vector<ChangeInstruction> changeInstructions_this_rank;
 
         changeInstructions = optimizer_->optimize();
@@ -571,9 +658,12 @@ void Placement::placement_manager(aclrtContext currentContext) {
 
     dist_ptr->release_recv_buffs();
     aclrtDestroyStream(stream);
-    std::cout << "placement worker thread stoped\n";
+    std::cout << "placement worker thread stopped\n";
 }
 
+/**
+ * Start the worker thread for placement management
+ */
 void Placement::start_thread() {
     if (!worker_thread_.joinable()) {
         should_stop_ = false;
@@ -584,8 +674,11 @@ void Placement::start_thread() {
     }
 }
 
+/**
+ * Stop the worker and initialization threads
+ */
 void Placement::stop_thread() {
-    should_stop_init_ = true; // 通知 init_thread_ 退出
+    should_stop_init_ = true; // Notify init_thread_ to exit
     should_stop_ = true;
     std::this_thread::sleep_for(std::chrono::seconds(1));
 
@@ -594,10 +687,15 @@ void Placement::stop_thread() {
     }
 
     if (init_thread_.joinable()) {
-        init_thread_.join(); // 等待初始化线程完成
+        init_thread_.join(); // Wait for initialization thread to complete
     }
 }
 
+/**
+ * Perform placement optimization
+ *
+ * @param placement Reference to Placement object
+ */
 void do_placement_optimizer(Placement &placement) {
     if (!placement.buf_ready_flag_.load())
         return;
@@ -616,8 +714,14 @@ void do_placement_optimizer(Placement &placement) {
         std::cout << "[handle ins][err] buf ready flag error 3." << "\n";
 }
 
+/**
+ * Get HCCL root info as bytes
+ *
+ * @return pybind11::bytes containing HCCL root info
+ */
 pybind11::bytes GetPDRootInfo() {
-    // 获取root节点，root节点用户可指定，并非只可以设置为0节点
+    // Get root node info; root node can be user-specified, not limited to node
+    // 0
     char *pRootInfo = new char[HCCL_ROOT_INFO_BYTES];
     for (uint32_t i = 0; i < HCCL_ROOT_INFO_BYTES; i++) {
         pRootInfo[i] = 0;
@@ -632,17 +736,17 @@ pybind11::bytes GetPDRootInfo() {
 PYBIND11_MODULE(omni_placement, m) {
     m.doc() = "MoE weights management with shared memory";
 
-    // 绑定 ut_memcpy_fun 函数
+    // Bind utility functions
     m.def("set_ut_memcpy_fun", &set_ut_memcpy_fun,
-          "Set the UT memcpy function");
+          "Set the unit test memcpy function");
     m.def("unset_ut_memcpy_fun", &unset_ut_memcpy_fun,
-          "Unset the UT memcpy function");
+          "Unset the unit test memcpy function");
 
     m.def("do_placement_optimizer", &do_placement_optimizer,
           py::arg("placement"));
-    m.def("get_pd_rootinfo", &GetPDRootInfo, "get_pd_rootinfo");
+    m.def("get_pd_rootinfo", &GetPDRootInfo, "Get HCCL root info");
 
-    // 1. 绑定 PlacementMapping 类
+    // Bind PlacementMapping class
     py::class_<PlacementMapping>(m, "PlacementMapping")
         .def(py::init<const std::string &, int, int, int, int, size_t,
                       std::vector<int64_t>, size_t, bool, size_t>(),
@@ -652,9 +756,8 @@ PYBIND11_MODULE(omni_placement, m) {
              py::arg("enable_rank_round_robin"),
              py::arg("num_redundant_per_expert"));
 
-    // 3. 绑定 MoEWeights 类
+    // Bind MoEWeights class
     py::class_<MoEWeights>(m, "MoEWeights")
-        // 根据 moe_weights.h 文件修改了 构造函数的入参
         .def(py::init<size_t>(), py::arg("num_experts"))
         .def(py::init<size_t, size_t>(), py::arg("num_experts"),
              py::arg("world_size"))
@@ -664,10 +767,14 @@ PYBIND11_MODULE(omni_placement, m) {
              py::arg("num_experts"), py::arg("rank"), py::arg("world_size"),
              py::arg("rankTableFile"))
         .def("isShmInitialized", &MoEWeights::isShmInitialized)
-        .def("init_weights", &MoEWeights::init_weights, py::arg("npu_weights"),
-             py::arg("init_shm"), "Initialize with NPU weights");
+        .def("init_weights",
+             py::overload_cast<
+                 const std::vector<std::vector<std::vector<Tensor>>> &, bool>(
+                 &MoEWeights::init_weights),
+             py::arg("npu_weights"), py::arg("init_shm"),
+             "Initialize with NPU weights");
 
-    // 4. 绑定 Placement 类
+    // Bind Placement class
     py::class_<Placement>(m, "Placement")
         .def(py::init<>())
         .def(py::init<int, int, int, int, ClusterActivation *,
@@ -688,19 +795,20 @@ PYBIND11_MODULE(omni_placement, m) {
              py::return_value_policy::reference)
         .def("start_thread", &Placement::start_thread, "");
 
+    // Bind Tensor class
     py::class_<Tensor>(m, "Tensor")
-        .def(py::init<uint64_t, size_t, size_t,
-                      const std::string &>(), // 按实际构造函数参数补全
+        .def(py::init<uint64_t, size_t, size_t, const std::string &>(),
              py::arg("data_ptr"), py::arg("length"), py::arg("element_size"),
              py::arg("name"))
         .def(py::init<uint64_t, size_t, size_t, const std::string &,
-                      const std::string &>(), // 按实际构造函数参数补全
+                      const std::string &>(),
              py::arg("data_ptr"), py::arg("length"), py::arg("element_size"),
              py::arg("dtype"), py::arg("name"));
 
+    // Bind ClusterActivation class
     py::class_<ClusterActivation>(m, "ClusterActivation")
         .def(py::init<Tensor, int64_t, size_t, size_t, int, size_t, size_t,
-                      size_t>(), // 按实际构造函数参数补全
+                      size_t>(),
              py::arg("npu_count"), py::arg("max_activation_count"),
              py::arg("layer"), py::arg("num_expert"), py::arg("window_size"),
              py::arg("world_size"), py::arg("hccl_comm_world_size"),

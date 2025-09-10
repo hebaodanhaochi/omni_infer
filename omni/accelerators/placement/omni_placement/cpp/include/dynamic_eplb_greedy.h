@@ -6,12 +6,14 @@
 #ifndef DYNAMIC_EPLB_GREEDY_H
 #define DYNAMIC_EPLB_GREEDY_H
 
-#include "expert_load_balancer.h"
-#include <algorithm>
 #include <assert.h>
+
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <vector>
+
+#include "expert_load_balancer.h"
 
 class LogitExpertInformation {
   private:
@@ -41,15 +43,16 @@ class LogitExpertInformation {
         }
     }
 
-    // step1. 平均一份
-    // step2. 原来各份合并出新增的这一份
-    // step3. 计算原来各份减少多少
+    // Step 1: Distribute evenly
+    // Step 2: Merge existing shares to create a new share
+    // Step 3: Calculate reduction for existing shares
     void update() {
         int value = getActivateValue();
-        int update_value = value / activated_values.size(); // 新增均分
+        int update_value =
+            value / activated_values.size(); // Evenly distribute new value
         if (activated_values.size() <= 1)
             throw std::runtime_error(
-                "Invalid activated_values.size() is less than 2 , could split");
+                "Invalid activated_values.size() is less than 2, cannot split");
         int decrease = update_value / (activated_values.size() - 1);
         update_value = 0;
         for (size_t idx = 0; idx < activated_values.size() - 1; ++idx) {
@@ -65,7 +68,7 @@ class LogitExpertInformation {
     }
 
     void update(int value) {
-        // 把value均分到剩下的冗余专家
+        // Distribute value evenly among remaining redundant experts
         int update_value = value / activated_values.size();
         for (size_t idx = 0; idx < activated_values.size(); ++idx) {
             activated_values[idx] = activated_values[idx] + update_value;
@@ -108,7 +111,7 @@ class LogitExpertInformation {
     int getActivateValue(int global_position_id) {
         int idx = find_position(global_position_id);
         if (idx == -1) {
-            throw std::runtime_error("this logit expert is not deployed on "
+            throw std::runtime_error("This logit expert is not deployed on "
                                      "global_position_per_layer[" +
                                      std::to_string(global_position_id) + "]");
         }
@@ -139,7 +142,7 @@ class RankActivateInformation {
   private:
     std::vector<int> deployed_to_logits_mapping_;
     int rank_;
-    std::vector<int> pos_activations_; // 该卡的当前负载
+    std::vector<int> pos_activations_; // Current load of this rank
   public:
     RankActivateInformation(int rank, int num_deployed_experts_per_rank) {
         deployed_to_logits_mapping_.resize(num_deployed_experts_per_rank, -1);
@@ -193,10 +196,11 @@ class GreedyExpertLoadBalancer {
     int expert_redundant_limit_;
     int rank_;
     std::vector<LogitExpertInformation *>
-        logit_expert_info_ptrs_; // 所有layer的逻辑专家部署以及激活信息
+        logit_expert_info_ptrs_; // Logical expert deployment and activation
+                                 // info for all layers
     std::vector<RankActivateInformation *>
-        rankinfo_ptrs_; // 所有layer的各个Rank的激活信息
-    float alpha_ = 0.6; // 0.6; // activation 保留速率
+        rankinfo_ptrs_; // Activation info for each rank across all layers
+    float alpha_ = 0.6; // Activation retention rate
     void init_infomation(int layer_id, const std::vector<int> &placement,
                          const std::vector<int64_t> &activations);
     float getUnbalancedRatio(const std::vector<int> &all_ranks_values);

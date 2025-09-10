@@ -92,6 +92,16 @@ class PlacementOptimizer {
     ~PlacementOptimizer();
 
     std::vector<ChangeInstruction> optimize();
+
+    /**
+     * @brief Optimizes expert placement with provided placement and activation
+     * data.
+     *
+     * @param placement The placement vector.
+     * @param activations The activation vector.
+     * @return std::vector<ChangeInstruction> Vector of optimization change
+     * instructions.
+     */
     std::vector<ChangeInstruction> optimize(std::vector<int> placement,
                                             std::vector<int64_t> activations);
 

@@ -77,7 +77,8 @@ void GreedyExpertLoadBalancer::init_infomation(
         return;
     }
 
-    // 输入的 激活值是0 的清空， 不进行已有的激活值累加更新
+    // If the input activation values are 0, clear them and do not perform
+    // cumulative update of existing activation values
     if (ratio == 1)
         return;
     reset_infomation();
@@ -166,14 +167,15 @@ RankActivateInformation *GreedyExpertLoadBalancer::getTheLowestOffloadRank(
 std::vector<ChangeInstruction>
 GreedyExpertLoadBalancer::generate_remove_instructions_per_layer(
     int layer_id, int bestEP_value) {
-    // 每次取负载最高的Rank， 且该Rank还没完成
+    // Each time, take the rank with the highest load, and the rank is not yet
+    // completed
     std::vector<int> exclude_ranks;
     std::vector<ChangeInstruction> instructions;
     while (true) {
         RankActivateInformation *thehighestrank = getTheHighestOffloadRank(
             layer_id,
-            exclude_ranks); // exclude_ranks
-                            // 会把大于bestEP_value的rank都处理一次
+            exclude_ranks); // exclude_ranks will process all ranks greater than
+                            // bestEP_value once
         if (thehighestrank->get_value() <= bestEP_value)
             break;
         for (int position_id = 0;
@@ -229,8 +231,12 @@ GreedyExpertLoadBalancer::generate_remove_instructions_per_layer(
         if (thehighestrank->get_value() > bestEP_value)
             exclude_ranks.emplace_back(
                 thehighestrank
-                    ->get_rank_id()); // 移除后大于均值，则不再考虑移除其上面的冗余专家；
-                                      // 小于均值，有可能其他卡冗余移除，从而提高该卡负载
+                    ->get_rank_id()); // After removal, if greater than the
+                                      // average, no longer consider removing
+                                      // redundant experts on it; if less than
+                                      // the average, it is possible that
+                                      // redundant removals from other cards
+                                      // increase the load on this card
     }
 
     return instructions;
@@ -294,11 +300,11 @@ GreedyExpertLoadBalancer::optimizeTheHighestOffload(int layer_id) {
                 }
 
                 // Add
-                // target rank 支持被覆盖
+                // target rank supports being overwritten
                 if (t_expert_id != -1 &&
                     !getLogitExpertInfo(layer_id, t_expert_id)->is_redundant())
                     continue;
-                // 当前expert没有超出冗余数量限制
+                // The current expert has not exceeded the redundant count limit
                 if (s_expert_info->getNumRedundants() > expert_redundant_limit_)
                     continue;
                 temptAllRanksValue = allRanksValue;
@@ -393,7 +399,7 @@ GreedyExpertLoadBalancer::optimizeTheLowestOffload(int layer_id) {
                 int s_value = thelowestrank->get_value(s_position_idx);
                 int t_value = t_rank_info->get_value(t_position_idx);
                 if (t_value < s_value)
-                    continue; // 换了负载劣化，跳过
+                    continue; // If the load deteriorates after swap, skip
                 temptAllRanksValue[thelowestrank->get_rank_id()] =
                     temptAllRanksValue[thelowestrank->get_rank_id()] - s_value +
                     t_value;
@@ -482,7 +488,8 @@ void GreedyExpertLoadBalancer::update(ChangeInstruction instruction) {
             instruction.target_global_position);
 
         logit_expert_infos->remove(instruction.target_global_position);
-        logit_expert_infos->update(decrease_value); // 均分减少的激活量
+        logit_expert_infos->update(
+            decrease_value); // Evenly distribute the reduced activation amount
         RankActivateInformation *rank_info_ptr =
             getRankInfos(instruction.layer_idx, instruction.target_rank);
         int local_position_idx =
@@ -512,8 +519,9 @@ void GreedyExpertLoadBalancer::update(ChangeInstruction instruction) {
         LogitExpertInformation *s_logit_expert_infos = getLogitExpertInfo(
             instruction.layer_idx, instruction.source_expert_id);
         s_logit_expert_infos->update(instruction.target_global_position, 0,
-                                     0); // 新增一个位置
-        s_logit_expert_infos->update();  // 均分激活信息
+                                     0); // Add a new position
+        s_logit_expert_infos
+            ->update(); // Evenly distribute activation information
 
         std::vector<int> s_ranks = s_logit_expert_infos->getRedundantRanks(
             num_deployed_experts_per_rank_);
@@ -541,9 +549,11 @@ void GreedyExpertLoadBalancer::update(ChangeInstruction instruction) {
                 t_logit_expert_infos->getActivateValue(
                     instruction.target_global_position);
             t_logit_expert_infos->remove(
-                instruction.target_global_position); // 删除
+                instruction.target_global_position); // Delete
             t_logit_expert_infos->update(
-                t_expert_value_per_position_before_delete); // 更新到剩余位置
+                t_expert_value_per_position_before_delete); // Update to
+                                                            // remaining
+                                                            // positions
 
             std::vector<int> t_ranks = t_logit_expert_infos->getRedundantRanks(
                 num_deployed_experts_per_rank_);

@@ -19,6 +19,7 @@ class TestExpertActivation(unittest.TestCase):
         rank = 0
         world_size = 4
         num_deployed_experts = 320//world_size
+        max_activation_count = 1000
         self.test_dump_dir = "./test_dump_dir"
 
         self.npu_activation_count = torch.zeros(
@@ -31,7 +32,8 @@ class TestExpertActivation(unittest.TestCase):
             world_size,
             num_layers,
             num_deployed_experts,
-            self.npu_activation_count
+            self.npu_activation_count,
+            max_activation_count
         )
 
     def tearDown(self):
@@ -60,6 +62,7 @@ class TestExpertActivationMultiRank(unittest.TestCase):
             print(rank)
             num_layers = 58
             num_deployed_experts = 4
+            max_activation_count = 1000
             npu_activation_count = torch.zeros(
                 (num_layers, num_deployed_experts),
                 device=f"npu:{rank}",
@@ -71,7 +74,8 @@ class TestExpertActivationMultiRank(unittest.TestCase):
                 self.world_size,
                 num_layers,
                 num_deployed_experts,
-                npu_activation_count
+                npu_activation_count,
+                max_activation_count
             )
 
             cluster_activation.setDumpDir(self.test_dump_dir)

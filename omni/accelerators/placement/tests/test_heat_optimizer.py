@@ -10,12 +10,16 @@ import os
 import random
 from unittest.mock import MagicMock, patch
 import time
-from ..omni_placement.cluster_status import ClusterStatus
-from ..omni_placement.expert_mapping import ExpertMapping
-from ..omni_placement.optim.heat_optimizer import HEAT_ExpertsBalancer
+import yaml
 import warnings
 from pathlib import Path
 import random
+import tempfile
+
+from omni_planner.cluster_status import ClusterStatus
+from omni_planner.expert_mapping import ExpertMapping
+from omni_planner.optim.heat_optimizer import HEAT_ExpertsBalancer
+from omni_planner.config import Config
 
 def _convert_pattern_path(path: str) -> str:
     # Check if the path is a relative path
@@ -34,24 +38,48 @@ warnings.filterwarnings('ignore')
 device = 'cpu'
 class TestTokenBalance(unittest.TestCase):
     def setUp(self):
-        self.path = '../patterns/DSV3_SupRXFlex_+15_58_MoELayers_64_dies_32_devices.npy'
-        self.path2 = '../patterns/DSV3_SupRXFlex_+15_58_MoELayers_64_dies_32_devices.npy'
+        self.temp_dir = tempfile.TemporaryDirectory()
+        
+        # self.path2 = '../patterns/DSV3_SupRXFlex_+15_58_MoELayers_64_dies_32_devices.npy'
 
-        # 策略 1
-        self.path2  = _convert_pattern_path(self.path2)
-        expert_placement2 = np.load(self.path2).astype(np.int32)
-        self.placement_pattern2 = torch.tensor(expert_placement2, dtype=torch.int64, device=device)
-        print('Testing....shape of ',self.placement_pattern2.shape)
-        expert_mapping2 = ExpertMapping(self.path2, device)
-        self.cluster_status2 = ClusterStatus(config=None, expert_mapping=expert_mapping2)
+        # # 策略 1
+        # self.path2  = _convert_pattern_path(self.path2)
+        self.pattern_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),"patterns/DSV3_SupR_+1_58_MoELayers_128_dies_64_devices.npy")
+        expert_placement = np.load(self.pattern_path).astype(np.int32)
+        self.placement_pattern = torch.tensor(expert_placement, dtype=torch.int64, device=device)
+        print('Testing....shape of ',self.placement_pattern.shape)
+
+        # 新增：创建临时 YAML 文件，写入配置（至少包括 pattern_path）
+        self.config_yaml_file = os.path.join(self.temp_dir.name, "config.yaml")
+        config_data = {
+            'pattern_path': self.pattern_path,  # 必须的 pattern_path
+            # 可以添加其他配置，如果测试需要，例如：
+            # 'max_redundant_per_expert': 2,
+            # 'max_redundant_per_rank': 1,
+        }
+        with open(self.config_yaml_file, 'w', encoding='utf-8') as f:
+            yaml.safe_dump(config_data, f)
+
+        # 新增：创建 Config 对象
+        self.config = Config(self.config_yaml_file)
+
+        # 初始化 ExpertMapping 实例
+        self.expert_mapping = ExpertMapping(
+            config=self.config,
+            device="npu",
+            rank=0,
+            num_devices_per_host=8
+        )
+        
+        self.cluster_status = ClusterStatus(config=None, expert_mapping=self.expert_mapping)
         # 创建一个TokenBalance实例用于测试
-        self.optimizer_DEVSPEC = HEAT_ExpertsBalancer(self.cluster_status2, rank=0,   num_device_per_host=8)
+        self.optimizer_DEVSPEC = HEAT_ExpertsBalancer(self.cluster_status, rank=0,   num_device_per_host=8)
 
 
 
     def test_expert_mapping_initialization_DEVSPEC(self):
             """测试 placement_pattern 是否正确初始化"""
-            self.assertTrue(torch.equal(self.optimizer_DEVSPEC.placement_pattern, self.placement_pattern2),
+            self.assertTrue(torch.equal(self.optimizer_DEVSPEC.placement_pattern, self.placement_pattern),
                             "Optimizer_DEVSPEC 的 placement_pattern 初始化不正确")
 
 
@@ -116,9 +144,9 @@ class TestTokenBalance(unittest.TestCase):
         # 设置测试参数
         device =  "cpu"
         topk = 4
-        layer_id_moe = torch.randint(0, self.placement_pattern2.shape[1], (1,)).item()
+        layer_id_moe = torch.randint(0, self.placement_pattern.shape[1], (1,)).item()
         input_token = torch.randint(0, 1000, (1, 10), device=device)
-        origin_topk = torch.randint(-1, self.placement_pattern2.shape[2], (1, topk), device=device)
+        origin_topk = torch.randint(-1, self.placement_pattern.shape[2], (1, topk), device=device)
         token_expert_scores = torch.rand((1, 10, topk), device=device)
 
         # 调用优化函数
@@ -135,9 +163,9 @@ class TestTokenBalance(unittest.TestCase):
         # 设置测试参数
         device =  "cpu"
         topk = 4
-        layer_id_moe = torch.randint(0, self.placement_pattern2.shape[1], (1,)).item()
+        layer_id_moe = torch.randint(0, self.placement_pattern.shape[1], (1,)).item()
         input_token = torch.randint(0, 1000, (1, 10), device=device)
-        origin_topk = torch.randint(-1, self.placement_pattern2.shape[2], (1, topk), device=device, dtype=torch.int)
+        origin_topk = torch.randint(-1, self.placement_pattern.shape[2], (1, topk), device=device, dtype=torch.int)
         token_expert_scores = torch.rand((1, 10, topk), device=device)
 
         # 调用优化函数
@@ -155,9 +183,9 @@ class TestTokenBalance(unittest.TestCase):
         # 设置测试参数
         device =  "cpu"
         topk = 4
-        layer_id_moe = torch.randint(0, self.placement_pattern2.shape[1], (1,)).item()
+        layer_id_moe = torch.randint(0, self.placement_pattern.shape[1], (1,)).item()
         input_token = torch.randint(0, 1000, (1, 10), device=device)
-        origin_topk = torch.randint(-1, self.placement_pattern2.shape[2], (1, topk), device=device, dtype=torch.int)
+        origin_topk = torch.randint(-1, self.placement_pattern.shape[2], (1, topk), device=device, dtype=torch.int)
         token_expert_scores = torch.rand((1, 10, topk), device=device)
         world_size, num_layers, num_eps = self.optimizer_DEVSPEC.placement_pattern.shape
 
@@ -184,7 +212,7 @@ class TestTokenBalance(unittest.TestCase):
 
     def test_optimize_function_DEVICESPECIFIC_3(self):
 
-        world_size = self.placement_pattern2.shape[0]
+        world_size = self.placement_pattern.shape[0]
 
         em_lis = []
         clus_lis = []
@@ -211,7 +239,7 @@ class TestTokenBalance(unittest.TestCase):
 
     def test_optimize_function_DEVICESPECIFIC_4(self):
 
-        world_size = self.placement_pattern2.shape[0]
+        world_size = self.placement_pattern.shape[0]
         em_lis = []
         clus_lis = []
         op_lis = []
@@ -335,9 +363,3 @@ class TestTokenBalance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-
-
-
-

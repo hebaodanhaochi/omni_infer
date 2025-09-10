@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
-
+#define ENABLE_DEBUG 0
 #include "expert_load_balancer.h"
 #include <algorithm>
 #include <chrono>
@@ -164,7 +164,6 @@ vector<ExpertInformation> ExpertLoadBalancer::extract_layer_expert_info(
     unordered_map<int, int> expert_counts =
         compute_expert_counts(layer_placement, num_ranks, max_slots_per_rank);
     int layer_offset = layer_idx * num_ranks * max_slots_per_rank;
-
     for (int r = 0; r < num_ranks; ++r) {
         int rank_offset = layer_offset + r * max_slots_per_rank;
         for (int i = 0; i < max_slots_per_rank; ++i) {
@@ -178,7 +177,6 @@ vector<ExpertInformation> ExpertLoadBalancer::extract_layer_expert_info(
                      << ", position " << i << endl;
                 continue;
             }
-
             ExpertInformation info;
             info.layer_idx = layer_idx;
             info.rank_id = r;
@@ -200,12 +198,10 @@ vector<vector<ExpertInformation>> ExpertLoadBalancer::extract_expert_info(
     int num_redundant_per_rank, int expert_redundant_limit) {
     int max_slots_per_rank = num_experts_per_rank + num_redundant_per_rank;
     int num_experts = num_ranks * num_experts_per_rank;
-
     if (!validate_input_size(placement, activations, num_layers, num_ranks,
                              max_slots_per_rank)) {
         return {};
     }
-
     vector<vector<ExpertInformation>> layer_experts(num_layers);
     for (int layer_idx = 0; layer_idx < num_layers; ++layer_idx) {
         vector<int> layer_placement(
@@ -240,7 +236,6 @@ double ExpertLoadBalancer::compute_placement_ratio_combined(
                                  "compute_placement_ratio_combined in layer " +
                                  std::to_string(layer_idx));
     }
-
     vector<double> rank_activations(num_ranks, 0.0);
 
     // Single pass: accumulate activations for each rank
@@ -660,7 +655,6 @@ vector<int> ExpertLoadBalancer::optimize_placement(
         cerr << "Error: Failed to extract expert information" << endl;
         return input_placement;
     }
-
     int max_slots_per_rank = num_experts_per_rank_ + num_redundant_per_rank_;
     vector<int> optimized_placement;
 

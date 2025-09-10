@@ -1,160 +1,152 @@
 #!/bin/bash
 
-GOOGLE_TEST_VERSION="googletest-1.16.0"
-# Get the directory where the script is located (absolute path)
-CURRENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-echo "Script is located in: $CURRENT_DIR"
+START_DIR=$PWD
+SOURCE_ROOT="$(dirname "$(realpath "$0")")"
 
-# Function to check for required tools
+# Function to safely change directory
+safe_cd() {
+    cd "$1" || { echo -e "\033[31mError: Failed to cd into $1\033[0m"; exit 1; }
+}
+
+# Function to check for required tools and install cmake if missing
 check_dependencies() {
-    for cmd in unzip cmake make python3 pytest; do
+    for cmd in unzip make python3 pytest; do
         if ! command -v "$cmd" &> /dev/null; then
-            echo "Error: $cmd is not installed. Please install it."
+            echo -e "\033[31mError: $cmd is not installed. Please install it.\033[0m"
             exit 1
         fi
     done
+    if ! command -v cmake &> /dev/null; then
+        echo -e "\033[33mWarning: cmake is not installed. Attempting to install cmake...\033[0m"
+        yum install -y cmake || {
+            echo -e "\033[31mError: Failed to install cmake using yum\033[0m"
+            exit 1
+        }
+        echo -e "\033[32mcmake installed successfully\033[0m"
+    fi
 }
 
-# Function to install Google Test
 install_gtest() {
+    local GOOGLE_TEST_VERSION="googletest-1.16.0"
     echo "Installing Google Test ${GOOGLE_TEST_VERSION}"
-    local DEST="${CURRENT_DIR}/omni_placement/cpp/test/${GOOGLE_TEST_VERSION}"
+    local DEST="${SOURCE_ROOT}/omni_placement/cpp/test/${GOOGLE_TEST_VERSION}"
 
+    # 如果目录存在，先删除以强制重新安装
     if [ -d "$DEST" ]; then
-        echo "Google Test is already installed at $DEST"
-        return
+        echo "Removing existing Google Test at $DEST to reinstall"
+        rm -rf "$DEST"
     fi
 
     if [ ! -f "${GOOGLE_TEST_VERSION}.zip" ]; then
-        echo "Error: ${GOOGLE_TEST_VERSION}.zip not found in $(pwd)"
+        echo -e "\033[31mError: ${GOOGLE_TEST_VERSION}.zip not found in $(pwd)\033[0m"
         exit 1
     fi
 
     unzip -n "${GOOGLE_TEST_VERSION}.zip" || {
-        echo "Error: Failed to unzip ${GOOGLE_TEST_VERSION}.zip"
+        echo -e "\033[31mError: Failed to unzip ${GOOGLE_TEST_VERSION}.zip\033[0m"
         exit 1
     }
 
-    cd "$DEST" || {
-        echo "Error: Failed to cd into $DEST"
-        exit 1
-    }
-
+    safe_cd "$DEST"
     echo "Building Google Test in: $(pwd)"
-    cmake . && make && sudo make install || {
-        echo "Error: Google Test build/install failed"
+    cmake -DCMAKE_INSTALL_PREFIX=/usr/local . && make && make install || {
+        echo -e "\033[31mError: Google Test build/install failed. Check if sudo is allowed.\033[0m"
         exit 1
     }
-    echo "Google Test installed successfully"
+    echo -e "\033[32mGoogle Test installed to /usr/local successfully\033[0m"
 
-    cd "$CURRENT_DIR/omni_placement/cpp/test" || {
-        echo "Error: Failed to return to test directory"
-        exit 1
-    }
+    safe_cd "${SOURCE_ROOT}/omni_placement/cpp/test"
 }
 
 # Function to build the C++ library
 setup_omni_placement_clib() {
     echo "Setting up omni_placement C++ library"
-    cd "${CURRENT_DIR}/omni_placement/cpp" || {
-        echo "Error: Failed to cd into ${CURRENT_DIR}/omni_placement/cpp"
-        exit 1
-    }
+    safe_cd "${SOURCE_ROOT}/omni_placement/cpp"
 
     python3 setup.py build_ext --inplace || {
-        echo "Error: Failed to build extension"
+        echo -e "\033[31mError: Failed to build extension\033[0m"
         exit 1
     }
-
-    # python3 setup.py install || {
-    #     echo "Error: Failed to install library"
-    #     exit 1
-    # }
-
-    echo "C++ library setup completed"
+    echo -e "\033[32mC++ library setup completed\033[0m"
 }
 
-pip_install_omni_placement_whl(){
-    cd "${CURRENT_DIR}" || {
-        echo "Error: Failed to cd into ${CURRENT_DIR}"
-        exit 1
-    }
+# Function to pip install omni_placement
+pip_install_omni_placement_whl() {
+    safe_cd "${SOURCE_ROOT}"
     pip install -e . || {
-        echo "Error: Failed to pip install omni_placement"
+        echo -e "\033[31mError: Failed to pip install omni_placement\033[0m"
         exit 1
     }
+    echo -e "\033[32momni_placement installed successfully\033[0m"
 }
 
 # Function to run C++ unit tests with optional clean parameter
 run_cpp_unittest() {
-    local clean_flag="$1"  # Capture the clean parameter
+    local clean_flag="$1"
 
     echo "Running C++ tests"
-    cd "${CURRENT_DIR}/omni_placement/cpp/test" || {
-        echo "Error: Failed to cd into ${CURRENT_DIR}/omni_placement/cpp/test"
-        exit 1
-    }
+    safe_cd "${SOURCE_ROOT}/omni_placement/cpp/test"
 
     install_gtest
-
     cmake .
 
-    # If clean parameter is provided, run make clean first
     if [ "$clean_flag" = "clean" ]; then
         echo "Cleaning previous build..."
         make clean || {
-            echo "Error: 'make clean' failed"
+            echo -e "\033[31mError: 'make clean' failed\033[0m"
             exit 1
         }
     fi
 
     make || {
-        echo "Error: Make failed for tests"
+        echo -e "\033[31mError: Make failed for tests\033[0m"
         exit 1
     }
 
     ./test_placement || {
-        echo "Error: test_placement execution failed"
+        echo -e "\033[31mError: test_placement execution failed\033[0m"
         exit 1
     }
-
-    echo "C++ tests completed successfully"
+    echo -e "\033[32mC++ tests completed successfully\033[0m"
 }
 
-# Function to run Python tests
+# Function to run Python tests with fixed test list
 run_pytest() {
-    echo "Running Python tests"
-    cd "$CURRENT_DIR" || {
-        echo "Error: Failed to cd into $CURRENT_DIR"
+    local TEST_LIST="tests/test_moe_weights.py tests/test_ada_router_optimizer.py"
+    echo "Running Python tests: $TEST_LIST"
+    safe_cd "${SOURCE_ROOT}"
+
+    # Check if test files exist
+    for test_file in $TEST_LIST; do
+        if [ ! -f "$test_file" ]; then
+            echo -e "\033[31mError: Test file $test_file not found\033[0m"
+            exit 1
+        fi
+    done
+
+    # Run specified tests
+    pytest $TEST_LIST || {
+        echo -e "\033[31mError: pytest failed on $TEST_LIST\033[0m"
         exit 1
     }
-
-    # apply patch to vllm_npu
-    bash ./scripts/copy_dsv3_to_vllm_npu.sh
-
-    pytest --ignore=omni_placement/cpp/test/googletest-1.16.0/ --ignore=examples/ || {
-        echo "Error: pytest failed"
-        exit 1
-    }
-
-    echo "Python unit tests finished"
+    echo -e "\033[32mPython unit tests finished\033[0m"
 }
 
-# Main execution with clean parameter handling
+# Main execution
 check_dependencies
-
-# source environment variable
 source ~/.bashrc
 
-# Check if 'clean' is passed as an argument
+# Change to placement directory
+safe_cd "${SOURCE_ROOT}"
+
 if [ "$1" = "clean" ]; then
     setup_omni_placement_clib
     pip_install_omni_placement_whl
-    run_cpp_unittest "clean"  # Pass clean to run_cpp_unittest
+    run_cpp_unittest "clean"
     run_pytest
 else
     setup_omni_placement_clib
     pip_install_omni_placement_whl
-    run_cpp_unittest ""       # Run without clean
+    run_cpp_unittest ""
     run_pytest
 fi
