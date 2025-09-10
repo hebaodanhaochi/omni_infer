@@ -47,7 +47,8 @@ from omni.adaptors.vllm.worker.npu_model_runner import NPUModelRunner
 from omni.adaptors.vllm.utils import (
     check_torchair_cache_exists, check_block_num_cache_exist, read_block_num_from_file, write_block_num_to_file, delete_torchair_cache_file, clear_var
 )
-from omni.models.common.config.model_config import model_extra_config
+# from omni.models.config.model_config import model_extra_config
+from omni.models.config_loader.loader import model_extra_config
 
 
 __origin_get_device_properties__ = torch.npu.get_device_properties
@@ -184,7 +185,7 @@ class NPUWorker(WorkerBase):
         if not self.enable_torchair_graph_mode:
             clear_var()
             # Only For Prefill Stage
-            if model_extra_config.operator_opt_config.use_omni_placement:
+            if model_extra_config.task_config.enable_omni_placement:
                 self.model_runner.planner.start_dynamic_optimize_expert_load_balance()
             return cur_npu_kv_cache_bytes
 
@@ -323,7 +324,7 @@ class NPUWorker(WorkerBase):
             self.profiler.stop()
     def execute_dummy_batch(self) -> None:
         self.model_runner._dummy_run(1)
-        if model_extra_config.operator_opt_config.use_omni_placement:
+        if model_extra_config.task_config.enable_omni_placement:
             self.model_runner.planner.place_experts()
     def add_lora(self, lora_request: LoRARequest) -> bool:
         return self.model_runner.add_lora(lora_request)

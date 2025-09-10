@@ -51,10 +51,11 @@ from vllm.model_executor.layers.quantization.base_config import (
 from vllm.model_executor.layers.quantization.kv_cache import BaseKVCacheMethod
 from vllm.model_executor.parameter import PerTensorScaleParameter
 from vllm.model_executor.utils import set_weight_attrs
+  
+from omni.layers.attention.backend.attention import AscendAttentionState
 
 from omni.adaptors.vllm.utils import NPU_W8A8_STATIC
 from omni.models.pangu.pangu_pro_moe.fused_moe import select_experts
-from omni.models.common.layers.attention.backend.attention import AscendAttentionState
 
 def ascend_direct_register_custom_op(
         op_name: str,

@@ -33,7 +33,7 @@ class TestModelAdditionalConfig(unittest.TestCase):
         self.assertEqual(config.operator_opt_config.use_omni_placement, True)
         self.assertEqual(config.operator_opt_config.omni_placement_config_path, ".")
         self.assertEqual(config.operator_opt_config.control_accept_rate, -1)
-        self.assertEqual(config.operator_opt_config.decode_gear_list, [17])
+        self.assertEqual(config.task_config.decode_gear_list, [17])
         
     def test_default_config_when_no_json(self):
          # 准备测试数据
@@ -59,7 +59,7 @@ class TestModelAdditionalConfig(unittest.TestCase):
         self.assertEqual(config.operator_opt_config.use_omni_placement, False)
         self.assertEqual(config.operator_opt_config.omni_placement_config_path, None)
         self.assertEqual(config.operator_opt_config.control_accept_rate, -1)
-        self.assertEqual(config.operator_opt_config.decode_gear_list, [16])
+        self.assertEqual(config.task_config.decode_gear_list, [16])
 
 if __name__ == '__main__':
     unittest.main()

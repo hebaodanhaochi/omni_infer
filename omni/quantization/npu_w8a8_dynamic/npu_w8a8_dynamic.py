@@ -38,8 +38,8 @@ from vllm.model_executor.parameter import (
 from vllm.model_executor.utils import set_weight_attrs
 from vllm.distributed import get_tp_group, get_dp_group, get_ep_group
 
-from omni.models.common.layers.fused_mlp import FusedMLP, FusedMLPMethodBase, W8A8DynamicFusedMLPMethod
-from omni.models.common.layers.linear import (
+from omni.layers.fused_mlp import FusedMLP, FusedMLPMethodBase, W8A8DynamicFusedMLPMethod
+from omni.layers.linear import (
     FlashCommLinearMethodBase,
     UnquantizedFlashCommLinearMethod,
     FlashCommLinearBase
@@ -47,7 +47,8 @@ from omni.models.common.layers.linear import (
 from omni.models.qwen.fused_moe import FusedMoE, FusedMoEMethodBase
 from omni.adaptors.vllm.utils import NPU_W8A8_DYNAMIC
 
-from omni.models.common.config.model_config import model_extra_config
+# from omni.models.config.model_config import model_extra_config
+from omni.models.config_loader.loader import model_extra_config
 
 logger = init_logger(__name__)
 
