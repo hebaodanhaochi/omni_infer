@@ -24,21 +24,23 @@ from vllm.distributed.communication_op import (
 from vllm.distributed.parallel_state import (
     get_tensor_model_parallel_world_size,
     get_tensor_model_parallel_rank,
+    get_dp_group,
     get_tp_group
 )
 from vllm.platforms import current_platform
 from contextlib import nullcontext
 
-from omni.models.common.config.model_config import model_extra_config
-from omni.models.common.layers.rotary_embedding import get_rope
-from omni.models.common.layers.linear import (
+# from omni.models.config.model_config import model_extra_config
+from omni.models.config_loader.loader import model_extra_config
+from omni.layers.rotary_embedding import get_rope
+from omni.layers.linear import (
     MergedReplicatedLinear,
     RowParallelLinearWithReduceScatter,
     DP2TPRowParallelLinear,
     Tp2DpAndTpRowParallelLinear,
     RowParallelLinearCross
 )
-from omni.models.common.layers.layernorm import RMSNorm
+from omni.layers.layernorm import RMSNorm
 from omni.adaptors.vllm.distributed.communication_op import (
     mla_tensor_model_parallel_all_gather, reduce_scatter_cross, all_gather_world)
 from omni.adaptors.vllm.distributed.parallel_state import (
@@ -48,7 +50,6 @@ from omni.adaptors.vllm.distributed.parallel_state import (
     get_npu_device_count,
     get_local_group_from_list
 )
-from omni.models.common.config.model_config import model_extra_config
 KVCACHE_NZ_DIM = 16
 
 
@@ -244,7 +245,7 @@ class DeepseekMLA(nn.Module):
         self.W_UK = None
         self.W_UV = None
         # decode use mla absorb
-        if model_extra_config.parall_config.dp_size > 1:
+        if get_dp_group().world_size > 1:
             kv_b_proj_weight = self.kv_b_proj.weight.T
 
             expected_shape = (
@@ -266,7 +267,7 @@ class DeepseekMLA(nn.Module):
             self.is_init = False
             self.norm_res = {}
             self.actual_seq_lengths = {}
-            for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
+            for batch_size in model_extra_config.task_config.decode_gear_list:
                 self.norm_res[batch_size] = torch.zeros([batch_size * self.tp_size, self.q_lora_rank], dtype=torch.bfloat16, device=current_platform.device_type)
                 self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * self.tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
                 torch._dynamo.mark_static(self.norm_res[batch_size])
@@ -296,7 +297,7 @@ class DeepseekMLA(nn.Module):
             self.kv_scale_reci_tile = torch.nn.Parameter(
                 torch.reciprocal(self.kv_scale).repeat(self.kv_lora_rank).view(1, -1), requires_grad=False)
         if attn_metadata is None or attn_metadata.prefill is not None:
-            if os.getenv("ASCEND_PLATFORM", "A3")=="A2" and model_extra_config.operator_opt_config.pd_seperate_prefill:
+            if os.getenv("ASCEND_PLATFORM", "A3")=="A2" and os.getenv('ROLE', None)=='prefill':
                 output = self._forward_prefill_a2(positions, hidden_states, kv_cache, attn_metadata)
             else:
                 output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, comm_group=comm_group)
@@ -440,7 +441,7 @@ class DeepseekMLA(nn.Module):
                 prefill_kv_a = kv_a[:actual_seq_kvlen[-1]]
                 prefill_k_pe = k_pe[:actual_seq_kvlen[-1]]
 
-                if model_extra_config.parall_config.dp_size > 1:
+                if get_dp_group().world_size > 1:
                     self.kv_b_proj.weight = torch.nn.Parameter(torch.cat((self.W_UK.permute(2,0,1), self.W_UV.transpose(0,1)), dim=-1) \
                                                                     .view(self.kv_lora_rank,-1).T, requires_grad=False)
                     kv = self.kv_b_proj.forward(prefill_kv_a)[0]

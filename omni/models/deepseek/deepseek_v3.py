@@ -43,7 +43,8 @@ from vllm.model_executor.layers.sampler import Sampler, SamplerOutput
 from vllm.distributed import (
     get_pp_group,
     get_tensor_model_parallel_world_size,
-    tensor_model_parallel_all_gather
+    tensor_model_parallel_all_gather,
+    get_dp_group
 )
 from vllm.model_executor.layers.logits_processor import LogitsProcessor
 from vllm.model_executor.models.utils import (
@@ -54,16 +55,16 @@ from vllm.model_executor.models.utils import (
 )
 from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 
-from omni.models.common.layers.linear import (
+from omni.layers.linear import (
     AscendMergedColumnParallelLinear,
     AscendRowParallelLinear,
 )
-from omni.models.common.layers.vocab_parallel_embedding import (
+from omni.layers.vocab_parallel_embedding import (
     ParallelLMHead, 
     VocabParallelEmbedding
 )
-from omni.models.common.layers.activation import SiluAndMul
-from omni.models.common.layers.layernorm import RMSNorm
+from omni.layers.activation import SiluAndMul
+from omni.layers.layernorm import RMSNorm
 from omni.adaptors.vllm.distributed.parallel_state import (
     get_stream1_attn_group,
     get_stream1_mlp_group,
@@ -72,11 +73,12 @@ from omni.adaptors.vllm.distributed.parallel_state import (
     GroupCoordinator
 )
 
-from omni.models.common.layers.moe.fused_moe.layer import FusedMoE
-from omni.models.common.layers.moe.deepseek_moe import DeepseekMoE 
-from omni.models.common.layers.attention.deepseek_mla import DeepseekMLA 
-from omni.models.common.config.model_config import model_extra_config
-from omni.models.common.layers.attention.backend.mla import group_request_list
+from omni.layers.moe.fused_moe.layer import FusedMoE
+from omni.layers.moe.deepseek_moe import DeepseekMoE
+from omni.layers.attention.deepseek_mla import DeepseekMLA
+# from omni.models.config.model_config import model_extra_config
+from omni.models.config_loader.loader import model_extra_config
+from omni.layers.attention.backend.mla import group_request_list
 
 if model_extra_config.operator_opt_config.unquant_bmm_nz:
     # if use weight nz, this config must be True
@@ -238,7 +240,7 @@ class DeepseekDecoderLayer(nn.Module):
         # hidden : tokens * 7168
 
         # Perform full hidden splitting to avoid OOM
-        if model_extra_config.parall_config.dp_size > 1 and attn_metadata is None:
+        if get_dp_group().world_size > 1 and attn_metadata is None:
             reduce_length = torch.tensor(hidden_states.shape[0], dtype=torch.int64, device=current_platform.device_type)
             local_length = hidden_states.shape[0]
             # global_max_length = torch.tensor(0, dtype=torch.int64)
@@ -714,7 +716,7 @@ class DeepseekV3ForCausalLM(nn.Module):
         self.lm_head = ParallelLMHead(self.config.vocab_size,
                                       self.config.hidden_size,
                                       quant_config=self.quant_config,
-									  parallel_lmhead=(model_extra_config.parall_config.dp_size > 1))
+									  parallel_lmhead=(get_dp_group().world_size > 1))
         self.logits_processor = LogitsProcessor(self.config.vocab_size,
                                                 logits_as_input=True)
         self.sampler = Sampler()

@@ -1,0 +1,42 @@
+[
+    {
+       "model": "deepseek_v3",
+       "hardware": "A3",
+       "precision": "w8a8",
+       "pd_disaggregation": true,
+       "prefill_pod_num": 1,
+       "decode_pod_num": 1,
+       "prefill_config_file": "deepseek_v3_a3_prefill_1P1D.json",
+       "decode_config_file": "deepseek_v3_a3_decode_1P1D.json"
+    },
+    {
+        "model": "deepseek_v3",
+        "hardware": "A3",
+        "precision": "bf16",
+        "pd_disaggregation": true,
+        "prefill_pod_num": 1,
+        "decode_pod_num": 1,
+        "prefill_config_file": "deepseek_v3_a3_prefill_bf16_1P1D.json",
+        "decode_config_file": "deepseek_v3_a3_decode_bf16_1P1D.json"
+     },
+     {
+        "model": "deepseek_v3",
+        "hardware": "A3_288die",
+        "precision": "w8a8",
+        "pd_disaggregation": true,
+        "prefill_pod_num": 1,
+        "decode_pod_num": 1,
+        "prefill_config_file": "deepseek_v3_288die_prefill_1P1D.json",
+        "decode_config_file": "deepseek_v3_288die_decode_1P1D.json"
+     },
+     {
+        "model": "deepseek_v3",
+        "hardware": "A2",
+        "precision": "w8a8",
+        "pd_disaggregation": true,
+        "prefill_pod_num": 1,
+        "decode_pod_num": 1,
+        "prefill_config_file": "deepseek_v3_a2_prefill_1P1D.json",
+        "decode_config_file": "deepseek_v3_a2_decode_1P1D.json"
+     }
+]

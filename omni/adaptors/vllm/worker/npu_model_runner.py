@@ -26,6 +26,7 @@ from contextlib import nullcontext
 
 import numpy as np
 import torch
+import torch_npu
 import torch.distributed as dist
 from vllm.config import CompilationLevel, VllmConfig
 from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group
@@ -44,16 +45,18 @@ from vllm.v1.worker.block_table import BlockTable
 from vllm.v1.worker.gpu_model_runner import GPUModelRunner
 
 from omni.adaptors.vllm.forward_context import set_forward_context
-from omni.models.common.layers.attention.backend.attention import AscendAttentionState
-from omni.models.common.layers.attention.backend.attention_dummy_builder import DummyAttentionMetadataBuilder
-from omni.models.common.layers.sampler import SimpleSampler, AscendSamplerV1
-from omni.models.common.layers.npu_sampler_cache import PenaltyCache, ProbCache
+from omni.layers.attention.backend.attention import AscendAttentionState
+from omni.layers.attention.backend.attention_dummy_builder import DummyAttentionMetadataBuilder
+from omni.layers.sampler import SimpleSampler, AscendSamplerV1
+from omni.layers.npu_sampler_cache import PenaltyCache, ProbCache
 from omni.adaptors.vllm.platform import NPUPlatform
-from omni.models.common.config.model_config import update_model_extra_config, model_extra_config
+# from omni.models.config.model_config import update_model_extra_config, model_extra_config
 from omni.adaptors.vllm.worker.npu_model_profiling import run_model_with_profiling
 from omni.adaptors.vllm.ems.ems_env import EmsEnv
 from omni.adaptors.vllm.spec_decode.post_drafter import PostDrafter
 from omni.adaptors.vllm.worker.cache_engine import CacheEngine
+
+from omni.models.config_loader.loader import model_extra_config, update_task_config
 
 if TYPE_CHECKING:
     import xgrammar as xgr  # type: ignore[import-untyped]
@@ -61,7 +64,7 @@ if TYPE_CHECKING:
 else:
     xgr = LazyLoader("xgr", globals(), "xgrammar")
 
-if model_extra_config.operator_opt_config.use_omni_placement:
+if model_extra_config.task_config.enable_omni_placement:
     from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
     _GLOBAL_STEP = 0
 
@@ -145,7 +148,7 @@ class NPUModelRunner(GPUModelRunner):
             else:
                 self.sampler.penalty_cache = None
 
-        self._init_graph_options()
+        self._init_model_best_practice_configs()
 
         self.slot_mapping_cpu = torch.zeros(self.max_num_tokens,
                                             dtype=torch.int64,
@@ -195,9 +198,19 @@ class NPUModelRunner(GPUModelRunner):
             from omni.adaptors.vllm.ems.ems_adapter import EmsAdapter
             self.ems_adapter = EmsAdapter(vllm_config=vllm_config)
 
-    def _init_graph_options(self):
+    def _init_model_best_practice_configs(self):
         from vllm.utils import supports_dynamo
-
+        hardware_platform = "A2" if torch_npu.npu.get_device_name(0).startswith("Ascend910B") else "A3"
+        if os.getenv('VLLM_DP_SIZE', 0) == 288:
+            hardware_platform = hardware_platform + '_288die'
+        is_pd_disaggregation = False
+        is_prefill_node = None
+        if os.getenv('ROLE', None):
+            is_pd_disaggregation = True
+            is_prefill_node = True if os.getenv('ROLE', None)=='prefill' else False
+        enable_chunked_prefill = self.scheduler_config.enable_chunked_prefill
+        enable_omni_placement = self.vllm_config.additional_config.get("enable_omni_placement", False)
+        
         self.enable_torchair_graph_mode = (
                     self.vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
         self.use_cached_npu_graph = self.vllm_config.npu_compilation_config.use_ge_graph_cached
@@ -208,8 +221,18 @@ class NPUModelRunner(GPUModelRunner):
             self.decode_gear_list = []
             self.decode_gear_list.append(self.max_num_reqs if not self.use_spec_decode else self.max_num_reqs * \
                                             (1 + self.speculative_config.num_speculative_tokens))
-        update_model_extra_config(decode_gear_list=self.decode_gear_list,
-                                  enable_torchair_graph_mode=self.enable_torchair_graph_mode)
+        update_task_config(
+            model_config = self.model_config.hf_config,
+            hardware_platform = hardware_platform,
+            is_pd_disaggregation = is_pd_disaggregation,
+            is_prefill_node = is_prefill_node,
+            prefill_pod_num = int(os.getenv("PREFILL_POD_NUM", 0)),
+            decode_pod_num = int(os.getenv("DECODE_POD_NUM", 0)),
+            enable_chunked_prefill = enable_chunked_prefill,
+            enable_omni_placement = enable_omni_placement,
+            decode_gear_list=self.decode_gear_list,
+            enable_graph_mode=self.enable_torchair_graph_mode
+            )
 
     def _prepare_inputs(
         self,
@@ -511,7 +534,7 @@ class NPUModelRunner(GPUModelRunner):
             model_kwargs["attn_metadata"] = attn_metadata
             start_f = time.time()
 
-            if model_extra_config.operator_opt_config.use_omni_placement:
+            if model_extra_config.task_config.enable_omni_placement:
                 is_prompt = attn_state != AscendAttentionState.DecodeOnly
                 global _GLOBAL_STEP
                 self.planner.place_experts()
@@ -954,7 +977,7 @@ class NPUModelRunner(GPUModelRunner):
         if not int(os.getenv("NO_NPU_MOCK", "0")):
             logger.info("Loading model weights took %.4f GB", m.consumed_memory / float(2**30))
 
-        if model_extra_config.operator_opt_config.use_omni_placement:
+        if model_extra_config.task_config.enable_omni_placement:
             param_dict = dict(self.model.named_parameters())
             self.planner = OmniPlanner(config_file= model_extra_config.operator_opt_config.omni_placement_config_path)
             self.planner.init_dram_weights(param_dict, first_k_dense_replace=self.model.config.first_k_dense_replace)
@@ -1061,7 +1084,7 @@ class NPUModelRunner(GPUModelRunner):
                 "Skipping NPU graph capture. Please add "
                 "-O %s to use NPU graphs.", CompilationLevel.PIECEWISE)
         
-        if model_extra_config.operator_opt_config.use_omni_placement:
+        if model_extra_config.task_config.enable_omni_placement:
             self.planner.start_dynamic_optimize_expert_load_balance()
 
     def _get_closest_gear(self, max_num_token):
