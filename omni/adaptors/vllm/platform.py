@@ -57,6 +57,15 @@ origin_pg_init = ProcessGroup.__init__
 origin_destroy_model_parallel = None
 origin_stateless_init_dp_group = None
 
+_DIE_PER_NODE_910C = 16
+_DIE_PER_NODE_910B = 8
+
+def get_npu_device_count():
+    if os.getenv("ASCEND_PLATFORM", "A3") == "A2":
+        return _DIE_PER_NODE_910B
+    else:
+        return _DIE_PER_NODE_910C
+
 def ascend_destroy_model_parallel():
     """Set the groups to none and destroy them."""
 
@@ -172,7 +181,7 @@ class EnvironmentSetup:
             if visible_devices is not None:
                 os.environ["ASCEND_RT_VISIBLE_DEVICES_BK"] = visible_devices
             else:
-                num_devices = torch.npu.device_count()
+                num_devices = get_npu_device_count()
                 os.environ["ASCEND_RT_VISIBLE_DEVICES_BK"] = ",".join(str(i) for i in range(num_devices))
 
 
