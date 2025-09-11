@@ -1,0 +1,217 @@
+import torch
+from typing import Any
+
+from vllm.v1.outputs import SamplerOutput
+from vllm.v1.sample.rejection_sampler import RejectionSampler as RejectionSamplerV1
+from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
+
+def recover_prob(prob: torch.Tensor, idx: torch.Tensor, vocab_size: int) -> torch.Tensor:
+    batch_size, idx_size = prob.shape
+    recovered_prob = torch.zeros((batch_size, vocab_size), device=prob.device)
+
+    i_indices = torch.arange(batch_size, device=prob.device).unsqueeze(1).expand(-1, idx_size)
+    j_indices = idx
+
+    recovered_prob[i_indices.flatten(), j_indices.flatten()] = prob.flatten()
+    return recovered_prob
+
+class SimpleValidator(RejectionSamplerV1):
+ 
+    def __init__(self, main_sampler, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.previous_frequency_penalties = []
+        self.previous_repetition_penalties = [] 
+        self.previous_presence_penalties = []
+        self.main_sampler = main_sampler
+        self.minus_one = None
+
+    def forward(self,
+                metadata: SpecDecodeMetadata,
+                draft_probs: Any,
+                logits: torch.Tensor,
+                input_ids: torch.Tensor,
+                sampling_metadata,
+    ) -> SamplerOutput:
+        num_logprobs = sampling_metadata.max_num_logprobs
+        if num_logprobs is not None:
+            raise ("Logprobs gathered is not supported in current version")
+        if self.minus_one is None:
+            # prepare const on npu
+            self.minus_one = -torch.ones(1, 1, device=input_ids.device, dtype=input_ids.dtype)
+
+        batch_size = len(metadata.num_draft_tokens)
+        output_token_ids = torch.ones(
+            (batch_size, metadata.max_spec_len + 1),
+            dtype=input_ids.dtype,
+            device=input_ids.device,
+        ) * self.minus_one[0]
+
+        key_tokens = input_ids[metadata.logits_indices]
+
+        output = self.main_sampler.apply_sampling_params(
+            logits, sampling_metadata, metadata, key_tokens
+        )
+        if isinstance(output, tuple):
+            probs, idx = output
+            all_sampled_tokens = self.main_sampler.do_sample(probs, idx, sampling_metadata, metadata)
+        else:
+            # ALL GREEDY
+            all_sampled_tokens = output.argmax(dim=-1)
+
+        indices = metadata.bonus_logits_indices - metadata.cu_num_draft_tokens
+        indices[1:] += metadata.cu_num_draft_tokens[:-1]
+        last_accepted_index = indices.clone()
+        valid_flag = torch.ones(batch_size, dtype=bool, device=input_ids.device)
+        accepted_num = torch.zeros_like(last_accepted_index)
+        for i in range(metadata.max_spec_len + 1):
+            sampled_token_ids = all_sampled_tokens[indices % key_tokens.numel()]
+            if i == 0:
+                forward_tokens = sampled_token_ids
+            else:
+                valid_flag = output_token_ids[:, i - 1] == key_tokens[indices % key_tokens.numel()]
+                valid_flag &= indices <= metadata.bonus_logits_indices
+                sampled_token_ids = torch.where(valid_flag, sampled_token_ids, self.minus_one[0])
+                forward_tokens = torch.where(valid_flag, sampled_token_ids, forward_tokens)
+                accepted_num += valid_flag
+
+            output_token_ids[:, i] = sampled_token_ids
+            indices += 1
+        last_accepted_index += accepted_num
+
+        self.main_sampler.revert_rejected_tokens(accepted_num, key_tokens, metadata)
+
+
+        sampler_output = SamplerOutput(
+            sampled_token_ids = output_token_ids,
+            logprobs_tensors = None
+        )
+
+        return sampler_output, forward_tokens, last_accepted_index, accepted_num
+
+class SparseRejectionSamplerValidator(RejectionSamplerV1):
+
+    #TODO(fanyuda): support the feature combo of sparse rejection sampler and mixture of spec decoding
+
+    def __init__(self, main_sampler, topk, max_num_tokens, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.previous_frequency_penalties = []
+        self.previous_repetition_penalties = [] 
+        self.previous_presence_penalties = []
+        self.main_sampler = main_sampler
+        self.minus_one = None
+        self.topk = topk
+        self.max_num_tokens = max_num_tokens
+        self.arange = None
+
+    def forward(self,
+                metadata: SpecDecodeMetadata,
+                draft_probs: Any,
+                logits: torch.Tensor,
+                input_ids: torch.Tensor,
+                sampling_metadata,
+    ) -> SamplerOutput:
+        num_logprobs = sampling_metadata.max_num_logprobs
+        if num_logprobs is not None:
+            raise ("Logprobs gathered is not supported in current version")
+        if self.minus_one is None:
+            # prepare const on npu
+            self.minus_one = -torch.ones(1, 1, device=input_ids.device, dtype=input_ids.dtype)
+            self.arange = torch.arange(self.max_num_tokens, device=input_ids.device)
+
+        batch_size = len(metadata.num_draft_tokens)
+        output_token_ids = torch.ones(
+            (batch_size, metadata.max_spec_len + 1),
+            dtype=input_ids.dtype,
+            device=input_ids.device,
+        ) * self.minus_one[0]
+
+        key_tokens = input_ids[metadata.logits_indices]
+        
+        
+        num_sampling_tokens_per_req = (metadata.logits_indices.numel() // batch_size)
+        num_spec_tokens_per_req = num_sampling_tokens_per_req - 1
+        update_penalty = metadata.max_spec_len == 0
+        output = self.main_sampler.apply_sampling_params(
+            logits, sampling_metadata, metadata, key_tokens, update_penalty,
+        )
+
+        if isinstance(output, tuple):
+            probs, idx = output
+            all_sampled_tokens = self.main_sampler.do_sample(probs, idx, sampling_metadata, metadata)
+
+        else:
+            # ALL GREEDY
+            all_sampled_tokens = output.argmax(dim=-1)
+            main_probs = output
+        
+        indices = metadata.bonus_logits_indices - metadata.cu_num_draft_tokens
+        indices[1:] += metadata.cu_num_draft_tokens[:-1]
+        last_accepted_index = indices.clone()
+        accepted_num = torch.zeros_like(last_accepted_index)
+
+        if metadata.max_spec_len > 0:
+            # decode phase
+            # Currently, we always assume that all the requests share the same number of speculated tokens
+
+            main_probs = None
+            vocab_size = logits.shape[1]
+            if isinstance(output, tuple):
+                probs, idx = output
+                main_probs = recover_prob(probs, idx, vocab_size)
+            else:
+                main_probs = output
+
+            target_probs = main_probs.view(batch_size, -1, vocab_size)[:, :-1, :].view(-1, vocab_size)
+            topk_spec_token_ids = self.main_sampler.prob_cache.topk_spec_token_ids[:batch_size].view(-1, self.topk)
+            topk_spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, self.topk)
+            draft_token_indices = self.main_sampler.prob_cache.selected_indices[:batch_size].view(-1)
+
+            num_tokens = num_spec_tokens_per_req * batch_size
+            token_indices = self.arange[:num_tokens]
+            draft_token_ids = topk_spec_token_ids[token_indices, draft_token_indices].view(-1)
+            draft_token_probs = topk_spec_token_probs[token_indices, draft_token_indices].view(-1)
+            target_token_probs = target_probs[token_indices, draft_token_ids].view(-1)
+
+            accepted_probs = target_token_probs / draft_token_probs
+            accepted = torch.empty_like(accepted_probs).uniform_() < accepted_probs # boolean mask
+            
+            computed_msk = self.main_sampler.prob_cache.computed[:batch_size].unsqueeze(1).expand(-1, num_spec_tokens_per_req)
+            accepted &= computed_msk
+
+            accepted = accepted.view(batch_size, -1)
+
+            for i in range(metadata.max_spec_len + 1):
+                sampled_token_ids = all_sampled_tokens[indices % key_tokens.numel()]
+                if self.main_sampler.penalty_cache is not None:
+                    self.main_sampler.penalty_cache.save_token_ids(sampled_token_ids)
+                if i == 0:
+                    forward_tokens = sampled_token_ids
+                else:
+                    valid_flag = accepted[:, i - 1]
+                    valid_flag &= indices <= metadata.bonus_logits_indices
+                    sampled_token_ids = torch.where(valid_flag, sampled_token_ids, self.minus_one[0])
+                    forward_tokens = torch.where(valid_flag, sampled_token_ids, forward_tokens)
+                    accepted_num += valid_flag
+
+                output_token_ids[:, i] = sampled_token_ids
+                indices += 1
+            last_accepted_index += accepted_num
+
+
+        else:
+            # prefill phase
+            sampled_token_ids = all_sampled_tokens[indices]
+            output_token_ids[:, 0] = sampled_token_ids
+
+            
+        last_accepted_index += accepted_num
+
+        self.main_sampler.revert_rejected_tokens(accepted_num, key_tokens, metadata)
+
+
+        sampler_output = SamplerOutput(
+            sampled_token_ids = output_token_ids,
+            logprobs_tensors = None
+        )
+
+        return sampler_output, forward_tokens, last_accepted_index, accepted_num

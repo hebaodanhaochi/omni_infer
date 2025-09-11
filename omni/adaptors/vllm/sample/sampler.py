@@ -9,7 +9,7 @@ from vllm.v1.sample.ops.penalties import apply_min_token_penalties
 from vllm.v1.sample.sampler import Sampler as SamplerV1
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 
-from omni.models.common.layers.npu_sampler_cache import PenaltyCache
+from omni.models.common.layers.npu_sampler_cache import PenaltyCache, ProbCache
 
 _SAMPLING_EPS = 1e-5
 
@@ -104,7 +104,8 @@ class AscendSamplerV1(SamplerV1):
         super().__init__()
         self.sampling_eps = torch.ones((1,), device=runner.device, dtype=torch.float32) * _SAMPLING_EPS
         self.sampler_preparing_stream = torch.npu.Stream()
-        self.penalty_cache = PenaltyCache(runner.max_num_reqs, runner.input_batch.vocab_size, runner.device)
+        self.penalty_cache = PenaltyCache(runner.max_num_reqs, runner.input_batch.vocab_size, runner.device) if runner.use_penalty else None
+        self.prob_cache = None
 
     def expand_sampling_metadata(
             self,
@@ -259,6 +260,7 @@ class AscendSamplerV1(SamplerV1):
             sampling_metadata: SamplingMetadata,
             spec_metadata = None,
             input_ids = None,
+            updated_penalty: Optional[bool] = True,
     ) -> torch.Tensor:
         if sampling_metadata.min_tokens:
             apply_min_token_penalties(logits,
@@ -305,7 +307,8 @@ class AscendSamplerV1(SamplerV1):
 
                 select_indices = torch.arange(batch_size, device=logits.device) * (spec_metadata.max_spec_len + 1)
                 for i in range(spec_metadata.max_spec_len + 1):
-                    self.penalty_cache.save_token_ids(input_ids[token_indices % input_ids.numel()])
+                    if self.penalty_cache is not None and updated_penalty:
+                        self.penalty_cache.save_token_ids(input_ids[token_indices % input_ids.numel()])
                     tmp_logits[select_indices] = _apply_penalties_v1(
                         tmp_logits[select_indices],
                         self.penalty_cache.prompt_mask,
@@ -349,4 +352,7 @@ class AscendSamplerV1(SamplerV1):
         return result
 
     def prepare_cache(self, *args, **kwargs):
-        self.penalty_cache.prepare_cache(*args, **kwargs)
+        if self.penalty_cache:
+            self.penalty_cache.prepare_cache(*args, **kwargs)
+        if self.prob_cache:
+            self.prob_cache.prepare_cache(*args, **kwargs)

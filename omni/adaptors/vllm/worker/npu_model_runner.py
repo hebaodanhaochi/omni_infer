@@ -46,8 +46,8 @@ from vllm.v1.worker.gpu_model_runner import GPUModelRunner
 from omni.adaptors.vllm.forward_context import set_forward_context
 from omni.models.common.layers.attention.backend.attention import AttentionMaskBuilder, AscendAttentionState
 from omni.models.common.layers.attention.backend.attention_dummy_builder import DummyAttentionMetadataBuilder
-from omni.models.common.layers.sampler import SimpleSampler, AscendSamplerV1, SparseRejectionSampler
-from omni.models.common.layers.npu_sampler_cache import PenaltyCache, ProbCache
+from omni.models.common.layers.sampler import AscendSamplerV1
+from omni.models.common.layers.npu_sampler_cache import PenaltyCache
 from omni.adaptors.vllm.platform import NPUPlatform
 from omni.models.common.config.model_config import update_model_extra_config, model_extra_config
 from omni.adaptors.vllm.worker.npu_model_profiling import run_model_with_profiling
@@ -125,33 +125,18 @@ class NPUModelRunner(GPUModelRunner):
             self.use_rejection_sampler = False
             self.use_penalty = False
             self.topk = 4
-        num_tokens_per_reqs_decode = 1 if not self.use_spec_decode else (1 + self.speculative_config.num_speculative_tokens)
-        self.decode_max_num_tokens = self.max_num_reqs * num_tokens_per_reqs_decode
+        self.num_tokens_per_reqs_decode = 1 if not self.use_spec_decode else (1 + self.speculative_config.num_speculative_tokens)
+        self.decode_max_num_tokens = self.max_num_reqs * self.num_tokens_per_reqs_decode
         if self.use_spec_decode:
-            if False:
-                self.rejection_sampler = SimpleSampler(AscendSamplerV1(), self.use_rejection_sampler, self.topk)
-                if self.use_penalty:
-                    penalty_cache = PenaltyCache(self.max_num_reqs, self.input_batch.vocab_size, self.device)
-                    self.rejection_sampler.main_sampler.penalty_cache = penalty_cache
-                else:
-                    self.rejection_sampler.main_sampler.penalty_cache = None
-                if self.use_rejection_sampler:
-                    prob_cache = ProbCache(self.max_num_reqs, num_tokens_per_reqs_decode - 1, self.topk, self.device)
-                    self.rejection_sampler.main_sampler.prob_cache = prob_cache
-            else:
-                from omni.adaptors.vllm.sample.sampler import AscendSamplerV1 as NewAscendSamplerV1
-                from omni.adaptors.vllm.sample.simple_validator import SimpleValidator
-                
-                self.sampler = NewAscendSamplerV1(self)
-                self.rejection_sampler = SimpleValidator(self.sampler)
+            from omni.adaptors.vllm.sample.sampler import AscendSamplerV1 as NewAscendSamplerV1
+            from omni.adaptors.vllm.sample.validator import SimpleValidator, SparseRejectionSamplerValidator
+            
+            self.sampler = NewAscendSamplerV1(self)
+            self.rejection_sampler = SimpleValidator(self.sampler) if not self.use_rejection_sampler else SparseRejectionSamplerValidator(self.sampler, self.topk, self.decode_max_num_tokens)
             self.drafter = PostDrafter(vllm_config, device, self)
         else:
             self.sampler = AscendSamplerV1()
-            if self.use_penalty:
-                penalty_cache = PenaltyCache(self.max_num_reqs, self.input_batch.vocab_size, self.device)
-                self.sampler.penalty_cache = penalty_cache
-            else:
-                self.sampler.penalty_cache = None
+            self.sampler.penalty_cache = PenaltyCache(self.max_num_reqs, self.input_batch.vocab_size, self.device) if self.use_penalty else None
 
         self._init_graph_options()
 
@@ -676,13 +661,6 @@ class NPUModelRunner(GPUModelRunner):
             sampling_metadata = self.input_batch.sampling_metadata
             if self.curr_step == 0:
                 self.sampler.prepare_cache(scheduler_output.scheduled_new_reqs, self.input_batch.req_ids, sampling_metadata, self.input_batch)
-                # if self.use_penalty:
-                #     if self.use_spec_decode:
-                #         self.rejection_sampler.main_sampler.penalty_cache.prepare_cache(scheduler_output.scheduled_new_reqs, self.input_batch.req_ids, sampling_metadata, self.input_batch)
-                #     else:
-                #         self.sampler.penalty_cache.prepare_cache(scheduler_output.scheduled_new_reqs, self.input_batch.req_ids, sampling_metadata, self.input_batch)
-                # if self.use_rejection_sampler:
-                #     self.rejection_sampler.main_sampler.prob_cache.prepare_cache(scheduler_output.scheduled_new_reqs, self.input_batch.req_ids, sampling_metadata, self.input_batch)
             if temp_finished_sending is not None:
                 finished_sending.update(temp_finished_sending)
             if temp_finished_recving is not None:
