@@ -18,7 +18,6 @@ from omni.models.common.layers.moe.fused_moe.fused_moe import (
     fused_experts_moe_dispatch_combine,
     moe_infer_fusion,
     fused_experts_w8a8_allgather_ep,
-    fused_experts_w8a8_allgather_ep_a2,
     fused_experts_w4a8_allgather_ep
 )
 
@@ -153,35 +152,19 @@ class AscendCompressedTensorsW8A8Int8MoEMethod(CompressedTensorsMoEMethod):
                                                              is_route_expert=True
                                                              )
             else:
-                if os.getenv("ASCEND_PLATFORM", "A3") == "A2":
-                    out = fused_experts_w8a8_allgather_ep_a2(layer,
-                                                             hidden_states=x,
-                                                             pertoken_scale=pertoken_scale,
-                                                             w1=layer.w13_weight,
-                                                             w2=layer.w2_weight,
-                                                             w1_scale=layer.w13_weight_scale,
-                                                             w2_scale=layer.w2_weight_scale,
-                                                             topk_weights=topk_weights,
-                                                             topk_ids=topk_ids,
-                                                             n_routed_experts=self.n_routed_experts,
-                                                             is_prefill=is_prefill,
-                                                             max_num_deployed_expert_per_rank=max_num_deployed_expert_per_rank,
-                                                             # ENABLE_OMNI_PLANNER
-                                                             smooth_scale=self.smooth_scale)
-                else:
-                    out = fused_experts_w8a8_allgather_ep(hidden_states=x,
-                                                          pertoken_scale=pertoken_scale,
-                                                          w1=layer.w13_weight,
-                                                          w2=layer.w2_weight,
-                                                          w1_scale=layer.w13_weight_scale,
-                                                          w2_scale=layer.w2_weight_scale,
-                                                          topk_weights=topk_weights,
-                                                          topk_ids=topk_ids,
-                                                          n_routed_experts=self.n_routed_experts,
-                                                          is_prefill=is_prefill,
-                                                          max_num_deployed_expert_per_rank=max_num_deployed_expert_per_rank
-                                                          # ENABLE_OMNI_PLANNER
-                                                          )
+                out = fused_experts_w8a8_allgather_ep(hidden_states=x,
+                                                        pertoken_scale=pertoken_scale,
+                                                        w1=layer.w13_weight,
+                                                        w2=layer.w2_weight,
+                                                        w1_scale=layer.w13_weight_scale,
+                                                        w2_scale=layer.w2_weight_scale,
+                                                        topk_weights=topk_weights,
+                                                        topk_ids=topk_ids,
+                                                        n_routed_experts=self.n_routed_experts,
+                                                        is_prefill=is_prefill,
+                                                        max_num_deployed_expert_per_rank=max_num_deployed_expert_per_rank,
+                                                        # ENABLE_OMNI_PLANNER
+                                                        smooth_scale=self.smooth_scale)
             if self.warm_up:
                 self.warm_up = False
             return out

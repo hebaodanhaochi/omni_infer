@@ -493,74 +493,6 @@ def fused_experts_ep_best_alltoall(hidden_states: torch.Tensor,
     return final_out
 
 
-def fused_experts_w8a8_allgather_ep(hidden_states: torch.Tensor,
-                                    pertoken_scale: torch.Tensor,
-                                    w1: torch.Tensor,
-                                    w2: torch.Tensor,
-                                    w1_scale: torch.Tensor,
-                                    w2_scale: torch.Tensor,
-                                    topk_weights: torch.Tensor,
-                                    topk_ids: torch.Tensor,
-                                    n_routed_experts: int,
-                                    is_prefill: bool,
-                                    max_num_deployed_expert_per_rank: int  # ENABLE_OMNI_PLANNER
-                                    ):
-    redundancy_shared_expert_num = model_extra_config.parall_config.redundancy_shared_expert_num
-    expert_parallel_size = get_ep_group().world_size - redundancy_shared_expert_num
-
-    if expert_parallel_size > 1:
-        batch_size, hidden_size = hidden_states.shape
-        hidden_states = hidden_states.view(-1, hidden_size)
-        n_total_expert = n_routed_experts * expert_parallel_size
-
-        experts_start_idx = (
-                                    get_world_group().rank_in_group - redundancy_shared_expert_num) * max_num_deployed_expert_per_rank  # ENABLE_OMNI_PLANNER
-        experts_end_idx = experts_start_idx + n_routed_experts
-        expert_range = [experts_start_idx, experts_end_idx]
-
-        sorted_tokens, expanded_x_idx, expert_tokens, dynamic_quant_scale = torch_npu.npu_moe_init_routing_v2(
-            hidden_states, topk_ids, scale=pertoken_scale, offset=None, active_num=topk_ids.numel(), expert_capacity=-1,
-            expert_num=n_total_expert, drop_pad_mode=0, expert_tokens_num_type=1, expert_tokens_num_flag=True,
-            quant_mode=-1, active_expert_range=expert_range, row_idx_type=1)
-
-        if is_prefill or not model_extra_config.operator_opt_config.enable_kv_rmsnorm_rope_cache:
-            sorted_topk_weight = torch.index_select(topk_weights.reshape(-1), 0, expanded_x_idx)
-            row_index = expanded_x_idx // topk_ids.shape[-1]
-            row_index = row_index.to(torch.int64)
-            share_input = torch.zeros((batch_size // get_dp_group().world_size, hidden_size), dtype=torch.bfloat16,
-                                      device=current_platform.device_type)
-            scale_2 = torch.ones((n_routed_experts, w1_scale.shape[-1] // 2), dtype=torch.float32,
-                                 device=current_platform.device_type)
-        else:
-            with tng.scope.npu_stream_switch('11'):
-                expanded_x_idx = tng.scope.npu_wait_tensor(expanded_x_idx, expanded_x_idx)
-                sorted_topk_weight = torch.index_select(topk_weights.reshape(-1), 0, expanded_x_idx)
-                row_index = expanded_x_idx // topk_ids.shape[-1]
-                row_index = row_index.to(torch.int64)
-                share_input = torch.zeros((batch_size // get_dp_group().world_size, hidden_size), dtype=torch.bfloat16,
-                                          device=current_platform.device_type)
-                scale_2 = torch.ones((n_routed_experts, w1_scale.shape[-1] // 2), dtype=torch.float32,
-                                     device=current_platform.device_type)
-        gate_up_proj = torch_npu.npu_grouped_matmul([sorted_tokens], [w1], bias=None, group_list=expert_tokens,
-                                                    split_item=3, output_dtype=torch.int32, group_type=0,
-                                                    group_list_type=1)[0]
-        gate_up_proj, pertoken_scale = torch_npu.npu_dequant_swiglu_quant(gate_up_proj, weight_scale=w1_scale,
-                                                                          activation_scale=dynamic_quant_scale,
-                                                                          bias=None, quant_scale=scale_2,
-                                                                          quant_offset=None, group_index=expert_tokens,
-                                                                          activate_left=True, quant_mode=1)
-
-        output = torch_npu.npu_grouped_matmul_finalize_routing(gate_up_proj, w2, expert_tokens,
-                                                               scale=w2_scale.to(torch.float), bias=None,
-                                                               pertoken_scale=pertoken_scale, shared_input=share_input,
-                                                               logit=sorted_topk_weight, row_index=row_index,
-                                                               output_bs=batch_size, shared_input_weight=1.0,
-                                                               group_list_type=1, shared_input_offset=0).to(
-            torch.bfloat16)
-
-        return output
-
-
 def fused_experts_w4a8_allgather_ep(hidden_states: torch.Tensor,
                                     pertoken_scale: torch.Tensor,
                                     w1: torch.Tensor,
@@ -1053,20 +985,19 @@ def shared_expert_alltoall_ep(hidden_states: torch.Tensor, expert: torch.nn.Modu
     return recv_back_data[inverse_indices]
 
 
-def fused_experts_w8a8_allgather_ep_a2(layer: torch.nn.Module,
-                                       hidden_states: torch.Tensor,
-                                       pertoken_scale: torch.Tensor,
-                                       w1: torch.Tensor,
-                                       w2: torch.Tensor,
-                                       w1_scale: torch.Tensor,
-                                       w2_scale: torch.Tensor,
-                                       topk_weights: torch.Tensor,
-                                       topk_ids: torch.Tensor,
-                                       n_routed_experts: int,
-                                       is_prefill: bool,
-                                       max_num_deployed_expert_per_rank: int,  # ENABLE_OMNI_PLANNER
-                                       smooth_scale: torch.Tensor
-                                       ):
+def fused_experts_w8a8_allgather_ep(hidden_states: torch.Tensor,
+                                    pertoken_scale: torch.Tensor,
+                                    w1: torch.Tensor,
+                                    w2: torch.Tensor,
+                                    w1_scale: torch.Tensor,
+                                    w2_scale: torch.Tensor,
+                                    topk_weights: torch.Tensor,
+                                    topk_ids: torch.Tensor,
+                                    n_routed_experts: int,
+                                    is_prefill: bool,
+                                    max_num_deployed_expert_per_rank: int,  # ENABLE_OMNI_PLANNER
+                                    smooth_scale: torch.Tensor
+                                    ):
     expert_parallel_size = get_ep_group().world_size
 
     if expert_parallel_size > 1:
