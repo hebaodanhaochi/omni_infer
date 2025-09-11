@@ -195,9 +195,6 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
 
                 output_token_ids[:, i] = sampled_token_ids
                 indices += 1
-            last_accepted_index += accepted_num
-
-
         else:
             # prefill phase
             sampled_token_ids = all_sampled_tokens[indices]
