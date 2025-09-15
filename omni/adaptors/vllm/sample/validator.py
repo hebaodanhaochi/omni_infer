@@ -153,7 +153,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
 
             main_probs = None
             vocab_size = logits.shape[1]
-            num_tokens = num_spec_tokens_per_req * batch_size
+            num_tokens = num_sampling_tokens_per_req * batch_size
 
             if isinstance(output, tuple):
                 main_probs = recover_prob(probs, idx, vocab_size) if idx else probs
@@ -166,6 +166,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
             topk_spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, self.topk)
             draft_token_indices = self.main_sampler.prob_cache.selected_indices[:batch_size].view(-1)
 
+            num_tokens = num_spec_tokens_per_req * batch_size
             token_indices = self.arange[:num_tokens]
             draft_token_ids = topk_spec_token_ids[token_indices, draft_token_indices].view(-1)
             draft_token_probs = topk_spec_token_probs[token_indices, draft_token_indices].view(-1)
