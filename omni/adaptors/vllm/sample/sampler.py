@@ -105,7 +105,7 @@ class AscendSamplerV1(SamplerV1):
         self.sampling_eps = torch.ones((1,), device=runner.device, dtype=torch.float32) * _SAMPLING_EPS
         self.sampler_preparing_stream = torch.npu.Stream()
         self.penalty_cache = PenaltyCache(runner.max_num_reqs, runner.input_batch.vocab_size, runner.device) if runner.use_penalty else None
-        self.prob_cache = None
+        self.prob_cache = ProbCache(runner.max_num_reqs, runner.num_tokens_per_reqs_decode - 1, runner.topk, runner.device) if runner.use_rejection_sampler else None
 
     def expand_sampling_metadata(
             self,
@@ -260,7 +260,6 @@ class AscendSamplerV1(SamplerV1):
             sampling_metadata: SamplingMetadata,
             spec_metadata = None,
             input_ids = None,
-            updated_penalty: Optional[bool] = True,
     ) -> torch.Tensor:
         if sampling_metadata.min_tokens:
             apply_min_token_penalties(logits,
@@ -307,7 +306,7 @@ class AscendSamplerV1(SamplerV1):
 
                 select_indices = torch.arange(batch_size, device=logits.device) * (spec_metadata.max_spec_len + 1)
                 for i in range(spec_metadata.max_spec_len + 1):
-                    if self.penalty_cache is not None and updated_penalty:
+                    if self.penalty_cache is not None:
                         self.penalty_cache.save_token_ids(input_ids[token_indices % input_ids.numel()])
                     tmp_logits[select_indices] = _apply_penalties_v1(
                         tmp_logits[select_indices],
@@ -328,7 +327,7 @@ class AscendSamplerV1(SamplerV1):
         return logits
 
     def revert_rejected_tokens(self, accepted_num, input_ids, spec_metadata):
-        if not self.penalty_cache.do_penalties:
+        if not self.penalty_cache or not self.penalty_cache.do_penalties:
             return
         indices = spec_metadata.bonus_logits_indices - spec_metadata.cu_num_draft_tokens
         indices[1:] += spec_metadata.cu_num_draft_tokens[:-1]

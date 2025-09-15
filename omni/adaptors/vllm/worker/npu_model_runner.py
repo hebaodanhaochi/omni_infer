@@ -125,7 +125,8 @@ class NPUModelRunner(GPUModelRunner):
             self.use_rejection_sampler = False
             self.use_penalty = False
             self.topk = 4
-        self.num_tokens_per_reqs_decode = 1 if not self.use_spec_decode else (1 + self.speculative_config.num_speculative_tokens)
+        num_tokens_per_reqs_decode = 1 if not self.use_spec_decode else (1 + self.speculative_config.num_speculative_tokens)
+        self.num_tokens_per_reqs_decode = num_tokens_per_reqs_decode
         self.decode_max_num_tokens = self.max_num_reqs * self.num_tokens_per_reqs_decode
         if self.use_spec_decode:
             from omni.adaptors.vllm.sample.sampler import AscendSamplerV1 as NewAscendSamplerV1
