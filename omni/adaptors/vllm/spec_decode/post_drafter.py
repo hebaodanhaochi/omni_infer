@@ -206,7 +206,7 @@ class PostDrafter(EagleProposer):
                             else:
                                 drafter_logits = self.model.compute_logits(next_hidden_states[sample_indices], None)
                         if self.use_rejection_sampler:
-                            mtp_probs = torch.nn.functional.softmax(drafter_logits[last_accepted_index].half(), dim=-1)
+                            mtp_probs = torch.nn.functional.softmax(drafter_logits[last_accepted_index].float(), dim=-1)
                             if self.topk > 0:
                                 mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
                                 mtp_topk_token_probs = mtp_topk_token_probs / torch.sum(mtp_topk_token_probs, dim=-1, keepdim=True)

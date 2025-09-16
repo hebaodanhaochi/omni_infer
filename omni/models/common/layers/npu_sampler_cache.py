@@ -110,7 +110,7 @@ class ProbCache:
                                             device=device,
                                             pin_memory=is_pin_memory_available())
             self.topk_spec_token_probs = torch.zeros((num_req + 1, num_tokens, topk),
-                                            dtype=torch.float16,
+                                            dtype=torch.float32,
                                             device=device,
                                             pin_memory=is_pin_memory_available())
             self.selected_indices = torch.zeros((num_req + 1, num_tokens),
@@ -127,7 +127,7 @@ class ProbCache:
                                             device=device,
                                             pin_memory=is_pin_memory_available())
             self.topk_spec_token_probs = torch.zeros((num_req + 1, num_tokens, vocab_size),
-                                            dtype=torch.float16,
+                                            dtype=torch.float32,
                                             device=device,
                                             pin_memory=is_pin_memory_available())
             self.selected_indices = torch.zeros((num_req + 1, num_tokens),
