@@ -1,0 +1,13 @@
+diff --git a/vllm/sampling_params.py b/vllm/sampling_params.py
+index dc38daa38..591073b67 100644
+--- a/vllm/sampling_params.py
++++ b/vllm/sampling_params.py
+@@ -448,6 +448,8 @@ class SamplingParams(
+         if self.best_of != self._real_n and self.output_kind == (
+                 RequestOutputKind.DELTA):
+             raise ValueError("best_of must equal n to use output_kind=DELTA")
++        if self.guided_decoding is not None:
++            raise ValueError("guided decoding is not supported now.")
+ 
+     def _verify_greedy_sampling(self) -> None:
+         if self.n > 1:
