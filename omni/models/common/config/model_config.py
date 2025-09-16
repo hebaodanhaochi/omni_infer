@@ -51,6 +51,9 @@ class ModelOperatorOptConfig:
     prefill_enable_mla_alltoall_local: bool = False
     fa_quant: bool = False
     
+    max_split_token_ratio_threshold: float = 0.8 # prefill hiddenstates切分相同token占比阈值，防止prefill过程中GMM显存OOM
+    max_split_token_count_threshold: int = 32768 # prefill hiddenstates切分相同token数量阈值，防止prefill过程中GMM显存OOM
+
     def __post_init__(self):
         # Check the dependencies of use_omni_placement and omni_placement_config_path
         if self.use_omni_placement and not self.omni_placement_config_path:
