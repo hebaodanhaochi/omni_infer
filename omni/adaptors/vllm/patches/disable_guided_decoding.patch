@@ -8,6 +8,6 @@ index dc38daa38..591073b67 100644
              raise ValueError("best_of must equal n to use output_kind=DELTA")
 +        if self.guided_decoding is not None:
 +            raise ValueError("guided decoding is not supported now.")
-
+ 
      def _verify_greedy_sampling(self) -> None:
          if self.n > 1:
