@@ -390,9 +390,9 @@ class DeepseekV3Model(nn.Module):
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.embed_tokens(input_ids, reduce=1)
 
-    def should_split_hidden_states(self, input_ids: torch.Tensor, ration_threshold: float, count_threshold: int) -> bool:
+    def should_split_hidden_states(self, input_ids: torch.Tensor, ratio_threshold: float, count_threshold: int) -> bool:
         is_split_hidden_states = False
-        if ration_threshold == 0.0 or count_threshold == 0:
+        if ratio_threshold == 0.0 or count_threshold == 0:
             return is_split_hidden_states
         flattened = input_ids.view(-1)
         min_val = flattened.min()
@@ -405,7 +405,7 @@ class DeepseekV3Model(nn.Module):
             return is_split_hidden_states
         max_token_ratio = max_count / total
         # 当某个token数量占比超过阈值，或者绝对数量超过阈值，对hiddenstates切分，防止MOE中的GMM运算OOM
-        is_split_hidden_states = max_token_ratio >= ration_threshold or max_count >= count_threshold
+        is_split_hidden_states = max_token_ratio >= ratio_threshold or max_count >= count_threshold
         return is_split_hidden_states
 
     def forward(
