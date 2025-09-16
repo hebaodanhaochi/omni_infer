@@ -331,7 +331,6 @@
         }' \
         --log-dir "${LOG_PATH}" >> ${LOG_PATH}/run_decode.log 2>&1 &
 
-
     run_proxy_cmd: |
       #!/bin/bash
 
@@ -1087,11 +1086,13 @@
         NODE_PORT: "{{ node_port }}"
         PREFILL_SERVER_LIST: "{{ ascend_rt_visible_devices }}"
         API_PORT: "{{ api_port }}"
+        ZMQ_PORT: "{{ zmq_port }}"
         SERVER_IP_LIST: "{{ DECODE_SERVER_IP_LIST | replace(' ', '') | trim }}"
         PREFILL_POD_NUM: "{{ PREFILL_POD_NUM }}"
         SOCKET_IFNAME: "{{ default_interface }}"
         IP: "{{ ansible_host }}"
         HOST_IP: "{{ host_ip }}"
+        HOST: "{{ inventory_hostname }}"
         KV_RANK: "{{ kv_rank }}"
         NODE_RANK: "{{ node_rank }}"
         PREFILL_TENSOR_PARALLEL_SIZE: "{{ ascend_rt_visible_devices.split(',') | length }}"
@@ -1135,5 +1136,3 @@
       when: "'C' in group_names"
       tags:
         - run_proxy
-
-
