@@ -20,7 +20,7 @@ index 393cf381b..664b10e9b 100644
 -           
 -            if top_logprobs > 0 and not data.get("logprobs"):
 -                raise ValueError(
--                    "When using `top_logprobs`, `logprobs` must be set to true."
+-                    "when using `top_logprobs`, `logprobs` must be set to true."
 -                )
 -
 +        if (_ := data.get("prompt_logprobs")) is not None:
@@ -33,7 +33,7 @@ index 393cf381b..664b10e9b 100644
 
      @model_validator(mode="before")
 @@ -1004,17 +993,10 @@ class CompletionRequest(OpenAIBaseModel):
-     @ model_validator(mode="before")
+     @model_validator(mode="before")
      @classmethod
      def check_logprobs(cls, data):
 -        if (prompt_logprobs := data.get("prompt_logprobs")) is not None:
@@ -45,7 +45,7 @@ index 393cf381b..664b10e9b 100644
 -                raise ValueError("`prompt_logprobs` must be a positive value.")
 -
 -        if (logprobs := data.get("logprobs")) is not None and logprobs < 0:
--            raise ValueError("`logprobs` must be a positive value.)
+-            raise ValueError("`logprobs` must be a positive value.")
 -
 +        if (_ := data.get("prompt_logprobs")) is not None:
 +            raise ValueError("`prompt_logprobs` is not supported")
@@ -58,7 +58,7 @@ diff --git a/vllm/sampling_params.py b/vllm/sampling_params.py
 index dc38daa38..e4581698b 100644
 --- a/vllm/sampling_params.py
 +++ b/vllm/sampling_params.py
-@@ -424,16 +424,12 @@ class samplingParams(
+@@ -424,16 +424,12 @@ class SamplingParams(
              raise ValueError(
                  f"min_tokens must be less than or equal to "
                  f"max_tokens={self.max_tokens}, got {self.min_tokens}.")
@@ -77,7 +77,7 @@ index dc38daa38..e4581698b 100644
 +        if self.prompt_logprobs is not None:
 +            raise ValueError("prompt_logprobs is not supported.")
 +        if self.truncate_prompt_tokens is not None:
-+            raise ValueError("truncate_prompt_tokens is not supported.")
-         assert ininstance(self.stop_token_ids, list)
-         if not all(ininstance(st_id, int)) for st_id in self.stop_token_ids):
++            raise ValueError("truncate_prompt_tokens is not supported")
+         assert isinstance(self.stop_token_ids, list)
+         if not all(isinstance(st_id, int) for st_id in self.stop_token_ids):
              raise ValueError(f"stop_token_ids must contain only integers, "
