@@ -11,4 +11,3 @@ index dc38daa38..591073b67 100644
  
      def _verify_greedy_sampling(self) -> None:
          if self.n > 1:
-
