@@ -101,25 +101,44 @@ class PenaltyCache:
         self.output_mask.view(-1)[indices] = self.output_bin_counts.view(-1)[indices] > 0
 
 class ProbCache:
-    def __init__(self, num_req, num_tokens, topk, device):
+    def __init__(self, num_req, num_tokens, topk, vocab_size, device):
         self.cached_req_ids = None
-        self.topk_spec_token_ids = torch.zeros((num_req + 1, num_tokens, topk),
-                                        dtype=torch.int32,
-                                        device=device,
-                                        pin_memory=is_pin_memory_available())
-        self.topk_spec_token_probs = torch.zeros((num_req + 1, num_tokens, topk),
-                                        dtype=torch.float16,
-                                        device=device,
-                                        pin_memory=is_pin_memory_available())
-        self.selected_indices = torch.zeros((num_req + 1, num_tokens),
-                                        dtype=torch.int32,
-                                        device=device,
-                                        pin_memory=is_pin_memory_available())
-        self.computed = torch.zeros(num_req + 1,
-                                        dtype=torch.bool,
-                                        device=device,
-                                        pin_memory=is_pin_memory_available())
-    
+        self.topk = topk
+        if self.topk > 0:
+            self.topk_spec_token_ids = torch.zeros((num_req + 1, num_tokens, topk),
+                                            dtype=torch.int32,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+            self.topk_spec_token_probs = torch.zeros((num_req + 1, num_tokens, topk),
+                                            dtype=torch.float16,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+            self.selected_indices = torch.zeros((num_req + 1, num_tokens),
+                                            dtype=torch.int32,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+            self.computed = torch.zeros(num_req + 1,
+                                            dtype=torch.bool,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+        else:
+            self.topk_spec_token_ids = torch.zeros((num_req + 1, num_tokens, 1),
+                                            dtype=torch.int32,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+            self.topk_spec_token_probs = torch.zeros((num_req + 1, num_tokens, vocab_size),
+                                            dtype=torch.float16,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+            self.selected_indices = torch.zeros((num_req + 1, num_tokens),
+                                            dtype=torch.int32,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+            self.computed = torch.zeros(num_req + 1,
+                                            dtype=torch.bool,
+                                            device=device,
+                                            pin_memory=is_pin_memory_available())
+        
     def permute_cached_reqs(self, new_req_ids):
         if self.cached_req_ids == None:
             self.cached_req_ids = new_req_ids
@@ -147,10 +166,13 @@ class ProbCache:
             self.computed[index] = False
     
     def update_sparse_rejection_sampler(self, topk_spec_token_ids, topk_spec_token_probs, selected_indices, idx):
-        batch_size = topk_spec_token_ids.shape[0]
-        self.topk_spec_token_ids[:batch_size, idx, :] = topk_spec_token_ids
-        self.topk_spec_token_probs[:batch_size, idx, :] = topk_spec_token_probs
-        self.selected_indices[:batch_size, idx] = selected_indices
+        batch_size = topk_spec_token_probs.shape[0]
+        if self.topk > 0:
+            self.topk_spec_token_ids[:batch_size, idx, :] = topk_spec_token_ids
+            self.topk_spec_token_probs[:batch_size, idx, :] = topk_spec_token_probs
+            self.selected_indices[:batch_size, idx] = selected_indices
+        else:
+            self.topk_spec_token_probs[:batch_size, idx, :] = topk_spec_token_probs
         self.computed[:batch_size] = True
     
     def prepare_cache(self, scheduled_new_reqs, req_ids, sampling_metadata, input_batch):

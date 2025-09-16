@@ -982,16 +982,23 @@ class SparseRejectionSampler(RejectionSamplerV1):
             main_probs = torch.nn.functional.softmax(logits[:num_input_tokens].half(), dim=-1)
             vocab_size = main_probs.shape[1]
             target_probs = main_probs.view(batch_size, -1, vocab_size)[:, :-1, :].view(-1, vocab_size)
-
-            topk_spec_token_ids = self.main_sampler.prob_cache.topk_spec_token_ids[:batch_size].view(-1, self.topk)
-            topk_spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, self.topk)
-            draft_token_indices = self.main_sampler.prob_cache.selected_indices[:batch_size].view(-1)
             num_tokens = num_spec_tokens_per_req * batch_size
             token_indices = self.arange[:num_tokens]
-            draft_token_ids = topk_spec_token_ids[token_indices, draft_token_indices].view(-1)
-            draft_token_probs = topk_spec_token_probs[token_indices, draft_token_indices].view(-1)
-            target_token_probs = target_probs[token_indices, draft_token_ids].view(-1)
-            
+
+            if self.topk > 0:
+                topk_spec_token_ids = self.main_sampler.prob_cache.topk_spec_token_ids[:batch_size].view(-1, self.topk)
+                topk_spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, self.topk)
+                draft_token_indices = self.main_sampler.prob_cache.selected_indices[:batch_size].view(-1)
+
+                draft_token_ids = topk_spec_token_ids[token_indices, draft_token_indices].view(-1)
+                draft_token_probs = topk_spec_token_probs[token_indices, draft_token_indices].view(-1)
+                target_token_probs = target_probs[token_indices, draft_token_ids].view(-1)
+            else:
+                spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, vocab_size)
+                draft_token_ids = input_ids.view(batch_size, -1)[:, 1:, :].view(-1)
+                draft_token_probs = spec_token_probs[token_indices, draft_token_ids]
+                target_token_probs = target_probs[token_indices, draft_token_ids].view(-1)
+
             accepted_probs = target_token_probs / draft_token_probs
             accepted = torch.empty_like(accepted_probs).uniform_() < accepted_probs # boolean mask
             accepted = accepted.view(batch_size, -1)
@@ -1039,13 +1046,16 @@ class SparseRejectionSampler(RejectionSamplerV1):
         return sampler_output, forward_tokens, last_accepted_index, accepted_num
 
     def _reject_sampling(self, generators, target_probs, topk_spec_token_ids, topk_spec_token_probs) -> torch.Tensor:
-        draft_probs = torch.zeros_like(target_probs)
-        num_tokens, topk = topk_spec_token_ids.shape
+        if self.topk > 0:
+            draft_probs = torch.zeros_like(target_probs)
+            num_tokens, topk = topk_spec_token_ids.shape
 
-        i_indices = torch.arange(num_tokens, device=target_probs.device).unsqueeze(1).expand(-1, topk)
-        j_indices = topk_spec_token_ids
+            i_indices = torch.arange(num_tokens, device=target_probs.device).unsqueeze(1).expand(-1, topk)
+            j_indices = topk_spec_token_ids
 
-        draft_probs[i_indices.flatten(), j_indices.flatten()] = topk_spec_token_probs.flatten()
+            draft_probs[i_indices.flatten(), j_indices.flatten()] = topk_spec_token_probs.flatten()
+        else:
+            draft_probs = topk_spec_token_probs
         recovered_probs = target_probs - draft_probs
 
         sampled_token_ids = random_choice(recovered_probs, generators, self.main_sampler.topk_topp_sampler.dsa_stream)
