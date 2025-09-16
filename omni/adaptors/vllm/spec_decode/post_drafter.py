@@ -207,12 +207,16 @@ class PostDrafter(EagleProposer):
                                 drafter_logits = self.model.compute_logits(next_hidden_states[sample_indices], None)
                         if self.use_rejection_sampler:
                             mtp_probs = torch.nn.functional.softmax(drafter_logits[last_accepted_index].half(), dim=-1)
-                            mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
-                            mtp_topk_token_probs = mtp_topk_token_probs / torch.sum(mtp_topk_token_probs, dim=-1, keepdim=True)
-                            mtp_selected_indices = random_choice(mtp_topk_token_probs, {}, self.dsa_stream)
-                            self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, mtp_selected_indices, i)
-                            batch_size = last_accepted_index.numel()
-                            draft_forward_tokens = mtp_topk_token_ids[self.arange[:batch_size], mtp_selected_indices].view(-1)
+                            if self.topk > 0:
+                                mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
+                                mtp_topk_token_probs = mtp_topk_token_probs / torch.sum(mtp_topk_token_probs, dim=-1, keepdim=True)
+                                mtp_selected_indices = random_choice(mtp_topk_token_probs, {}, self.dsa_stream)
+                                self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, mtp_selected_indices, i)
+                                batch_size = last_accepted_index.numel()
+                                draft_forward_tokens = mtp_topk_token_ids[self.arange[:batch_size], mtp_selected_indices].view(-1)
+                            else:
+                                draft_forward_tokens = random_choice(mtp_probs, {}, self.dsa_stream)
+                                self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(None, mtp_probs, None, i)
                             draft_forward_tokens_list.append(draft_forward_tokens)
                         else:
                             draft_forward_tokens = drafter_logits[last_accepted_index].argmax(dim=-1)
