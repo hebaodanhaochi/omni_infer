@@ -181,7 +181,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
             else:
                 topk_spec_token_probs = self.main_sampler.prob_cache.topk_spec_token_probs[:batch_size].view(-1, vocab_size)
                 topk_spec_token_ids = torch.empty_like(topk_spec_token_probs)
-                draft_token_ids = input_ids.view(batch_size, -1)[:, 1:].view(-1)
+                draft_token_ids = key_tokens.view(batch_size, -1)[:, 1:].view(-1)
                 draft_token_probs = topk_spec_token_probs[token_indices, draft_token_ids]
                 target_token_probs = target_probs[token_indices, draft_token_ids].view(-1)
 
@@ -213,6 +213,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
 
         if metadata.max_spec_len > 0:
             accepted_mask = accepted_num == num_spec_tokens_per_req
+            output_token_ids[:, :-1] = key_tokens.view(batch_size, -1)[:, 1:]
             output_token_ids = output_token_ids.view(-1)
             bias = self.arange[:batch_size]
             resample_indices = last_accepted_index
@@ -245,5 +246,5 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
             draft_probs = topk_spec_token_probs
         recovered_probs = target_probs - draft_probs
 
-        sampled_token_ids = random_choice(recovered_probs, generators, self.main_sampler.sampler_prepare_stream)
+        sampled_token_ids = random_choice(recovered_probs, generators, self.main_sampler.sampler_preparing_stream)
         return sampled_token_ids    
