@@ -85,6 +85,7 @@
       rm -rf ${PREFILL_RANKTABLE_SAVE_PATH}
       mkdir -p ${PREFILL_RANKTABLE_SAVE_PATH}
       python ${CODE_PATH}/omniinfer/tools/scripts/pd_ranktable_tools.py --mode gen --prefill-server-list "${PREFILL_SERVER_LIST}" --api-server --save-dir ${PREFILL_RANKTABLE_SAVE_PATH}
+
     generate_decode_ranktable_cmd: |
       #!/bin/bash
 
@@ -92,7 +93,7 @@
 
       rm -rf ${DECODE_RANKTABLE_SAVE_PATH}
       mkdir -p ${DECODE_RANKTABLE_SAVE_PATH}
-      python ${CODE_PATH}/omniinfer/tools/scripts/pd_ranktable_tools.py --mode gen --decode-server-list ${DECODE_SERVER_LIST} --save-dir ${DECODE_RANKTABLE_SAVE_PATH} 
+      python ${CODE_PATH}/omniinfer/tools/scripts/pd_ranktable_tools.py --mode gen --decode-server-list ${DECODE_SERVER_LIST} --save-dir ${DECODE_RANKTABLE_SAVE_PATH}
 
     generate_global_ranktable_cmd: |
       #!/bin/bash
@@ -161,15 +162,14 @@
         decode_local_ranktable_merge="${decode_ranktable_list}"
       fi
 
-      python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
-        python ${CODE_PATH}/omniinfer/tools/scripts/pd_ranktable_tools.py \
+      python ${CODE_PATH}/omniinfer/tools/scripts/pd_ranktable_tools.py \
         --mode merge-all \
         --api-server-list ${api_server_files} \
         --prefill-server-list ${prefill_local_ranktable_merge} \
         --decode-server-list ${decode_local_ranktable_merge} \
         --save-dir ${RANKTABLE_SAVE_PATH}/global
 
-run_vllm_server_prefill_cmd: |
+    run_vllm_server_prefill_cmd: |
       #!/bin/bash
 
       . ~/.bashrc
@@ -243,7 +243,7 @@ run_vllm_server_prefill_cmd: |
         }' \
         --log-dir "${LOG_PATH}" >> ${LOG_PATH}/run_prefill.log 2>&1 &
 
-run_vllm_server_decode_cmd: |
+    run_vllm_server_decode_cmd: |
       #!/bin/bash
 
       . ~/.bashrc
@@ -332,7 +332,7 @@ run_vllm_server_decode_cmd: |
         --log-dir "${LOG_PATH}" >> ${LOG_PATH}/run_decode.log 2>&1 &
 
 
-run_proxy_cmd: |
+    run_proxy_cmd: |
       #!/bin/bash
 
       export LOG_PATH=${LOG_PATH}/${HOST}
@@ -434,7 +434,7 @@ run_proxy_cmd: |
       $DOCKER_NAME_P
       /bin/bash -c $SCRIPTS_PATH/generate_global_ranktable.sh
 
-docker_start_vllm_cmd_p: >
+    docker_start_vllm_cmd_p: >
       {{ docker_exec_cmd }}
       -e MODEL_PATH=$MODEL_PATH
       -e MODEL_LEN_MAX_PREFILL=$MODEL_LEN_MAX_PREFILL
@@ -492,6 +492,7 @@ docker_start_vllm_cmd_p: >
 
     docker_install_prefill_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c 'export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest && cd {{ ansible_env.CODE_PATH }}/omniinfer/infer_engines && pip uninstall vllm -y && pip uninstall omniinfer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . && cd ../../ && pip install -e . && pip uninstall numpy -y && pip install numpy==1.26 >> ${LOG_PATH}/${HOST}/pip.log'"
     docker_install_decode_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c 'export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest && cd {{ ansible_env.CODE_PATH }}/omniinfer/infer_engines && pip uninstall vllm -y && pip uninstall omniinfer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . && cd ../../ && pip install -e . && pip uninstall numpy -y && pip install numpy==1.26 && >> ${LOG_PATH}/${HOST}/pip.log'"
+
   tasks:
     - name: generate container name.
       set_fact:
@@ -587,7 +588,7 @@ docker_start_vllm_cmd_p: >
       tags:
         - run_docker
 
-- name: Group hosts by their IP address
+    - name: Group hosts by their IP address
       group_by:
         key: "{{ hostvars[inventory_hostname].ansible_host }}"
       when: "'P' in group_names or 'D' in group_names"
@@ -801,6 +802,14 @@ docker_start_vllm_cmd_p: >
       delegate_to: localhost
       tags: always
 
+    - name: Generate a script to generate the ranktable file for the prefill instances.
+      copy:
+        content: "{{ generate_prefill_ranktable_cmd }}"
+        dest: "$SCRIPTS_PATH/generate_prefill_ranktable.sh"
+        mode: '0750'
+      when: "'P' in group_names"
+      tags: ranktable
+
     - name: Generate a script to generate the ranktable file for the decode instances.
       copy:
         content: "{{ generate_decode_ranktable_cmd }}"
@@ -888,7 +897,7 @@ docker_start_vllm_cmd_p: >
       when:
         - "'D' in group_names"
         - d_dynamic_files.matched > 0
-      register:  fetch_result
+      register: fetch_result
       tags: ranktable
 
     - name: The executor synchronizes the files to the first prefill instances.
@@ -1019,7 +1028,7 @@ docker_start_vllm_cmd_p: >
         NODE_PORT: "{{ node_port }}"
         PREFILL_SERVER_LIST: "{{ ascend_rt_visible_devices }}"
         API_PORT: "{{ api_port }}"
-        ZMQ_PORT: "{{ zmq_port}}"
+        ZMQ_PORT: "{{ zmq_port }}"
         SERVER_IP_LIST: "{{ DECODE_SERVER_IP_LIST | replace(' ', '') | trim }}"
         PREFILL_POD_NUM: "{{ PREFILL_POD_NUM }}"
         SOCKET_IFNAME: "{{ default_interface }}"
@@ -1049,7 +1058,7 @@ docker_start_vllm_cmd_p: >
         DOCKER_NAME_D: "{{ ACTUAL_DOCKER_NAME_D }}"
         NODE_PORT: "{{ node_port }}"
         API_PORT: "{{ api_port }}"
-        ZMQ_PORT: "{{ zmq_port}}"
+        ZMQ_PORT: "{{ zmq_port }}"
         DECODE_SERVER_LIST: "{{ ascend_rt_visible_devices }}"
         SERVER_IP_LIST: "{{ DECODE_SERVER_IP_LIST | replace(' ', '') | trim }}"
         PREFILL_POD_NUM: "{{ PREFILL_POD_NUM }}"
@@ -1057,7 +1066,6 @@ docker_start_vllm_cmd_p: >
         SOCKET_IFNAME: "{{ default_interface }}"
         NUM_SERVERS: "{{ ascend_rt_visible_devices.split(',') | length }}"
         HOST_IP: "{{ host_ip }}"
-        HOST: "{{ inventory_hostname }}"
         DECODE_DATA_PARALLEL_SIZE: "{{ DECODE_SERVER_ALL }}"
         HOST: "{{ inventory_hostname }}"
       when: "'D' in group_names"
@@ -1092,11 +1100,6 @@ docker_start_vllm_cmd_p: >
       when: "'P' in group_names and (NODE_IP_LIST | string).split(',') | length == 1"
       tags:
         - run_server
-      
-
-    
-
-
 
     - name: Generate a script to kill all nginx processes in the container.
       copy:
