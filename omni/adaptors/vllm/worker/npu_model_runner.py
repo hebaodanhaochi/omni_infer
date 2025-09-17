@@ -751,6 +751,8 @@ class NPUModelRunner(GPUModelRunner):
                     previous_hidden_states=raw_hidden_states,
                     last_accepted_index=last_accepted_index,
                     sample_indices=sample_indices,
+                    sampling_metadata=sampling_metadata,
+                    spec_decode_metadata=spec_decode_metadata,
                 )
             start_7 = time.time()
 

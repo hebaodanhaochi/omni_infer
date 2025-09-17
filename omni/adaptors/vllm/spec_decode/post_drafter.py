@@ -71,7 +71,7 @@ class PostDrafter(EagleProposer):
         self.hidden_states = None
         self.arange = torch.arange(runner.decode_max_num_tokens, device=device)
         self.dsa_stream = torch_npu.npu.Stream()
-
+        self.main_sampler = runner.rejection_sampler.main_sampler
         # TODO check model type
         if self.method not in ('deepseek_mtp', 'eagle', 'eagle3'):
             raise ValueError(f"Speculative method should be one of ('deepseek_mtp', 'eagle', 'eagle3'), while get {self.method}.")
@@ -150,6 +150,8 @@ class PostDrafter(EagleProposer):
                 previous_hidden_states,
                 last_accepted_index,
                 sample_indices,
+                sampling_metadata=None,
+                spec_decode_metadata=None,
                 **kwargs,
     ):
         input_ids = self.input_ids[:num_tokens]
@@ -206,13 +208,20 @@ class PostDrafter(EagleProposer):
                             else:
                                 drafter_logits = self.model.compute_logits(next_hidden_states[sample_indices], None)
                         if self.use_rejection_sampler:
-                            mtp_probs = torch.nn.functional.softmax(drafter_logits[last_accepted_index].float(), dim=-1)
+                            batch_size = last_accepted_index.numel()
+                            output = self.main_sampler.apply_sampling_params(
+                                drafter_logits[last_accepted_index], sampling_metadata, spec_decode_metadata, input_ids[last_accepted_index])
+                            if isinstance(output, tuple):
+                                mtp_probs, idx = output
+                            else:
+                                all_sampled_tokens = output.argmax(dim=-1)
+                                mtp_probs = torch.zeros_like(output)
+                                mtp_probs[self.arange[:batch_size], all_sampled_tokens] = 1
                             if self.topk > 0:
                                 mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
                                 mtp_topk_token_probs = mtp_topk_token_probs / torch.sum(mtp_topk_token_probs, dim=-1, keepdim=True)
                                 mtp_selected_indices = random_choice(mtp_topk_token_probs, {}, self.dsa_stream)
                                 self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, mtp_selected_indices, i)
-                                batch_size = last_accepted_index.numel()
                                 draft_forward_tokens = mtp_topk_token_ids[self.arange[:batch_size], mtp_selected_indices].view(-1)
                             else:
                                 draft_forward_tokens = random_choice(mtp_probs, {}, self.dsa_stream)
