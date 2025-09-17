@@ -241,9 +241,9 @@ class DeepseekDecoderLayer(nn.Module):
 
         # Perform full hidden splitting to avoid OOM
         if (model_extra_config.parall_config.dp_size > 1 or DeepseekDecoderLayer.is_split_hidden_states) and is_prefill:
-            # During prefill, chunking is only triggered when an extremely large number of identical tokens is detected — to prevent GMM from OOM. 
+            # During prefill, chunk is only triggered when an extremely large number of identical tokens is detected — to prevent GMM from OOM. 
             # Prefill performance may degrade slightly as a trade-off. 
-            # r longer sequences (e.g., >256K or 512K tokens), consider adjusting SEQ_SPLIT_LENGTH_BEFORE_ALL_GATHER to optimize memory usage or avoid OOM.
+            # For longer sequences (e.g., >256K or 512K tokens), consider adjusting SEQ_SPLIT_LENGTH_BEFORE_ALL_GATHER to optimize memory usage or avoid OOM.
             reduce_length = torch.tensor(hidden_states.shape[0], dtype=torch.int64, device=current_platform.device_type)
             local_length = hidden_states.shape[0]
             # global_max_length = torch.tensor(0, dtype=torch.int64)
@@ -400,14 +400,14 @@ class DeepseekV3Model(nn.Module):
         flattened = input_ids.view(-1)
         min_val = flattened.min()
         if min_val.item() < 0:
-            flattened = flattened - min_val # 保证非负
+            flattened = flattened - min_val # Ensure tensor is non-negative
         counts = torch.bincount(flattened)
-        max_count = counts.max().item() # 最多出现次数
-        total = flattened.numel()       # 总token数
+        max_count = counts.max().item() 
+        total = flattened.numel()       
         if total == 0:
             return is_split_hidden_states
         max_token_ratio = max_count / total
-        # 当某个token数量占比超过阈值，或者绝对数量超过阈值，对hiddenstates切分，防止MOE中的GMM运算OOM
+        # Split hidden_states if token count or ratio exceeds threshold, to prevent GMM OOM in MoE.
         is_split_hidden_states = max_token_ratio >= ratio_threshold or max_count >= count_threshold
         return is_split_hidden_states
 
