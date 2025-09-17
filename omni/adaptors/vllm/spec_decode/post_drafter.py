@@ -151,7 +151,6 @@ class PostDrafter(EagleProposer):
                 last_accepted_index,
                 sample_indices,
                 sampling_metadata=None,
-                spec_decode_metadata=None,
                 **kwargs,
     ):
         input_ids = self.input_ids[:num_tokens]
@@ -210,7 +209,7 @@ class PostDrafter(EagleProposer):
                         if self.use_rejection_sampler:
                             batch_size = last_accepted_index.numel()
                             output = self.main_sampler.apply_sampling_params(
-                                drafter_logits[last_accepted_index], sampling_metadata, spec_decode_metadata, input_ids[last_accepted_index])
+                                drafter_logits[last_accepted_index], sampling_metadata, None, input_ids[last_accepted_index])
                             if isinstance(output, tuple):
                                 mtp_probs, idx = output
                             else:
