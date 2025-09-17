@@ -141,7 +141,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
 
         if isinstance(output, tuple):
             probs, idx = output
-            all_sampled_tokens = self.main_sampler.do_sample(probs, idx, sampling_metadata, metadata)
+            all_sampled_tokens = self.main_sampler.do_sample(probs.clone(), idx, sampling_metadata, metadata)
 
         else:
             # ALL GREEDY
