@@ -241,6 +241,9 @@ class DeepseekDecoderLayer(nn.Module):
 
         # Perform full hidden splitting to avoid OOM
         if (model_extra_config.parall_config.dp_size > 1 or DeepseekDecoderLayer.is_split_hidden_states) and is_prefill:
+            # During prefill, chunking is only triggered when an extremely large number of identical tokens is detected — to prevent GMM from OOM. 
+            # Prefill performance may degrade slightly as a trade-off. 
+            # r longer sequences (e.g., >256K or 512K tokens), consider adjusting SEQ_SPLIT_LENGTH_BEFORE_ALL_GATHER to optimize memory usage or avoid OOM.
             reduce_length = torch.tensor(hidden_states.shape[0], dtype=torch.int64, device=current_platform.device_type)
             local_length = hidden_states.shape[0]
             # global_max_length = torch.tensor(0, dtype=torch.int64)
