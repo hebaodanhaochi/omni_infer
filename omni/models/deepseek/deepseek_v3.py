@@ -402,8 +402,8 @@ class DeepseekV3Model(nn.Module):
         if min_val.item() < 0:
             flattened = flattened - min_val # Ensure tensor is non-negative
         counts = torch.bincount(flattened)
-        max_count = counts.max().item() 
-        total = flattened.numel()       
+        max_count = counts.max().item()
+        total = flattened.numel() 
         if total == 0:
             return is_split_hidden_states
         max_token_ratio = max_count / total
