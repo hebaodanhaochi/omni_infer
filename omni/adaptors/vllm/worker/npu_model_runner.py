@@ -28,7 +28,7 @@ import numpy as np
 import torch
 import torch.distributed as dist
 from vllm.config import CompilationLevel, VllmConfig
-from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group
+from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group, get_ep_group
 from vllm.logger import logger
 from vllm.model_executor.model_loader import get_model
 from vllm.sequence import IntermediateTensors, VLLM_INVALID_TOKEN_ID
@@ -50,6 +50,7 @@ from omni.models.common.layers.sampler import SimpleSampler, AscendSamplerV1
 from omni.models.common.layers.npu_sampler_cache import PenaltyCache, ProbCache
 from omni.adaptors.vllm.platform import NPUPlatform
 from omni.models.common.config.model_config import update_model_extra_config, model_extra_config
+from omni.adaptors.vllm.worker.npu_model_profiling import run_model_with_profiling
 from omni.adaptors.vllm.ems.ems_env import EmsEnv
 from omni.adaptors.vllm.spec_decode.post_drafter import PostDrafter
 from omni.adaptors.vllm.worker.cache_engine import CacheEngine
@@ -167,7 +168,9 @@ class NPUModelRunner(GPUModelRunner):
                                         device="cpu",
                                         pin_memory=is_pin_memory_available())
         self.seq_lens_np = self.seq_lens_cpu.numpy()
-        
+
+        self.elastic_info = torch.full([4 + 2 * 256], -1, dtype=torch.int32, device=self.device)
+
         self.chunk_next_tokens = torch.zeros(
             self.max_num_reqs * num_tokens_per_reqs_decode, dtype= torch.int64, device=self.device
         )
@@ -244,19 +247,9 @@ class NPUModelRunner(GPUModelRunner):
         arange = self.arange_np[:total_num_scheduled_tokens] - cumsums_offsets
         positions_np = self.positions_np[:total_num_scheduled_tokens]
         np.add(self.input_batch.num_computed_tokens_cpu[req_indices], arange, out=positions_np)
-
-        if self.uses_mrope:
-            self._calc_mrope_positions(scheduler_output)
-
-            # Only relevant for models using M-RoPE (e.g, Qwen2-VL)
-            self.mrope_positions[:, :total_num_scheduled_tokens].copy_(
-                self.mrope_positions_cpu[:, :total_num_scheduled_tokens], non_blocking=True)
-            positions = self.mrope_positions[:, :num_input_tokens]
-        else:
-            # Common case (1D positions)
-            self.positions[:total_num_scheduled_tokens].copy_(
-                self.positions_cpu[:total_num_scheduled_tokens], non_blocking=True)
-            positions = self.positions[:num_input_tokens]
+        self.positions[:total_num_scheduled_tokens].copy_(
+            self.positions_cpu[:total_num_scheduled_tokens], non_blocking=True)
+        positions = self.positions[:num_input_tokens]
 
         self.seq_lens_np[:num_reqs] = self.input_batch.num_computed_tokens_cpu[:num_reqs] + num_scheduled_tokens
 
@@ -286,7 +279,7 @@ class NPUModelRunner(GPUModelRunner):
         # splitfuse
         else:
             attn_state = AscendAttentionState.ChunkedPrefill
-
+            
         self.attn_state = attn_state
 
         # calculate max_batch_size and padding size
@@ -304,13 +297,10 @@ class NPUModelRunner(GPUModelRunner):
             # The reduce_scatter in the TP communication domain after embedding, P goes through this
             graph_pad_size = _get_pad_size(num_input_tokens)
 
+        # padding positions
         if graph_pad_size >= 0:
-            if self.uses_mrope:
-                padding_positions = torch.zeros(positions.size(0), graph_pad_size, dtype=positions.dtype, device=positions.device)
-                positions = torch.cat([positions, padding_positions], dim=1)
-            else:
-                padding_positions = torch.zeros(graph_pad_size, dtype=positions.dtype, device=positions.device)
-                positions = torch.cat([positions, padding_positions])
+            padding_positions = torch.zeros(graph_pad_size, dtype=positions.dtype, device=positions.device)
+            positions = torch.cat([positions, padding_positions])
 
         extra_builder_kwargs = {'graph_pad_size': graph_pad_size}
 
@@ -461,44 +451,14 @@ class NPUModelRunner(GPUModelRunner):
         raw_hidden_states = None
         attn_state = next(iter(attn_metadata.values())).attn_state
 
-        # _prepare_inputs may reorder the batch, so we must gather multi
-        # modal outputs after that to ensure the correct order
-        if self.is_multimodal_model:
-            # Run the multimodal encoder if any.
-            self._execute_mm_encoder(scheduler_output)
-            mm_embeds = self._gather_mm_embeddings(scheduler_output)
-        else:
-            mm_embeds = []
-
-        if self.is_multimodal_model and get_pp_group().is_first_rank:
-            if mm_embeds:
-                inputs_embeds = self.model.get_input_embeddings(input_ids, mm_embeds)
+        # padding input_ids
+        if graph_pad_size >= 0:
+            if attn_state == AscendAttentionState.DecodeOnly:
+                padding = torch.zeros(graph_pad_size, dtype=input_ids.dtype, device=input_ids.device)
             else:
-                inputs_embeds = self.model.get_input_embeddings(input_ids)
-
-            if graph_pad_size >= 0:
-                if attn_state == AscendAttentionState.DecodeOnly:
-                    padding_embeds = torch.zeros(graph_pad_size, inputs_embeds.size(-1), dtype=inputs_embeds.dtype, device=inputs_embeds.device)
-                else:
-                    vocab_size = self.model_config.get_vocab_size()
-                    padding_embeds = torch.randint(1, vocab_size, (graph_pad_size, inputs_embeds.size(-1)), dtype=input_ids.dtype, device=input_ids.device)
-
-                inputs_embeds = torch.cat([inputs_embeds, padding_embeds])
-    
-            self.inputs_embeds[:num_input_tokens + graph_pad_size].copy_(inputs_embeds)
-            inputs_embeds = self.inputs_embeds[:num_input_tokens + graph_pad_size]
-            input_ids = None
-        else:
-            if graph_pad_size >= 0:
-                if attn_state == AscendAttentionState.DecodeOnly:
-                    padding = torch.zeros(graph_pad_size, dtype=input_ids.dtype, device=input_ids.device)
-                else:
-                    vocab_size = self.model_config.get_vocab_size()
-                    padding = torch.randint(1, vocab_size, (graph_pad_size,), dtype=input_ids.dtype, device=input_ids.device)
-                input_ids = torch.cat([input_ids, padding])
-                
-            inputs_embeds = None
-            
+                vocab_size = self.model_config.get_vocab_size()
+                padding = torch.randint(1, vocab_size, (graph_pad_size,), dtype=input_ids.dtype, device=input_ids.device)
+            input_ids = torch.cat([input_ids, padding])
         model_kwargs["selected_indices"] = sample_indices if attn_state != AscendAttentionState.DecodeOnly else None
 
         start_fc = time.time()
@@ -509,6 +469,7 @@ class NPUModelRunner(GPUModelRunner):
             self.maybe_setup_kv_connector(scheduler_output)
             model_kwargs["kv_caches"] = self.kv_caches
             model_kwargs["attn_metadata"] = attn_metadata
+            
             start_f = time.time()
 
             if model_extra_config.operator_opt_config.use_omni_placement:
@@ -527,28 +488,72 @@ class NPUModelRunner(GPUModelRunner):
                         mark_static_for_graph_default(input_ids, positions, self.kv_caches)
                     self.model_mark_static = True
                 start_os_env = time.time()
-                start_time = time.time()
-                forward_results = self.model(
-                            input_ids=input_ids,
-                            positions=positions,
-                            intermediate_tensors=intermediate_tensors,
-                            inputs_embeds=inputs_embeds,
-                            **model_kwargs,
-                        )
-                end_model = time.time()
-                cost_model = end_model - start_time
-                cost_os_env = start_time - start_os_env
-                cost_debug = start_debug - start_os_env
-                logger.info(f" ***** model forward: {cost_model:.6f}, os env: {cost_os_env:.6f}, debug: {cost_debug:.6f}")
+                if os.environ.get('PROFILING_FORWARD', "0") == '1':
+                    forward_results = run_model_with_profiling(self.model, input_ids, positions, intermediate_tensors,
+                                                               model_kwargs)
+                else:
+                    start_time = time.time()
+                    try:
+                        model_kwargs["elastic_info"] = self.detect_tensor
+                        forward_results = self.model(
+                                    input_ids=input_ids,
+                                    positions=positions,
+                                    intermediate_tensors=intermediate_tensors,
+                                    inputs_embeds=None,
+                                    **model_kwargs,
+                                )
+                        torch.npu.synchronize()
+                    except Exception as e:
+                        ep_rank_id = dist.get_rank(get_ep_group)
+                        device_id = "npu:"+str(torch.npu.current_device())
+                        torch_npu.npu.stop_device(torch.npu.current_device())
+                        torch_npu.npu.restart_device(torch.npu.current_device())
+                        self.detect_tensor = torch.tensor([1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], dtype=torch.int32, device=device_id)
+
+
+                        # 构造 elastic_info
+                        moe_ep_size = self.runner_settings.get("parallel_config").get("moe_ep_size", 1)
+                        device_id = "npu:" + str(torch.npu.current_device())
+                        self.elastic_info = torch.full([4 + 2 * moe_ep_size], -1, dtype=torch.int32, device=device_id)
+                        self.elastic_info[0] = 1 if self.detect_tensor.sum() < self.ep_world_size else 0
+                        self.elastic_info[1] = self.detect_tensor.sum()
+                        self.elastic_info[2] = 0
+                        # self.elastic_info[3] = self.model.config.n_routed_experts
+                        self.elastic_info[3] = self.model.config.n_routed_experts // 2
+                        local_ep_rank_id = 0
+                        # table1
+                        for i in range(moe_ep_size):
+                            self.elastic_info[4 + i] = local_ep_rank_id if self.detect_tensor[i] == 1 else -1
+                            local_ep_rank_id = local_ep_rank_id + 1
+                        # table2
+                        self.elastic_info[4 + moe_ep_size : 4 + moe_ep_size + self.detect_tensor.sum()] =  (self.detect_tensor == 1).nonzero().squeeze()
+                        model_kwargs["elastic_info"] = self.detect_tensor
+                        forward_results = self.model(
+                                    input_ids=input_ids,
+                                    positions=positions,
+                                    intermediate_tensors=intermediate_tensors,
+                                    inputs_embeds=None,
+                                    **model_kwargs,
+                                )                                     
+
+                    end_model = time.time()
+                    cost_model = end_model - start_time
+                    cost_os_env = start_time - start_os_env
+                    cost_debug = start_debug - start_os_env
+                    logger.info(f" * model forward: {cost_model:.6f}, os env: {cost_os_env:.6f}, debug: {cost_debug:.6f}")
             else:
                 logger.info("Start running eager model.")
-                forward_results = self.model(
-                    input_ids=input_ids,
-                    positions=positions,
-                    intermediate_tensors=intermediate_tensors,
-                    inputs_embeds=inputs_embeds,
-                    **model_kwargs,
-                )
+                if os.environ.get('PROFILING_FORWARD', "0") == '1' and num_input_tokens > 20000:
+                    forward_results = run_model_with_profiling(self.model, input_ids, positions, intermediate_tensors,
+                                                               model_kwargs)
+                else:
+                    forward_results = self.model(
+                        input_ids=input_ids,
+                        positions=positions,
+                        intermediate_tensors=intermediate_tensors,
+                        inputs_embeds=None,
+                        **model_kwargs,
+                    )
             self.maybe_wait_for_kv_save()
             finished_sending, finished_recving = self.get_finished_kv_transfers(scheduler_output)
             start_fc_exit = time.time()
@@ -562,7 +567,7 @@ class NPUModelRunner(GPUModelRunner):
         cost_fc = start_ret - start_fc
         cost_setup_connector = start_f - start_setup_connector
         cost_fc_exit = start_ret - start_fc_exit
-        logger.debug(f" ***** before fc {cost_before_fc:.6f}, fc {cost_fc:.6f}={cost_setup_connector:.6f}+{cost_fc_exit:.6f}")
+        logger.debug(f" * before fc {cost_before_fc:.6f}, fc {cost_fc:.6f}={cost_setup_connector:.6f}+{cost_fc_exit:.6f}")
         return hidden_states, raw_hidden_states, input_ids, finished_sending, finished_recving
 
     def kv_connector_no_forward(
@@ -786,7 +791,7 @@ class NPUModelRunner(GPUModelRunner):
             cost_sampler = start_6 - start_5
             cost_output = time.time() - start_6
             cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_output
-            logger.info(f" ***** execute model cost:{cost:.6f}={cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}+{cost_sampler:.6f}+{cost_disc:.6f}+{cost_output:.6f}")
+            logger.info(f" * execute model cost:{cost:.6f}={cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}+{cost_sampler:.6f}+{cost_disc:.6f}+{cost_output:.6f}")
 
         spec_token_ids = None if spec_tokens_tensor is None else spec_tokens_tensor.tolist()
 
@@ -893,6 +898,8 @@ class NPUModelRunner(GPUModelRunner):
                     else:
                         mark_static_for_graph_default(input_ids, positions, self.kv_caches)
                     self.dummy_model_mark_static = True
+                x_ref = torch.tensor([10000000], dtype=torch.int32, device=self.device)
+                torch_npu._npu_distributed_barrier(x_ref, self.hccl_comm_dict.get("moe_ep_group_name_barrier", None), 256, elastic_info=self.elastic_info)
             else:
                 logger.debug("Start running dummy eager model.")
             forward_results = self.model(
@@ -923,6 +930,21 @@ class NPUModelRunner(GPUModelRunner):
     def profile_run(self) -> None:
         if self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consumer":
             hidden_states = self._dummy_run(self.max_batch_size * get_dp_group().world_size)
+            self.group_ep = self.model.hccl_comm_dict["moe_ep_group"]
+            self.group_ep_name = self.model.hccl_comm_dict["moe_ep_group_name"]
+            self.ep_rank_id = torch.distributed.get_rank(self.group_ep)
+            self.group_detection = self.model.hccl_comm_dict["moe_ep_group_detect"]
+            self.group_detection_name = self.model.hccl_comm_dict["moe_ep_group_detect_name"]
+            self.detection_rank_id = torch.distributed.get_rank(self.group_detection)
+            device_id = "npu:"+str(torch.npu.current_device())
+            x_ref = torch.ones(1, device=device_id)
+            self.group_barrier_name = self.model.hccl_comm_dict["moe_ep_group_name_barrier"]
+            torch_npu._npu_distribute_barrier(x_ref, self.group_barrier_name, self.ep_world_size)
+            torch.npu.synchronize()
+            self.no_use_tensor = torch.tensor([1], dtype=torch.int32, device=device_id)
+            detect_tensor = torch_npu.npu_fault_detection(self.no_use_tensor, self.group_ep_name, self.ep_world_size, self.ep_rank_id,
+                                                        self.group_detection_name, 256, self.detection_rank_id) 
+            torch.npu.synchronize()
         else:
             hidden_states = self._dummy_run(self.max_num_tokens)
 

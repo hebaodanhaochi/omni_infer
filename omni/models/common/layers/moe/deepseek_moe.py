@@ -300,7 +300,7 @@ class DeepseekMoE(nn.Module):
             self.experts_pruning_threshold = torch.tensor(
                     [0, 0.01, 0.01, 0.01, 0.0665, 0.086, 0.125, 0.135])
 
-    def forward(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata, layer_id: int, next_attention_weights: Optional[dict]=None) -> torch.Tensor:
+    def forward(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata, layer_id: int, next_attention_weights: Optional[dict]=None, elastic_info: Optional[torch.Tensor]=None) -> torch.Tensor:
         if self.redundancy_shared_expert_num > 0:
             if attn_metadata is None or attn_metadata.prefill is not None:
                 return self.forward_separate_expert_prefill(hidden_states, residual, attn_metadata)
@@ -318,7 +318,7 @@ class DeepseekMoE(nn.Module):
             elif self.is_A2:
                 return self.forward_decode_a2(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
             else:
-                return self._forward_decode_norm(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
+                return self._forward_decode_norm(hidden_states, residual, attn_metadata, layer_id, next_attention_weights, elastic_info)
 
     def _forward_prefill_norm(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata) -> torch.Tensor:
         shared_output = self.shared_experts(hidden_states)
@@ -388,14 +388,14 @@ class DeepseekMoE(nn.Module):
 
         return final_hidden_states, residual
 
-    def _forward_decode_norm(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata, layer_id: int, next_attention_weights: Optional[dict]=None) -> torch.Tensor:
+    def _forward_decode_norm(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata, layer_id: int, next_attention_weights: Optional[dict]=None, elastic_info: Optional[torch.Tensor]=None) -> torch.Tensor:
         if model_extra_config.operator_opt_config.moe_multi_stream_tune and \
             model_extra_config.operator_opt_config.decode_moe_dispatch_combine:
             if model_extra_config.operator_opt_config.use_super_kernel:
                 with tng.scope.super_kernel(self.prefix, 'stream-fusion=1'):
-                    return self._forward_decode_dispatch_combine(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
+                    return self._forward_decode_dispatch_combine(hidden_states, residual, attn_metadata, layer_id, next_attention_weights, elastic_info)
             else:
-                return self._forward_decode_dispatch_combine(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
+                return self._forward_decode_dispatch_combine(hidden_states, residual, attn_metadata, layer_id, next_attention_weights, elastic_info)
         if model_extra_config.operator_opt_config.moe_multi_stream_tune:
             with tng.scope.npu_stream_switch('21'):
                 hidden_states = tng.scope.npu_wait_tensor(hidden_states, hidden_states)
@@ -451,7 +451,7 @@ class DeepseekMoE(nn.Module):
 
         return final_hidden_states, residual
 
-    def _forward_decode_dispatch_combine(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata, layer_id: int, next_attention_weights: Optional[dict]=None) -> torch.Tensor:
+    def _forward_decode_dispatch_combine(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata, layer_id: int, next_attention_weights: Optional[dict]=None, elastic_info: Optional[torch.Tensor]=None) -> torch.Tensor:
         is_prefill = (attn_metadata is None or attn_metadata.prefill is not None)
         router_logits, _ = self.gate.forward(hidden_states.float())
         # Here, we do a 2D to 3D conversion, and then convert back to 2D to trigger the fusion rule, fusing add rms and cast into AddRmsNormCast.
@@ -491,6 +491,7 @@ class DeepseekMoE(nn.Module):
         kwargs = {
             "x": hidden_states,
             "expert_ids": topk_ids,  # [n*topk]
+            "elastic_info": elastic_info,
             "expert_shard_type": 0,  # Set it to 0 for now
             "shared_expert_rank_num": shared_expert_rank_num,  # 32
             "moe_expert_num": max_num_deployed_expert, #ENABLE_OMNI_PLANNER, 0 redundancy 256, 1 redundancy expert 320
@@ -607,7 +608,7 @@ class DeepseekMoE(nn.Module):
             hidden_states_experts = torch_npu.npu_grouped_matmul([gate_up_proj], [weight2],bias=None,
                                             group_list=group_list, split_item=3, output_dtype=act_dtype,
                                             group_type=0, group_list_type=1)[0]
-
+                                            
         # moeCombine
         kwargs = {
             "expand_x": hidden_states_experts,
@@ -618,6 +619,7 @@ class DeepseekMoE(nn.Module):
             "shared_expert_rank_num": shared_expert_rank_num,
             "moe_expert_num":  max_num_deployed_expert, #ENABLE_OMNI_PLANNER, 0 redundancy 256, 1 redundancy expert 320
             "global_bs": 0,  # 0 Default (all); all tokens can be set
+            "elastic_info": elastic_info,
         }
         tp_recv_counts = output[5]
         stage3_kwargs = {
