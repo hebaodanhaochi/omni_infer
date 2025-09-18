@@ -1,8 +1,8 @@
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index f227e6f5d..a595ca295 100644
+index 574814acd..b1cc38f5f 100644
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
-@@ -997,8 +997,8 @@ class Scheduler(SchedulerInterface):
+@@ -980,8 +980,8 @@ class Scheduler(SchedulerInterface):
          """
          if self.connector is None:
              return False, None
@@ -13,7 +13,7 @@ index f227e6f5d..a595ca295 100644
          block_ids = self.kv_cache_manager.get_block_ids(request.request_id)[0]
          return self.connector.request_finished(request, block_ids)
  
-@@ -1016,8 +1016,8 @@ class Scheduler(SchedulerInterface):
+@@ -999,8 +999,8 @@ class Scheduler(SchedulerInterface):
          """
          if request.request_id not in self.finished_recving_kv_req_ids:
              return False

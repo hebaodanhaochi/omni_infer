@@ -1,5 +1,5 @@
 diff --git a/vllm/entrypoints/openai/serving_chat.py b/vllm/entrypoints/openai/serving_chat.py
-index bc11686d7..81a167592 100644
+index bc11686d7..7a0a80404 100644
 --- a/vllm/entrypoints/openai/serving_chat.py
 +++ b/vllm/entrypoints/openai/serving_chat.py
 @@ -45,6 +45,9 @@ from vllm.transformers_utils.tokenizers import (maybe_serialize_tool_calls,
@@ -57,7 +57,7 @@ index bc11686d7..81a167592 100644
                            completion_tokens=num_generated_tokens,
                            total_tokens=num_prompt_tokens +
 diff --git a/vllm/entrypoints/openai/serving_engine.py b/vllm/entrypoints/openai/serving_engine.py
-index 2f35619ca..42d6d2659 100644
+index e604ca33c..9832f5803 100644
 --- a/vllm/entrypoints/openai/serving_engine.py
 +++ b/vllm/entrypoints/openai/serving_engine.py
 @@ -81,6 +81,8 @@ from multiprocessing import Manager
@@ -162,7 +162,7 @@ index 843c45bd6..f1e55df86 100644
  class EmbedsPrompt(TypedDict):
      """Schema for a prompt provided via token embeddings."""
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index 994350062..a6a769e2b 100644
+index 2eaf68e6d..574814acd 100644
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
 @@ -33,6 +33,8 @@ from vllm.v1.structured_output import StructuredOutputManager
@@ -174,7 +174,7 @@ index 994350062..a6a769e2b 100644
  
  class Scheduler(SchedulerInterface):
  
-@@ -1021,6 +1023,12 @@ class Scheduler(SchedulerInterface):
+@@ -1004,6 +1006,12 @@ class Scheduler(SchedulerInterface):
          num_computed_tokens = len(block_ids) * self.block_size
          if num_computed_tokens == request.num_tokens:
              num_computed_tokens -= 1
@@ -183,9 +183,9 @@ index 994350062..a6a769e2b 100644
 +            if request.sampling_params.extra_args['kv_transfer_params'] and "prefilled_token" in request.sampling_params.extra_args['kv_transfer_params']:
 +                request.prompt_token_ids.extend(request.sampling_params.extra_args['kv_transfer_params']['prefilled_token'])
 +                request.append_output_token_ids(request.sampling_params.extra_args['kv_transfer_params']['prefilled_token'])
-+        
++
          # due to no speculative trans from prefill node, push one manually
-         if self.vllm_config.speculative_config is not None:
+         if self.vllm_config.speculative_config is not None and self.kv_role != "kv_both":
              request.spec_token_ids.extend([0] * self.vllm_config.speculative_config.num_speculative_tokens)
 diff --git a/vllm/v1/engine/async_llm.py b/vllm/v1/engine/async_llm.py
 index 16165b52e..39a43006b 100644
