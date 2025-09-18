@@ -1,14 +1,8 @@
-Subject: [PATCH] abort kv loading failure request
----
-Index: vllm/v1/core/sched/scheduler.py
-IDEA additional info:
-Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
-<+>UTF-8
-===================================================================
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
---- a/vllm/v1/core/sched/scheduler.py	(revision abdc02ec274377fde5d2f00d5c84f097345262c2)
-+++ b/vllm/v1/core/sched/scheduler.py	(date 1756726212465)
-@@ -793,6 +793,12 @@
+index 62c625dbf..a3a953f33 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -795,6 +795,12 @@ class Scheduler(SchedulerInterface):
              if stopped:
                  kv_transfer_params = self._free_request(request)
                  del new_token_ids[num_new:]  # Trim new tokens if needed.
@@ -18,22 +12,22 @@ diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
 +                request.stop_reason = "Abort for KV loading failure"
 +                self.finish_requests(req_id, RequestStatus.FINISHED_ABORTED)
 +                aborted = True
-
+ 
              # Extract sample logprobs if needed.
              if request.sampling_params.logprobs is not None and logprobs:
-@@ -840,8 +846,10 @@
+@@ -842,8 +848,10 @@ class Scheduler(SchedulerInterface):
                  # Invariant: EngineCore returns no partial prefill outputs.
                  assert not prompt_logprobs_tensors
-
+ 
 -            if not stopped:
 +            if not stopped and not aborted:
                  new_running.append(request)
 +        # KVTransfer: if loading kv failed, abort the requests
 +        self._abort_loading_kv_failure_reqs(model_runner_output, outputs)
-
+ 
          # P/D: update state for finished KV Transfers.
          self._update_from_kv_xfer_finished(model_runner_output)
-@@ -1044,3 +1052,29 @@
+@@ -1046,3 +1054,29 @@ class Scheduler(SchedulerInterface):
              logger.debug("Finished sending KV transfer for request %s", req_id)
              if req_id in self.requests:
                  self._free_blocks(self.requests[req_id])
@@ -63,47 +57,22 @@ diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
 +                )
 +            )
 +
-Index: vllm/v1/outputs.py
-IDEA additional info:
-Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
-<+>UTF-8
-===================================================================
 diff --git a/vllm/v1/outputs.py b/vllm/v1/outputs.py
---- a/vllm/v1/outputs.py	(revision abdc02ec274377fde5d2f00d5c84f097345262c2)
-+++ b/vllm/v1/outputs.py	(date 1756726107020)
-@@ -103,6 +103,7 @@
+index e8ce0df5e..9f1b3640d 100644
+--- a/vllm/v1/outputs.py
++++ b/vllm/v1/outputs.py
+@@ -103,6 +103,7 @@ class ModelRunnerOutput:
      # [req_ids]
      finished_sending: Optional[set[str]] = None
      finished_recving: Optional[set[str]] = None
 +    loading_kv_failure: Optional[set[str]] = None
-
-
+ 
+ 
  EMPTY_MODEL_RUNNER_OUTPUT = ModelRunnerOutput(req_ids=[],
-@@ -112,4 +113,5 @@
+@@ -112,4 +113,5 @@ EMPTY_MODEL_RUNNER_OUTPUT = ModelRunnerOutput(req_ids=[],
                                                logprobs=None,
                                                prompt_logprobs_dict={},
                                                finished_sending=None,
 -                                              finished_recving=None)
 +                                              finished_recving=None,
 +                                              loading_kv_failure=None)
-Index: vllm/distributed/kv_transfer/kv_connector/v1/base.py
-IDEA additional info:
-Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
-<+>UTF-8
-===================================================================
-diff --git a/vllm/distributed/kv_transfer/kv_connector/v1/base.py b/vllm/distributed/kv_transfer/kv_connector/v1/base.py
---- a/vllm/distributed/kv_transfer/kv_connector/v1/base.py	(revision abdc02ec274377fde5d2f00d5c84f097345262c2)
-+++ b/vllm/distributed/kv_transfer/kv_connector/v1/base.py	(date 1756726107020)
-@@ -190,6 +190,12 @@
-         """
-         return None, None
- 
-+    def get_load_kv_failure_reqs(self) -> Optional[set[str]]:
-+        """
-+        Return kv loading failure requests
-+        """
-+        return None
-+
-     # ==============================
-     # Scheduler-side methods
-     # ==============================
