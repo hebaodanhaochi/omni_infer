@@ -1,3 +1,118 @@
+diff --git a/vllm/v1/core/sched/output.py b/vllm/v1/core/sched/output.py
+index 257234430..93a2f54c3 100644
+--- a/vllm/v1/core/sched/output.py
++++ b/vllm/v1/core/sched/output.py
+@@ -151,3 +151,5 @@ class SchedulerOutput:
+ 
+     # KV Cache Connector metadata.
+     kv_connector_metadata: Optional[KVConnectorMetadata] = None
++    # Number of steps to schedule
++    num_step: Optional[int] = 1
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index 60333a1fe..2eaf68e6d 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -21,7 +21,7 @@ from vllm.v1.core.kv_cache_manager import KVCacheBlocks, KVCacheManager
+ from vllm.v1.core.sched.interface import SchedulerInterface
+ from vllm.v1.core.sched.output import (CachedRequestData, NewRequestData,
+                                        SchedulerOutput)
+-from vllm.v1.core.sched.utils import check_stop
++from vllm.v1.core.sched.utils import check_stop, add_token_and_check_stop
+ from vllm.v1.engine import (EngineCoreEventType, EngineCoreOutput,
+                             EngineCoreOutputs)
+ from vllm.v1.kv_cache_interface import KVCacheConfig
+@@ -53,6 +53,11 @@ class Scheduler(SchedulerInterface):
+         self.kv_events_config = vllm_config.kv_events_config
+         self.log_stats = log_stats
+         self.structured_output_manager = structured_output_manager
++        additional_config = vllm_config.additional_config
++        self.async_schedule = False
++        if additional_config:
++            self.async_schedule = additional_config.get(
++                    "async_schedule", False)
+ 
+         # include_finished_set controls whether a separate set of finished
+         # request ids should be included in the EngineCoreOutputs returned
+@@ -194,6 +199,11 @@ class Scheduler(SchedulerInterface):
+ 
+             num_new_tokens = (request.num_tokens_with_spec -
+                               request.num_computed_tokens)
++
++            # In async schedule, the num_tokens_with_spec is updated behind schedule(). Here clear the incorrect value
++            if self.async_schedule and num_new_tokens < 0:
++                num_new_tokens = 0
++
+             if (0 < self.scheduler_config.long_prefill_token_threshold <
+                     num_new_tokens):
+                 num_new_tokens = (
+@@ -215,6 +225,10 @@ class Scheduler(SchedulerInterface):
+                      request, request.num_computed_tokens, num_new_tokens,
+                      encoder_budget)
+ 
++            if self.async_schedule:
++                if num_new_tokens == 0:
++                    num_new_tokens = 1 + self.num_spec_tokens
++
+             if num_new_tokens == 0:
+                 # The request cannot be scheduled because one of the following
+                 # reasons:
+@@ -704,6 +718,7 @@ class Scheduler(SchedulerInterface):
+         self,
+         scheduler_output: SchedulerOutput,
+         model_runner_output: ModelRunnerOutput,
++        num_steps: int = 1,
+     ) -> EngineCoreOutputs:
+         sampled_token_ids = model_runner_output.sampled_token_ids
+         spec_token_ids = model_runner_output.spec_token_ids
+@@ -738,13 +753,13 @@ class Scheduler(SchedulerInterface):
+                 # num_computed_tokens is decreased by the number of rejected
+                 # tokens, where is given by:
+                 # len(scheduled_spec_token_ids) + 1 - len(generated_token_ids).
+-                num_tokens_rejected = (len(scheduled_spec_token_ids) + 1 -
+-                                       len(generated_token_ids))
++                num_tokens_rejected = (len(scheduled_spec_token_ids) * num_steps + num_steps -
++                                    len(generated_token_ids))
+                 request.num_computed_tokens -= num_tokens_rejected
+                 spec_decoding_stats = self.make_spec_decoding_stats(
+                     spec_decoding_stats,
+-                    num_draft_tokens=len(scheduled_spec_token_ids),
+-                    num_accepted_tokens=len(generated_token_ids) - 1)
++                    num_draft_tokens=len(scheduled_spec_token_ids) * num_steps,
++                    num_accepted_tokens=len(generated_token_ids) - num_steps)
+ 
+             cached_encoder_input_ids = (
+                 self.encoder_cache_manager.get_cached_input_ids(request))
+@@ -768,16 +783,11 @@ class Scheduler(SchedulerInterface):
+             # Append generated tokens and check for stop. Note that if
+             # a request is still being prefilled, we expect the model runner
+             # to return empty token ids for the request.
+-            for num_new, output_token_id in enumerate(new_token_ids, 1):
+-                request.append_output_token_ids(output_token_id)
+-
+-                # Check for stop and update request state.
+-                # This must be called before we make the EngineCoreOutput.
+-                stopped = check_stop(request, self.max_model_len)
+-                if stopped:
+-                    kv_transfer_params = self._free_request(request)
+-                    del new_token_ids[num_new:]  # Trim new tokens if needed.
+-                    break
++
++            stopped, num_new = add_token_and_check_stop(new_token_ids, request, self.max_model_len)
++            if stopped:
++                kv_transfer_params = self._free_request(request)
++                del new_token_ids[num_new:]  # Trim new tokens if needed.
+ 
+             # Extract sample logprobs if needed.
+             if request.sampling_params.logprobs is not None and logprobs:
+@@ -941,7 +951,7 @@ class Scheduler(SchedulerInterface):
+         if not self.log_stats:
+             return None
+         if spec_decoding_stats is None:
+-            spec_decoding_stats = SpecDecodingStats.new(self.num_spec_tokens)
++            spec_decoding_stats = SpecDecodingStats.new(num_draft_tokens)
+         spec_decoding_stats.observe_draft(
+             num_draft_tokens=num_draft_tokens,
+             num_accepted_tokens=num_accepted_tokens)
 diff --git a/vllm/v1/core/sched/utils.py b/vllm/v1/core/sched/utils.py
 index 3a0028a59..814c87762 100644
 --- a/vllm/v1/core/sched/utils.py
@@ -38,125 +153,8 @@ index 3a0028a59..814c87762 100644
 +        return True, true_idx
 +
 +    return False, true_idx
-diff --git a/vllm/v1/core/sched/output.py b/vllm/v1/core/sched/output.py
-index 257234430..3ed7dc664 100644
---- a/vllm/v1/core/sched/output.py
-+++ b/vllm/v1/core/sched/output.py
-@@ -151,3 +151,5 @@ class SchedulerOutput:
- 
-     # KV Cache Connector metadata.
-     kv_connector_metadata: Optional[KVConnectorMetadata] = None
-+    # Number of steps to schedule
-+    num_step: Optional[int] = 1
-\ No newline at end of file
-diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index 4c6b3eea0..5d297ff1a 100644
---- a/vllm/v1/core/sched/scheduler.py
-+++ b/vllm/v1/core/sched/scheduler.py
-@@ -21,7 +21,7 @@ from vllm.v1.core.kv_cache_manager import KVCacheBlocks, KVCacheManager
- from vllm.v1.core.sched.interface import SchedulerInterface
- from vllm.v1.core.sched.output import (CachedRequestData, NewRequestData,
-                                        SchedulerOutput)
--from vllm.v1.core.sched.utils import check_stop
-+from vllm.v1.core.sched.utils import check_stop, add_token_and_check_stop
- from vllm.v1.engine import (EngineCoreEventType, EngineCoreOutput,
-                             EngineCoreOutputs)
- from vllm.v1.kv_cache_interface import KVCacheConfig
-@@ -53,6 +53,11 @@ class Scheduler(SchedulerInterface):
-         self.kv_events_config = vllm_config.kv_events_config
-         self.log_stats = log_stats
-         self.structured_output_manager = structured_output_manager
-+        additional_config = vllm_config.additional_config
-+        self.async_schedule = False
-+        if additional_config:
-+            self.async_schedule = additional_config.get(
-+                    "async_schedule", False)
- 
-         # include_finished_set controls whether a separate set of finished
-         # request ids should be included in the EngineCoreOutputs returned
-@@ -192,6 +197,11 @@ class Scheduler(SchedulerInterface):
- 
-             num_new_tokens = (request.num_tokens_with_spec -
-                               request.num_computed_tokens)
-+
-+            # In async schedule, the num_tokens_with_spec is updated behind schedule(). Here clear the incorrect value
-+            if self.async_schedule and num_new_tokens < 0:
-+                num_new_tokens = 0
-+
-             if (0 < self.scheduler_config.long_prefill_token_threshold <
-                     num_new_tokens):
-                 num_new_tokens = (
-@@ -213,6 +223,10 @@ class Scheduler(SchedulerInterface):
-                      request, request.num_computed_tokens, num_new_tokens,
-                      encoder_budget)
- 
-+            if self.async_schedule:
-+                if num_new_tokens == 0:
-+                    num_new_tokens = 1 + self.num_spec_tokens
-+
-             if num_new_tokens == 0:
-                 # The request cannot be scheduled because one of the following
-                 # reasons:
-@@ -693,6 +707,7 @@ class Scheduler(SchedulerInterface):
-         self,
-         scheduler_output: SchedulerOutput,
-         model_runner_output: ModelRunnerOutput,
-+        num_steps: int = 1,
-     ) -> EngineCoreOutputs:
-         sampled_token_ids = model_runner_output.sampled_token_ids
-         spec_token_ids = model_runner_output.spec_token_ids
-@@ -727,13 +742,13 @@ class Scheduler(SchedulerInterface):
-                 # num_computed_tokens is decreased by the number of rejected
-                 # tokens, where is given by:
-                 # len(scheduled_spec_token_ids) + 1 - len(generated_token_ids).
--                num_tokens_rejected = (len(scheduled_spec_token_ids) + 1 -
--                                       len(generated_token_ids))
-+                num_tokens_rejected = (len(scheduled_spec_token_ids) * num_steps + num_steps -
-+                                    len(generated_token_ids))
-                 request.num_computed_tokens -= num_tokens_rejected
-                 spec_decoding_stats = self.make_spec_decoding_stats(
-                     spec_decoding_stats,
--                    num_draft_tokens=len(scheduled_spec_token_ids),
--                    num_accepted_tokens=len(generated_token_ids) - 1)
-+                    num_draft_tokens=len(scheduled_spec_token_ids) * num_steps,
-+                    num_accepted_tokens=len(generated_token_ids) - num_steps)
- 
-             cached_encoder_input_ids = (
-                 self.encoder_cache_manager.get_cached_input_ids(request))
-@@ -757,16 +772,11 @@ class Scheduler(SchedulerInterface):
-             # Append generated tokens and check for stop. Note that if
-             # a request is still being prefilled, we expect the model runner
-             # to return empty token ids for the request.
--            for num_new, output_token_id in enumerate(new_token_ids, 1):
--                request.append_output_token_ids(output_token_id)
--
--                # Check for stop and update request state.
--                # This must be called before we make the EngineCoreOutput.
--                stopped = check_stop(request, self.max_model_len)
--                if stopped:
--                    kv_transfer_params = self._free_request(request)
--                    del new_token_ids[num_new:]  # Trim new tokens if needed.
--                    break
-+
-+            stopped, num_new = add_token_and_check_stop(new_token_ids, request, self.max_model_len)
-+            if stopped:
-+                kv_transfer_params = self._free_request(request)
-+                del new_token_ids[num_new:]  # Trim new tokens if needed.
- 
-             # Extract sample logprobs if needed.
-             if request.sampling_params.logprobs is not None and logprobs:
-@@ -929,7 +939,7 @@ class Scheduler(SchedulerInterface):
-         if not self.log_stats:
-             return None
-         if spec_decoding_stats is None:
--            spec_decoding_stats = SpecDecodingStats.new(self.num_spec_tokens)
-+            spec_decoding_stats = SpecDecodingStats.new(num_draft_tokens)
-         spec_decoding_stats.observe_draft(
-             num_draft_tokens=num_draft_tokens,
-             num_accepted_tokens=num_accepted_tokens)
-
 diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
-index 740ba60fe..75b284f03 100644
+index 2d85881c6..c5cf0b860 100644
 --- a/vllm/v1/engine/core.py
 +++ b/vllm/v1/engine/core.py
 @@ -38,6 +38,7 @@ from vllm.v1.request import Request, RequestStatus
