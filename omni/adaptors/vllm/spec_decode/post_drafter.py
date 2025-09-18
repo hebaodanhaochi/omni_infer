@@ -211,14 +211,14 @@ class PostDrafter(EagleProposer):
                             output = self.main_sampler.apply_sampling_params(
                                 drafter_logits[last_accepted_index], sampling_metadata, None, input_ids[last_accepted_index])
                             if isinstance(output, tuple):
-                                mtp_probs, idx = output
+                                mtp_probs, mtp_ids = output
                             else:
                                 all_sampled_tokens = output.argmax(dim=-1)
                                 mtp_probs = torch.zeros_like(output)
                                 mtp_probs[self.arange[:batch_size], all_sampled_tokens] = 1
                             if self.topk > 0:
-                                mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
-                                mtp_topk_token_probs = mtp_topk_token_probs / torch.sum(mtp_topk_token_probs, dim=-1, keepdim=True)
+                                mtp_topk_token_probs = mtp_probs[:, :self.topk]
+                                mtp_topk_token_ids = mtp_ids[:, self.topk]
                                 mtp_selected_indices = random_choice(mtp_topk_token_probs, {}, self.dsa_stream)
                                 self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, mtp_selected_indices, i)
                                 draft_forward_tokens = mtp_topk_token_ids[self.arange[:batch_size], mtp_selected_indices].view(-1)

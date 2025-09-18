@@ -6,11 +6,9 @@ from vllm.v1.sample.rejection_sampler import RejectionSampler as RejectionSample
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 from omni.models.common.layers.sampler import random_choice
 
-def recover_prob(prob: torch.Tensor, idx: torch.Tensor, vocab_size: int, sampling_metadata) -> torch.Tensor:
-    if sampling_metadata.top_k is not None:
-        max_k = sampling_metadata.top_k.max().item()
-        prob = prob[:, :max_k]
-        idx = idx[:, :max_k]
+def recover_prob(prob: torch.Tensor, idx: torch.Tensor, vocab_size: int, topk: int) -> torch.Tensor:
+    prob = prob[:, :topk]
+    idx = idx[:, :topk]
     batch_size, idx_size = prob.shape
     recovered_prob = torch.zeros((batch_size, vocab_size), device=prob.device)
 
@@ -161,7 +159,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
             num_tokens = num_sampling_tokens_per_req * batch_size
 
             if isinstance(output, tuple):
-                main_probs = recover_prob(probs, idx, vocab_size, sampling_metadata) if idx is not None else probs
+                main_probs = recover_prob(probs, idx, vocab_size, self.topk) if idx is not None else probs
             else:
                 main_probs = torch.zeros_like(output)
                 main_probs[self.arange[:num_tokens], all_sampled_tokens] = 1
