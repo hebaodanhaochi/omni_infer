@@ -2,6 +2,7 @@
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 import os
 from omni.adaptors.vllm.patches.pangu_patch import patch_pangu
+from omni.adaptors.vllm.patches import patch_kv_cache_utils
 
 def patch_vllm_distributed():
     from vllm import distributed
