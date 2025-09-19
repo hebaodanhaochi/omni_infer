@@ -6,17 +6,7 @@ from vllm.v1.sample.rejection_sampler import RejectionSampler as RejectionSample
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 from omni.models.common.layers.sampler import random_choice
 
-def recover_prob(prob: torch.Tensor, idx: torch.Tensor, vocab_size: int, topk: int) -> torch.Tensor:
-    prob = prob[:, :topk]
-    idx = idx[:, :topk]
-    batch_size, idx_size = prob.shape
-    recovered_prob = torch.zeros((batch_size, vocab_size), device=prob.device)
 
-    i_indices = torch.arange(batch_size, device=prob.device).unsqueeze(1).expand(-1, idx_size)
-    j_indices = idx
-
-    recovered_prob[i_indices.flatten(), j_indices.flatten()] = prob.flatten()
-    return recovered_prob
 
 class SimpleValidator(RejectionSamplerV1):
  
@@ -159,7 +149,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
             num_tokens = num_sampling_tokens_per_req * batch_size
 
             if isinstance(output, tuple):
-                main_probs = recover_prob(probs, idx, vocab_size, self.topk) if idx is not None else probs
+                main_probs = self.recover_prob_topk(probs, idx, vocab_size, self.topk) if idx is not None else probs
             else:
                 main_probs = torch.zeros_like(output)
                 main_probs[self.arange[:num_tokens], all_sampled_tokens] = 1
@@ -234,15 +224,25 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
     def _reject_sampling(self, generators, target_probs, topk_spec_token_ids, topk_spec_token_probs) -> torch.Tensor:
         if self.topk > 0:
             draft_probs = torch.zeros_like(target_probs)
-            num_tokens, topk = topk_spec_token_ids.shape
-
-            i_indices = torch.arange(num_tokens, device=target_probs.device).unsqueeze(1).expand(-1, topk)
-            j_indices = topk_spec_token_ids
-
-            draft_probs[i_indices.flatten(), j_indices.flatten()] = topk_spec_token_probs.flatten()
+            draft_probs = self.recover_sparse_prob(draft_probs, topk_spec_token_probs, topk_spec_token_ids)
         else:
             draft_probs = topk_spec_token_probs
         recovered_probs = target_probs - draft_probs
 
         sampled_token_ids = random_choice(recovered_probs, generators, self.main_sampler.sampler_preparing_stream)
-        return sampled_token_ids    
+        return sampled_token_ids
+    
+    def recover_sparse_prob(self, recovered_prob: torch.Tensor, prob: torch.Tensor, idx: torch.Tensor) -> torch.Tensor:
+        batch_size, idx_size = prob.shape
+        i_indices = self.arange[:batch_size].unsqueeze(1).expand(-1, idx_size)
+        j_indices = idx
+
+        recovered_prob[i_indices.flatten(), j_indices.flatten()] = prob.flatten()
+        return recovered_prob
+
+    def recover_prob_topk(self, prob: torch.Tensor, idx: torch.Tensor, vocab_size: int, topk: int) -> torch.Tensor:
+        prob = prob[:, -topk:]
+        idx = idx[:, -topk:]
+        
+        recovered_prob = torch.zeros((prob.shape[0], vocab_size), device=prob.device)
+        return self.recover_sparse_prob(recovered_prob, prob, idx)

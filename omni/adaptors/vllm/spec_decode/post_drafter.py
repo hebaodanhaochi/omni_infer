@@ -217,8 +217,8 @@ class PostDrafter(EagleProposer):
                                 mtp_probs = torch.zeros_like(output)
                                 mtp_probs[self.arange[:batch_size], all_sampled_tokens] = 1
                             if self.topk > 0:
-                                mtp_topk_token_probs = mtp_probs[:, :self.topk]
-                                mtp_topk_token_ids = mtp_ids[:, self.topk]
+                                mtp_topk_token_probs = mtp_probs[:, -self.topk:]
+                                mtp_topk_token_ids = mtp_ids[:, -self.topk:]
                                 mtp_selected_indices = random_choice(mtp_topk_token_probs, {}, self.dsa_stream)
                                 self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, mtp_selected_indices, i)
                                 draft_forward_tokens = mtp_topk_token_ids[self.arange[:batch_size], mtp_selected_indices].view(-1)
