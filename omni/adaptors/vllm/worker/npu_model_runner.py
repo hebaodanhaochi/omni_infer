@@ -583,7 +583,7 @@ class NPUModelRunner(GPUModelRunner):
             start_1 = time.time()
             if not scheduler_output.total_num_scheduled_tokens:
                 if get_dp_group().world_size > 1:
-                   self._dummy_run(1)
+                    self._dummy_run(1)
                 else:
                     time.sleep(0)
                 if not has_kv_transfer_group():
