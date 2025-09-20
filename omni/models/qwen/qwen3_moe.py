@@ -24,6 +24,8 @@
 from collections.abc import Iterable
 from typing import Any, Optional, Union, List, Tuple
 
+import os
+import torch_npu
 import torch
 from torch import nn
 from transformers import PretrainedConfig
@@ -54,6 +56,7 @@ from omni.models.common.layers.linear import (RowParallelFlashCommLinear,
                                               QKVParallelFlashCommLinear)
 from omni.models.common.layers.rotary_embedding import get_rope
 from omni.models.common.layers.attention.backend.attention import AscendAttentionState
+from omni.quantization.npu_w8a8_dynamic import npu_w8a8_dynamic
 
 
 logger = init_logger(__name__)
@@ -189,7 +192,8 @@ class Qwen3MoeAttention(nn.Module):
         kv_cache: Tuple[torch.Tensor, torch.Tensor],
         attn_metadata: AttentionMetadata,
     ) -> torch.Tensor:
-        qkv, _ = self.qkv_proj(hidden_states, x_transform='AG')
+        is_prefill = attn_metadata is None or not attn_metadata.is_pd_seperate_d
+        qkv, _ = self.qkv_proj(hidden_states, x_transform='AG', is_prefill = is_prefill)
         q, k, v = qkv.split([self.q_size, self.kv_size, self.kv_size], dim=-1)
 
         q_by_head = q.view(*q.shape[:-1], q.shape[-1] // self.head_dim,
@@ -275,6 +279,8 @@ class Qwen3MoeDecoderLayer(nn.Module):
         # Self Attention
         if residual is None:
             residual = hidden_states
+            QKV_PREFETCH_SIZE = 8 * 1024 * 1024
+            torch_npu.npu_prefetch(self.self_attn.qkv_proj.weight, residual , QKV_PREFETCH_SIZE)
             hidden_states = self.input_layernorm(hidden_states)
         else:
             hidden_states, residual = self.input_layernorm(
@@ -316,6 +322,10 @@ class Qwen3MoeModel(nn.Module):
                  prefix: str = ""):
         super().__init__()
 
+        # for scale
+        scale_parallel = os.environ.get('SCALE_PARALLEL','0') == '1'
+        if scale_parallel:
+            npu_w8a8_dynamic.InitialScaleGroup()
         config = config
         cache_config = cache_config
         quant_config = quant_config
