@@ -12,19 +12,19 @@ index 62c625dbf..a3a953f33 100644
 +                request.stop_reason = "Abort for KV loading failure"
 +                self.finish_requests(req_id, RequestStatus.FINISHED_ABORTED)
 +                aborted = True
- 
+
              # Extract sample logprobs if needed.
              if request.sampling_params.logprobs is not None and logprobs:
 @@ -842,8 +848,10 @@ class Scheduler(SchedulerInterface):
                  # Invariant: EngineCore returns no partial prefill outputs.
                  assert not prompt_logprobs_tensors
- 
+
 -            if not stopped:
 +            if not stopped and not aborted:
                  new_running.append(request)
 +        # KVTransfer: if loading kv failed, abort the requests
 +        self._abort_loading_kv_failure_reqs(model_runner_output, outputs)
- 
+
          # P/D: update state for finished KV Transfers.
          self._update_from_kv_xfer_finished(model_runner_output)
 @@ -1046,3 +1054,29 @@ class Scheduler(SchedulerInterface):
@@ -66,8 +66,8 @@ index e8ce0df5e..9f1b3640d 100644
      finished_sending: Optional[set[str]] = None
      finished_recving: Optional[set[str]] = None
 +    loading_kv_failure: Optional[set[str]] = None
- 
- 
+
+
  EMPTY_MODEL_RUNNER_OUTPUT = ModelRunnerOutput(req_ids=[],
 @@ -112,4 +113,5 @@ EMPTY_MODEL_RUNNER_OUTPUT = ModelRunnerOutput(req_ids=[],
                                                logprobs=None,
