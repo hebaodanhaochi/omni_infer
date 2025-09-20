@@ -1,5 +1,5 @@
 diff --git a/vllm/engine/arg_utils.py b/vllm/engine/arg_utils.py
-index 81aa039bf..e86fbd6c1 100644
+index b25aa9ab2..c57a628cf 100644
 --- a/vllm/engine/arg_utils.py
 +++ b/vllm/engine/arg_utils.py
 @@ -1215,10 +1215,10 @@ class EngineArgs:
@@ -123,7 +123,7 @@ index 3ed7dc664..6ef0d7687 100644
 +    blocks_to_swap_in: list[tuple[int, int]] = None
 +    blocks_to_swap_out: list[tuple[int, int]] = None
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index 59f85d501..15251c574 100644
+index d2e4a39ad..d12862bdc 100644
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
 @@ -5,6 +5,8 @@ from __future__ import annotations
@@ -158,7 +158,7 @@ index 59f85d501..15251c574 100644
  
  class Scheduler(SchedulerInterface):
  
-@@ -157,6 +163,22 @@ class Scheduler(SchedulerInterface):
+@@ -159,6 +165,22 @@ class Scheduler(SchedulerInterface):
              enable_kv_cache_events=self.enable_kv_cache_events,
          )
  
@@ -181,7 +181,7 @@ index 59f85d501..15251c574 100644
      def schedule(self) -> SchedulerOutput:
          # NOTE(woosuk) on the scheduling algorithm:
          # There's no "decoding phase" nor "prefill phase" in the scheduler.
-@@ -173,6 +195,7 @@ class Scheduler(SchedulerInterface):
+@@ -175,6 +197,7 @@ class Scheduler(SchedulerInterface):
          scheduled_resumed_reqs: list[Request] = []
          scheduled_running_reqs: list[Request] = []
          preempted_reqs: list[Request] = []
@@ -189,7 +189,7 @@ index 59f85d501..15251c574 100644
  
          # NOTE: structured_output_request_ids maps
          # a request's (request that uses structured output)
-@@ -191,6 +214,10 @@ class Scheduler(SchedulerInterface):
+@@ -193,6 +216,10 @@ class Scheduler(SchedulerInterface):
          # Spec decode-related.
          scheduled_spec_decode_tokens: dict[str, list[int]] = {}
  
@@ -200,7 +200,7 @@ index 59f85d501..15251c574 100644
          # For logging.
          scheduled_timestamp = time.monotonic()
  
-@@ -259,9 +286,18 @@ class Scheduler(SchedulerInterface):
+@@ -261,9 +288,18 @@ class Scheduler(SchedulerInterface):
                      # The request cannot be scheduled.
                      # Preempt the lowest-priority request.
                      preempted_req = self.running.pop()
@@ -221,7 +221,7 @@ index 59f85d501..15251c574 100644
                      if self.log_stats:
                          preempted_req.record_event(
                              EngineCoreEventType.PREEMPTED, scheduled_timestamp)
-@@ -428,6 +464,12 @@ class Scheduler(SchedulerInterface):
+@@ -430,6 +466,12 @@ class Scheduler(SchedulerInterface):
                          if num_new_tokens == 0:
                              # The request cannot be scheduled.
                              break
@@ -234,7 +234,7 @@ index 59f85d501..15251c574 100644
  
                  new_blocks = self.kv_cache_manager.allocate_slots(
                      request,
-@@ -440,7 +482,6 @@ class Scheduler(SchedulerInterface):
+@@ -442,7 +484,6 @@ class Scheduler(SchedulerInterface):
                  if new_blocks is None:
                      # The request cannot be scheduled.
                      break
@@ -242,7 +242,7 @@ index 59f85d501..15251c574 100644
                  # KVConnector: update internal state after allocation.
                  # This information is used to determine if a load is
                  # needed for this request.
-@@ -575,6 +616,8 @@ class Scheduler(SchedulerInterface):
+@@ -577,6 +618,8 @@ class Scheduler(SchedulerInterface):
              free_encoder_input_ids=self.encoder_cache_manager.get_freed_ids(),
              structured_output_request_ids=structured_output_request_ids,
              grammar_bitmask=grammar_bitmask,
@@ -251,7 +251,7 @@ index 59f85d501..15251c574 100644
          )
  
          # NOTE(Kuntai): this function is designed for multiple purposes:
-@@ -605,6 +648,22 @@ class Scheduler(SchedulerInterface):
+@@ -607,6 +650,22 @@ class Scheduler(SchedulerInterface):
          self.finished_req_ids = set()
          return scheduler_output
  
@@ -274,7 +274,7 @@ index 59f85d501..15251c574 100644
      def _make_cached_request_data(
          self,
          request: Request,
-@@ -943,6 +1002,10 @@ class Scheduler(SchedulerInterface):
+@@ -928,6 +987,10 @@ class Scheduler(SchedulerInterface):
      def _free_blocks(self, request: Request):
          assert request.is_finished()
          assert request.request_id not in self._cached_reqs_data
