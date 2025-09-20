@@ -1,45 +1,5 @@
-diff --git a/vllm/v1/core/sched/utils.py b/vllm/v1/core/sched/utils.py
-index 3a0028a59..814c87762 100644
---- a/vllm/v1/core/sched/utils.py
-+++ b/vllm/v1/core/sched/utils.py
-@@ -20,3 +20,35 @@ def check_stop(request: Request, max_model_len: int) -> bool:
-         request.stop_reason = last_token_id
-         return True
-     return False
-+
-+def add_token_and_check_stop(token_ids: list[int], request: Request, max_model_len: int):
-+    remain_len = min(max_model_len - request.num_tokens, request.max_tokens - request.num_output_tokens)
-+    if remain_len <= 0:
-+        request.status = RequestStatus.FINISHED_LENGTH_CAPPED
-+        return True, 0
-+
-+    possible_len = min(len(token_ids), remain_len)
-+
-+    true_idx = 0
-+    sampling_params = request.sampling_params
-+
-+    for true_idx, last_token_id in enumerate(token_ids[:possible_len], 1):
-+        if (not sampling_params.ignore_eos
-+                and last_token_id == request.eos_token_id):
-+            request.append_output_token_ids(token_ids[:true_idx])
-+            request.status = RequestStatus.FINISHED_STOPPED
-+            return True, true_idx
-+
-+        if last_token_id in (sampling_params.stop_token_ids or ()):
-+            request.append_output_token_ids(token_ids[:true_idx])
-+            request.status = RequestStatus.FINISHED_STOPPED
-+            request.stop_reason = last_token_id
-+            return True, true_idx
-+
-+    request.append_output_token_ids(token_ids[:true_idx])
-+
-+    if remain_len - true_idx <= 0:
-+        request.status = RequestStatus.FINISHED_LENGTH_CAPPED
-+        return True, true_idx
-+
-+    return False, true_idx
 diff --git a/vllm/v1/core/sched/output.py b/vllm/v1/core/sched/output.py
-index 257234430..3ed7dc664 100644
+index 257234430..93a2f54c3 100644
 --- a/vllm/v1/core/sched/output.py
 +++ b/vllm/v1/core/sched/output.py
 @@ -151,3 +151,5 @@ class SchedulerOutput:
@@ -48,9 +8,8 @@ index 257234430..3ed7dc664 100644
      kv_connector_metadata: Optional[KVConnectorMetadata] = None
 +    # Number of steps to schedule
 +    num_step: Optional[int] = 1
-\ No newline at end of file
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index 4c6b3eea0..5d297ff1a 100644
+index 60333a1fe..2eaf68e6d 100644
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
 @@ -21,7 +21,7 @@ from vllm.v1.core.kv_cache_manager import KVCacheBlocks, KVCacheManager
@@ -74,7 +33,7 @@ index 4c6b3eea0..5d297ff1a 100644
  
          # include_finished_set controls whether a separate set of finished
          # request ids should be included in the EngineCoreOutputs returned
-@@ -192,6 +197,11 @@ class Scheduler(SchedulerInterface):
+@@ -194,6 +199,11 @@ class Scheduler(SchedulerInterface):
  
              num_new_tokens = (request.num_tokens_with_spec -
                                request.num_computed_tokens)
@@ -86,7 +45,7 @@ index 4c6b3eea0..5d297ff1a 100644
              if (0 < self.scheduler_config.long_prefill_token_threshold <
                      num_new_tokens):
                  num_new_tokens = (
-@@ -213,6 +223,10 @@ class Scheduler(SchedulerInterface):
+@@ -215,6 +225,10 @@ class Scheduler(SchedulerInterface):
                       request, request.num_computed_tokens, num_new_tokens,
                       encoder_budget)
  
@@ -97,7 +56,7 @@ index 4c6b3eea0..5d297ff1a 100644
              if num_new_tokens == 0:
                  # The request cannot be scheduled because one of the following
                  # reasons:
-@@ -693,6 +707,7 @@ class Scheduler(SchedulerInterface):
+@@ -704,6 +718,7 @@ class Scheduler(SchedulerInterface):
          self,
          scheduler_output: SchedulerOutput,
          model_runner_output: ModelRunnerOutput,
@@ -105,7 +64,7 @@ index 4c6b3eea0..5d297ff1a 100644
      ) -> EngineCoreOutputs:
          sampled_token_ids = model_runner_output.sampled_token_ids
          spec_token_ids = model_runner_output.spec_token_ids
-@@ -727,13 +742,13 @@ class Scheduler(SchedulerInterface):
+@@ -738,13 +753,13 @@ class Scheduler(SchedulerInterface):
                  # num_computed_tokens is decreased by the number of rejected
                  # tokens, where is given by:
                  # len(scheduled_spec_token_ids) + 1 - len(generated_token_ids).
@@ -123,7 +82,7 @@ index 4c6b3eea0..5d297ff1a 100644
  
              cached_encoder_input_ids = (
                  self.encoder_cache_manager.get_cached_input_ids(request))
-@@ -757,16 +772,11 @@ class Scheduler(SchedulerInterface):
+@@ -768,16 +783,11 @@ class Scheduler(SchedulerInterface):
              # Append generated tokens and check for stop. Note that if
              # a request is still being prefilled, we expect the model runner
              # to return empty token ids for the request.
@@ -145,7 +104,7 @@ index 4c6b3eea0..5d297ff1a 100644
  
              # Extract sample logprobs if needed.
              if request.sampling_params.logprobs is not None and logprobs:
-@@ -929,7 +939,7 @@ class Scheduler(SchedulerInterface):
+@@ -941,7 +951,7 @@ class Scheduler(SchedulerInterface):
          if not self.log_stats:
              return None
          if spec_decoding_stats is None:
@@ -154,9 +113,8 @@ index 4c6b3eea0..5d297ff1a 100644
          spec_decoding_stats.observe_draft(
              num_draft_tokens=num_draft_tokens,
              num_accepted_tokens=num_accepted_tokens)
-
 diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
-index 740ba60fe..75b284f03 100644
+index 2d85881c6..c5cf0b860 100644
 --- a/vllm/v1/engine/core.py
 +++ b/vllm/v1/engine/core.py
 @@ -38,6 +38,7 @@ from vllm.v1.request import Request, RequestStatus
