@@ -12,7 +12,6 @@
         "best_ep": false,
         "merge_qkv": false,
         "gmm_nz": false,
-        "unquant_bmm_nz": false,
         "use_omni_placement": false,
         "omni_placement_config_path": ".",
         "control_accept_rate": -1
