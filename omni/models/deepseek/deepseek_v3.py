@@ -207,7 +207,8 @@ class DeepseekDecoderLayer(nn.Module):
             attn_metadata: AttentionMetadata,
             residual: Optional[torch.Tensor],
             layer_id: Optional[int] = None,
-            next_attention_weights: Optional[dict] = None
+            next_attention_weights: Optional[dict] = None,
+            elastic_info: Optional[torch.Tensor]=None
     ) -> torch.Tensor:
         if isinstance(attn_metadata, dict):
             attn_metadata = attn_metadata[self.layer_name]
@@ -264,7 +265,7 @@ class DeepseekDecoderLayer(nn.Module):
         else:
             if self.is_moe == True:
                 # omni placement do not support super kernel
-                hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata, layer_id, next_attention_weights)
+                hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata, layer_id, next_attention_weights, elastic_info)
                 if isinstance(hidden_states, (tuple, list)):
                     assert len(hidden_states) == 2
                     hidden_states = hidden_states[0] + hidden_states[1]
@@ -395,7 +396,8 @@ class DeepseekV3Model(nn.Module):
             kv_caches: List[torch.Tensor],
             attn_metadata: AttentionMetadata,
             intermediate_tensors: Optional[IntermediateTensors],
-            max_num_tokens=None
+            max_num_tokens=None,
+            elastic_info: Optional[torch.Tensor]=None
     ) -> Union[torch.Tensor, IntermediateTensors]:
         attn_metadata_first = self.get_layer_attn_metadata(attn_metadata, 0)
         if model_extra_config.operator_opt_config.enable_prefill_micro_batch and \
@@ -404,7 +406,7 @@ class DeepseekV3Model(nn.Module):
             len(attn_metadata_first.prefill.seq_lens) > 1:
             return self.forward_micro_batch(input_ids, positions, kv_caches, attn_metadata, intermediate_tensors, max_num_tokens)
         else:
-            return self.forward_normal(input_ids, positions, kv_caches, attn_metadata, intermediate_tensors)
+            return self.forward_normal(input_ids, positions, kv_caches, attn_metadata, intermediate_tensors, elastic_info)
 
     def forward_normal(
             self,
@@ -413,6 +415,7 @@ class DeepseekV3Model(nn.Module):
             kv_caches: List[torch.Tensor],
             attn_metadata: AttentionMetadata,
             intermediate_tensors: Optional[IntermediateTensors],
+            elastic_info: Optional[torch.Tensor]=None
     ) -> Union[torch.Tensor, IntermediateTensors]:
         if get_pp_group().is_first_rank:
             hidden_states = self.get_input_embeddings(input_ids)
@@ -446,7 +449,8 @@ class DeepseekV3Model(nn.Module):
                                             attn_metadata,
                                             residual,
                                             layer_id,
-                                            next_attention_weights)
+                                            next_attention_weights,
+                                            elastic_info)
 
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
@@ -736,10 +740,11 @@ class DeepseekV3ForCausalLM(nn.Module):
             selected_indices: Optional[torch.Tensor] = None,
             intermediate_tensors: Optional[IntermediateTensors] = None,
             inputs_embeds = None,
+            elastic_info: Optional[torch.Tensor]=None,
             **kwargs
     ) -> Optional[torch.Tensor]:
         hidden_states = self.model(input_ids, positions, kv_caches,
-                                   attn_metadata, intermediate_tensors, self.max_num_token)
+                                   attn_metadata, intermediate_tensors, self.max_num_token, elastic_info)
         if attn_metadata is None:
             logits = self.compute_lmhead(hidden_states[-1:, ...], None)
         else:
