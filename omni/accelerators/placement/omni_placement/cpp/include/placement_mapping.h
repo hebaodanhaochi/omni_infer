@@ -67,6 +67,8 @@ class PlacementMapping {
 
     bool enable_rank_round_robin_ = false;
 
+    int hccl_comm_world_size_;
+
   private:
     /**
      * @brief Converts tensor data to 3D vector of integers
@@ -102,6 +104,7 @@ class PlacementMapping {
      * @param selector_ptr Mapping of expert_id 2 its global position
      */
     PlacementMapping(const std::string &placement_pattern_filename, int rank,
+                     int world_size, int hccl_comm_world_size,
                      int num_devices_per_host, int max_redundant_per_expert,
                      int max_num_deployed_expert, size_t placement_pattern_ptr,
                      std::vector<int64_t> pattern_shape, size_t selector_ptr,

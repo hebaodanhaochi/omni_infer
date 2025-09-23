@@ -11,11 +11,12 @@
 
 const int global_ScalarType_Int = 3;
 PlacementMapping::PlacementMapping(
-    const std::string &placement_pattern_filename, int rank,
-    int num_devices_per_host, int max_redundant_per_expert,
-    int max_num_deployed_expert, size_t placement_pattern_ptr,
-    std::vector<int64_t> placement_shape, size_t selector_ptr,
-    bool enable_rank_round_robin, size_t num_redundant_per_expert_ptr)
+    const std::string &placement_pattern_filename, int rank, int world_size,
+    int hccl_comm_world_size, int num_devices_per_host,
+    int max_redundant_per_expert, int max_num_deployed_expert,
+    size_t placement_pattern_ptr, std::vector<int64_t> placement_shape,
+    size_t selector_ptr, bool enable_rank_round_robin,
+    size_t num_redundant_per_expert_ptr)
     : rank_(rank), num_devices_per_host_(num_devices_per_host),
       max_redundant_per_expert_(max_redundant_per_expert),
       enable_rank_round_robin_(enable_rank_round_robin) {
@@ -24,6 +25,13 @@ PlacementMapping::PlacementMapping(
     init_placement_pattern(placement_pattern_filename, placement_pattern_ptr,
                            placement_shape);
 
+    if (world_size != world_size_) {
+        throw std::runtime_error("The world size got from Pattern is" +
+                                 std::to_string(world_size_) +
+                                 ", while the world_size init params is" +
+                                 std::to_string(world_size));
+    }
+    hccl_comm_world_size_ = hccl_comm_world_size;
     assert(world_size_ >= 1);
     assert(num_layers_ >= 1);
     assert(num_experts_ >= 1);
@@ -352,7 +360,7 @@ bool PlacementMapping::update_globalDeployedPositionToLogisticsIdMapping(
         int position_offset = global_synchronize_mapping_info[offset + 1]; //
         int expert_id = global_synchronize_mapping_info[offset + 2];
 
-        if (t_rank == -1 || t_rank == world_size_)
+        if (t_rank == -1 || t_rank == hccl_comm_world_size_)
             continue;
         // 对端与当前Rank握手，才发生更新
         if (position_offset != -1 &&

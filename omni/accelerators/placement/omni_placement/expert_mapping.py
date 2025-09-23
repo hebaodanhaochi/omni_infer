@@ -10,11 +10,12 @@ from . import omni_placement
 from .config import Config
 
 class ExpertMapping:
-    def __init__(self, config: Config, device: str = "npu", rank: int = 0, world_size: int = 1, num_devices_per_host: int = 8, enable_dynamic: bool = False, num_experts: int = 256, enable_rank_round_robin: bool = False):
+    def __init__(self, config: Config, device: str = "npu", rank: int = 0, world_size: int = 1, hccl_comm_world_size: int = 1, num_devices_per_host: int = 8, enable_dynamic: bool = False, num_experts: int = 256, enable_rank_round_robin: bool = False):
         self.pattern_path = config.getattr("pattern_path", None)
         self.device = device
         self.rank = rank
         self.world_size = world_size 
+        self.hccl_comm_world_size = hccl_comm_world_size
         self.num_devices_per_host = num_devices_per_host
         self.max_moe_layer_num = config.max_moe_layer_num
         self.num_experts = num_experts
@@ -47,6 +48,8 @@ class ExpertMapping:
         self.placement_pattern_cpu = self.placement_pattern.cpu()
         self.placement_mapping = omni_placement.PlacementMapping("",  # TODO: pattern path, parse pattern in native C++
                                                                 self.rank,
+                                                                self.world_size,
+                                                                self.hccl_comm_world_size,
                                                                 self.num_devices_per_host,
                                                                 max_redundant_per_expert,
                                                                 max(self.get_deployed_experts_per_layer()),
