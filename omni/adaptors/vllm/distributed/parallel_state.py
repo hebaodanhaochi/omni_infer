@@ -23,7 +23,9 @@ from vllm.distributed import (
     parallel_state,
     init_model_parallel_group,
     get_world_group,
-    get_ep_group
+    get_ep_group,
+    get_tp_group,
+    get_pp_group
 )
 from vllm.logger import logger
 from omni.models.common.config.model_config import model_extra_config
@@ -143,7 +145,8 @@ GROUP_STREAM1_MLP = "stream1_mlp" # p侧使能双micro batch为第二个流创�
 GROUP_STREAM1_MOE = "stream1_moe" # p侧使能双micro batch为第二个流创建 moe 层通信域
 _O_PROJ_TP: Optional[GroupCoordinator] = None
 _O_PROJ_DP: Optional[GroupCoordinator] = None
-
+_TQP_GROUP: Optional[GroupCoordinator] = None
+_TGP_GROUP: Optional[GroupCoordinator] = None
 
 def initialize_model_parallel(
     tensor_model_parallel_size: int = 1,
@@ -168,6 +171,10 @@ def initialize_model_parallel(
     if model_extra_config.parall_config.o_proj_tp_size > 1:
         initialize_o_proj_tp_group(backend)
         initialize_o_proj_dp_group(backend)
+
+    if model_extra_config.parall_config.enable_tensor_quotient_parallel:
+        initialize_tqp_group(backend)
+        initialize_tgp_group(backend)
 
     if is_device_a2 or not model_extra_config.operator_opt_config.prefill_moe_all_to_all:
         if model_extra_config.operator_opt_config.two_stage_comm:
@@ -378,6 +385,45 @@ def initialize_o_proj_dp_group(backend) -> None:
         group_name="o_proj_dp_group",
     )
 
+def initialize_tqp_group(backend) -> None:
+    assert torch.distributed.is_initialized()
+    world_size: int = torch.distributed.get_world_size()
+    all_ranks = torch.arange(world_size)
+    tensor_model_parallel_size = get_tp_group().world_size
+    group_ranks = all_ranks.view(-1, tensor_model_parallel_size).unbind(0)
+    group_ranks = [x.tolist() for x in group_ranks]
+    group_ranks = list(map(list, zip(*group_ranks))) # transpose
+
+    for i in group_ranks:
+        for j in range(len(i)):
+            if i[j] == get_world_group().local_rank:
+                local_rank = j
+    global _TQP_GROUP
+    assert _TQP_GROUP is None, ("tensor model quotient parallel group is already initialized")
+    _TQP_GROUP = init_model_parallel_group(group_ranks,
+                                           local_rank,
+                                           backend,
+                                           use_message_queue_broadcaster=True,
+                                           group_name="tqp")
+
+def initialize_tgp_group(backend) -> None:
+    assert torch.distributed.is_initialized()
+    world_size: int = torch.distributed.get_world_size()
+    all_ranks = torch.arange(world_size)
+    group_ranks = all_ranks.view(-1)
+    group_ranks = [group_ranks.tolist()]
+
+    for i in group_ranks:
+        for j in range(len(i)):
+            if i[j] == get_world_group().local_rank:
+                local_rank = j
+    global _TGP_GROUP
+    assert _TGP_GROUP is None, ("tensor model global parallel group is already initialized")
+    _TGP_GROUP = init_model_parallel_group(group_ranks,
+                                           local_rank,
+                                           backend,
+                                           use_message_queue_broadcaster=True,
+                                           group_name="tgp")
 
 def initialize_local_world_group(backend) -> None:
     # Get world size and rank. Ensure some consistencies.
@@ -518,6 +564,16 @@ def get_o_proj_dp_group() -> GroupCoordinator:
 def get_local_world_group() -> GroupCoordinator:
     return _LOCAL_WORLD
 
+def get_tqp_group() -> GroupCoordinator:
+    assert _TQP_GROUP is not None, ("tensor model quotient parallel group is not initialized")
+    return _TQP_GROUP
+
+def has_tqp_group() -> bool:
+    return _TQP_GROUP is not None
+
+def get_tgp_group() -> GroupCoordinator:
+    assert _TGP_GROUP is not None, ("tensor model global parallel group is not initialized")
+    return _TGP_GROUP
 
 def get_local_group_from_list(idx: int) -> GroupCoordinator:
     return _LOCAL_COMM_LIST[idx]

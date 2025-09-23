@@ -1,0 +1,8 @@
+{
+    "model_parallel_config": {
+        "enable_tensor_quotient_parallel": true
+    },
+    "operator_optimization_config": {
+        
+    }
+}
