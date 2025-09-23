@@ -178,7 +178,7 @@
       export ASCEND_GLOBAL_LOG_LEVEL=3
       export ENABLE_PREFILL_TND=1
       prefill_server_list=$(echo "$PREFILL_SERVER_LIST" | awk '$1=$1' | tr -d ',')
-      KV_PARALLEL_SIZE=$((PREFILL_POD_NUM + 1))
+      KV_PARALLEL_SIZE=8
       EXTRA_ARGS='--max-num-batched-tokens 61440 --enforce-eager --disable-log-requests --max-num-seqs 64'
       if [ $(echo -n "$NODE_IP_LIST" | tr -cd ',' | wc -c) -ge 1 ]; then
         export MASTER_NODE_IP=$HOST_IP
@@ -251,7 +251,7 @@
       mkdir -p ${LOG_PATH}
       export ASCEND_GLOBAL_LOG_LEVEL=3
       export ENABLE_PREFILL_TND=1
-      KV_PARALLEL_SIZE=$((PREFILL_POD_NUM + 1))
+      KV_PARALLEL_SIZE=8
       EXTRA_ARGS='--max-num-batched-tokens 61440 --disable-log-requests --max-num-seqs 64'
       ADDITIONAL_CONFIG='{"graph_model_compile_config": {"level":1, "use_ge_graph_cached":true}, "decode_gear_list": [ 64 ]}'
       DP=1
