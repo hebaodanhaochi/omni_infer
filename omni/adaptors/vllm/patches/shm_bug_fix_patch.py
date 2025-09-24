@@ -10,7 +10,7 @@ from zmq import SUB, SUBSCRIBE, XPUB, XPUB_VERBOSE, Context
 logger = init_logger(__name__)
 
 def enqueue(self, obj, timeout: Optional[float] = None):
-    """ Write to message queue with optional timeout (in second) """
+    """ Write to message queue with optional timeout (in seconds) """
     serialized_obj = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
     if self.n_local_reader > 0:
         with self.acquire_write(timeout) as buf:
@@ -23,7 +23,7 @@ def enqueue(self, obj, timeout: Optional[float] = None):
 def dequeue(self,
             timeout: Optional[float] = None,
             cancel: Optional[Event] = None):
-    """ Read from message queue with optional timeout (in second) """
+    """ Read from message queue with optional timeout (in seconds) """
     if self._is_local_reader:
         with self.acquire_read(timeout, cancel) as buf:
             overflow = buf[0] == 1
