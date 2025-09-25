@@ -1,0 +1,58 @@
+# The omni-infer Dockerfile is used to construct omni-infer image.
+
+ARG BASE_IMAGE=registry-cbu.huawei.com/omniai_omniinfer/base-aarch64-openeuler22.03-lts-python3.11.12-910b:cann8.3.t1.b030-torch_npu2.5.1.post2.dev20250724-20250807
+#################### whl BUILD IMAGE ####################
+FROM ${BASE_IMAGE} AS whl_builder
+
+ARG HTTP_PROXY
+ARG PIP_INDEX_URL
+ARG PIP_TRUSTED_HOST
+ARG OMNI_VERSION_NUM=40
+
+COPY build_whl.sh /workspace/
+RUN source ~/.bashrc && bash build_whl.sh
+#################### whl BUILD IMAGE ####################
+
+######################### USER IMAGE #########################
+FROM ${BASE_IMAGE} AS user_image
+COPY --from=whl_builder /workspace/omniinfer/build/dist /dist
+
+RUN echo "====ls dist" && ls /dist
+
+ARG HTTP_PROXY
+ARG PIP_INDEX_URL
+ARG PIP_TRUSTED_HOST
+
+ENV http_proxy=${HTTP_PROXY}
+ENV https_proxy=${HTTP_PROXY}
+
+RUN pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
+    /dist/vllm*.whl /dist/omni_infer*.whl
+######################### USER IMAGE #########################
+
+#################### OPENAI API SERVER ####################
+# base openai image with additional requirements, for any subsequent openai-style images
+FROM user_image AS omininfer_openai
+
+USER root
+ENV TZ=Asia/Shanghai
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+ENV GLOO_SOCKET_IFNAME=lo \
+    VLLM_USE_V1=1 \
+    VLLM_WORKER_MULTIPROC_METHOD=fork \
+    VLLM_ENABLE_MC2=0 \
+    USING_LCCL_COM=0 \
+    VLLM_LOGGING_LEVEL=DEBUG \
+    ASCEND_RT_VISIBLE_DEVICES=0 \
+    HOST=0.0.0.0 \
+    PORT=8301
+
+COPY start_server.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/start_server.sh
+
+ENTRYPOINT ["start_server.sh"]
+
+# Optional: Set default parameters; if no parameters are passed to docker run, these default values will be used.
+CMD ["--model", "Qwen/Qwen2.5-0.5B"]
+#################### OPENAI API SERVER ####################
