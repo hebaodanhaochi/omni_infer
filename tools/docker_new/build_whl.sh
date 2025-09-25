@@ -20,8 +20,8 @@ cd omniinfer/infer_engines
 git clone https://github.com/vllm-project/vllm.git
 
 
-pip config set global.index-url $PIP_INDEX_URL
-pip config set global.trusted-host $PIP_TRUSTED_HOST
+pip config set global.index-url ${PIP_INDEX_URL}
+pip config set global.trusted-host ${PIP_TRUSTED_HOST}
 pip install regex pybind11 pyproject_hooks setuptools-scm build numpy
 yum install -y gcc make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd libuuid-devel python3-devel
 
@@ -31,7 +31,7 @@ cd ${BASE_DIR}/omniinfer
 chmod +x build/build.sh
 chmod +x infer_engines/bash_install_code.sh
 
-if [ "$OMNI_VERSION_NUM" -ge 50 ]; then 
+if [ "${OMNI_VERSION_NUM}" -ge 50 ]; then 
     bash -x build/build.sh --cache 1
 else
     bash -x build/build.sh

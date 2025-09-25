@@ -25,7 +25,9 @@ ENV http_proxy=${HTTP_PROXY}
 ENV https_proxy=${HTTP_PROXY}
 
 RUN pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
-    /dist/vllm*.whl /dist/omni_infer*.whl
+    /dist/vllm*.whl && pip install /dist/omni_infer*.whl
+
+ENTRYPOINT ["bash"]
 ######################### USER IMAGE #########################
 
 #################### OPENAI API SERVER ####################
