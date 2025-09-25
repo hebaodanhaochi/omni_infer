@@ -16,8 +16,8 @@ pip install -U hf_xet # 安装高版本hf_xet 1.1.10解决 hf模型下载问题
 python -c "import torch; torch.npu.empty_cache()"
 
 exec python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
-    --port 8301 \
+    --host ${HOST} \
+    --port ${PORT} \
     --data-parallel-size 1 \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
@@ -26,7 +26,6 @@ exec python3 -m vllm.entrypoints.openai.api_server \
     --gpu-memory-utilization 0.9 \
     --enforce-eager \
     --block-size 128 \
-    --served-model-name qwen \
     --distributed-executor-backend mp \
     --max-num-batched-tokens 20000 \
     --max-num-seqs 128 \

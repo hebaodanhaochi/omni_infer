@@ -21,10 +21,9 @@ ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
 
-ENV http_proxy=${HTTP_PROXY}
-ENV https_proxy=${HTTP_PROXY}
-
-RUN pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
     /dist/vllm*.whl && pip install /dist/omni_infer*.whl
 
 ENTRYPOINT ["bash"]
@@ -34,9 +33,9 @@ ENTRYPOINT ["bash"]
 # base openai image with additional requirements, for any subsequent openai-style images
 FROM user_image AS omininfer_openai
 
+ARG HTTP_PROXY
+
 USER root
-ENV TZ=Asia/Shanghai
-RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 ENV GLOO_SOCKET_IFNAME=lo \
     VLLM_USE_V1=1 \
@@ -46,7 +45,10 @@ ENV GLOO_SOCKET_IFNAME=lo \
     VLLM_LOGGING_LEVEL=DEBUG \
     ASCEND_RT_VISIBLE_DEVICES=0 \
     HOST=0.0.0.0 \
-    PORT=8301
+    PORT=8301 \
+    TZ=Asia/Shanghai
+
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 COPY start_server.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/start_server.sh

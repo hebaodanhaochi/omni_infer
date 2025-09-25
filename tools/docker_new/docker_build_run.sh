@@ -15,6 +15,7 @@ docker build -f Dockerfile.omniinfer \
     -t ${IMAGE} .
 
 docker run --name ${NAME} -it --shm-size=500g \
+    -e PORT=8302 \
     --net=host --privileged=true \
     --device=/dev/davinci_manager \
     --device=/dev/hisi_hdc \
