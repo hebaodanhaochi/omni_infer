@@ -27,7 +27,7 @@ if size == 26:
     config["Reshape"]["output0"]["unknownshape_format"] = "FRACTAL_NZ," + config["Reshape"]["output0"]["unknownshape_format"]
 
     format_list = config["GroupedMatmul"]["input1"]["format"].split(',')
-    format_list[-8] = "FRACTAL_NZ"
+    format_list[18] = "FRACTAL_NZ"
     new_format = ','.join(format_list)
     config["GroupedMatmul"]["input1"]["format"] = new_format
 
