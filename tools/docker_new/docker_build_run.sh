@@ -8,7 +8,7 @@ docker build -f Dockerfile.base \
     -t test-infer-base:0.1 .
 
 IMAGE=test-infer-apiserver:0.1
-docker build -f Dockerfile.omininfer \
+docker build -f Dockerfile.omniinfer \
     --build-arg HTTP_PROXY="http://l00574756:xxx.@10.170.22.41:8080/" \
     --build-arg PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple" \
     --build-arg PIP_TRUSTED_HOST="mirrors.huaweicloud.com" \

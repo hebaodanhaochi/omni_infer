@@ -17,8 +17,6 @@ RUN source ~/.bashrc && bash build_whl.sh
 FROM ${BASE_IMAGE} AS user_image
 COPY --from=whl_builder /workspace/omniinfer/build/dist /dist
 
-RUN echo "====ls dist" && ls /dist
-
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
