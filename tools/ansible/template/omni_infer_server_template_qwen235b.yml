@@ -224,7 +224,7 @@
       pip uninstall omni_placement -y
 
       cd /workspace/omniinfer/tools/scripts
-      bash /workspace/omniinfer/tools/scripts/pd_run235b.sh \
+      bash /workspace/omniinfer/tools/scripts/pd_run_qwen235b.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \
         --local-decode-server-ip-list "$SERVER_IP_LIST" \
@@ -300,7 +300,7 @@
       python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json
 
       cd /workspace/omniinfer/tools/scripts
-      bash /workspace/omniinfer/tools/scripts/pd_run235b.sh \
+      bash /workspace/omniinfer/tools/scripts/pd_run_qwen235b.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \
         --local-decode-server-ip-list "$SERVER_IP_LIST" \
