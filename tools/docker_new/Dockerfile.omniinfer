@@ -24,7 +24,7 @@ ARG PIP_TRUSTED_HOST
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
-    /dist/vllm*.whl && pip install /dist/omni_infer*.whl
+    /dist/vllm*.whl && pip3 install /dist/omni_infer*.whl
 
 ENTRYPOINT ["bash"]
 ######################### USER IMAGE #########################
@@ -33,9 +33,17 @@ ENTRYPOINT ["bash"]
 # base openai image with additional requirements, for any subsequent openai-style images
 FROM user_image AS omininfer_openai
 
-ARG HTTP_PROXY
-
 USER root
+
+ARG HTTP_PROXY
+ARG PIP_INDEX_URL
+ARG PIP_TRUSTED_HOST
+
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} numba && \
+    pip3 install -U hf_xet 
+    # 安装高版本hf_xet 1.1.10解决 hf模型下载问题
 
 ENV GLOO_SOCKET_IFNAME=lo \
     VLLM_USE_V1=1 \

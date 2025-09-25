@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
-set -x
-
+# 代理用于hugging face模型下载
 export http_proxy=${HTTP_PROXY}
 export https_proxy=${HTTP_PROXY}
 
-source /usr/local/Ascend/latest/bin/setenv.bash
-source /etc/profile
 source ~/.bashrc
-
-pip install -U hf_xet # 安装高版本hf_xet 1.1.10解决 hf模型下载问题
 
 # 清理内存
 python -c "import torch; torch.npu.empty_cache()"
