@@ -17,3 +17,7 @@ __pycache__
 +.vscode/
 +apiserverlog
 .idea/
+tools/docker_new/driver/
+tools/docker_new/A*-*.run
+tools/docker_new/python*.tar.gz
+tools/docker_new/ascend_install.info
