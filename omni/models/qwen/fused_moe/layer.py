@@ -8,6 +8,7 @@ from typing import Callable, List, Optional, Tuple
 
 import torch
 import torch_npu
+from vllm.config import VllmConfig
 from vllm.distributed import get_pp_group, get_world_group
 from vllm.distributed import get_tp_group, get_dp_group, get_ep_group
 from vllm.model_executor.layers.quantization import QuantizationConfig
@@ -477,6 +478,15 @@ class FusedMoE(torch.nn.Module):
             self.moe_rs_group_rank = get_pp_group().rank_in_group
             self.moe_rs_group_name = self.moe_rs_group._get_backend(torch.device('npu')).get_hccl_comm_name(self.moe_rs_group_rank)
 
+            is_a2 = os.getenv("ASCEND_PLATFORM", "A3") == "A2"
+            if is_a2:
+                from vllm.config import CompilationLevel
+                """Handle graph mode configuration for NPU."""
+                enable_graph_mode = (vllm_config.npu_compilation_config.level != CompilationLevel.NO_COMPILATION)
+                if enable_graph_mode:
+                    self.moe_rs_group_name = self.moe_all_to_all_group_name
+                else:
+                    self.moe_rs_group_name = ""
         # Determine expert maps
         if self.use_ep:
             self.local_num_experts, self.expert_range = determine_expert_range(
