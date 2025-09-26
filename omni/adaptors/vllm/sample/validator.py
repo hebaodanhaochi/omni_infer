@@ -9,11 +9,11 @@ from omni.models.common.layers.sampler import random_choice
 
 
 class SimpleValidator(RejectionSamplerV1):
- 
+
     def __init__(self, main_sampler, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.previous_frequency_penalties = []
-        self.previous_repetition_penalties = [] 
+        self.previous_repetition_penalties = []
         self.previous_presence_penalties = []
         self.main_sampler = main_sampler
         self.minus_one = None
@@ -61,7 +61,7 @@ class SimpleValidator(RejectionSamplerV1):
             if i == 0:
                 forward_tokens = sampled_token_ids
             else:
-                valid_flag = output_token_ids[:, i - 1] == key_tokens[indices % key_tokens.numel()]
+                valid_flag &= output_token_ids[:, i - 1] == key_tokens[indices % key_tokens.numel()]
                 valid_flag &= indices <= metadata.bonus_logits_indices
                 sampled_token_ids = torch.where(valid_flag, sampled_token_ids, self.minus_one[0])
                 forward_tokens = torch.where(valid_flag, sampled_token_ids, forward_tokens)
@@ -88,7 +88,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
     def __init__(self, main_sampler, topk, max_num_tokens, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.previous_frequency_penalties = []
-        self.previous_repetition_penalties = [] 
+        self.previous_repetition_penalties = []
         self.previous_presence_penalties = []
         self.main_sampler = main_sampler
         self.minus_one = None
@@ -119,8 +119,8 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
         ) * self.minus_one[0]
 
         key_tokens = input_ids[metadata.logits_indices]
-        
-        
+
+
         num_sampling_tokens_per_req = (metadata.logits_indices.numel() // batch_size)
         num_spec_tokens_per_req = num_sampling_tokens_per_req - 1
         output = self.main_sampler.apply_sampling_params(
@@ -134,7 +134,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
         else:
             # ALL GREEDY
             all_sampled_tokens = output.argmax(dim=-1)
-        
+
         indices = metadata.bonus_logits_indices - metadata.cu_num_draft_tokens
         indices[1:] += metadata.cu_num_draft_tokens[:-1]
         last_accepted_index = indices.clone()
@@ -175,16 +175,16 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
 
             accepted_probs = target_token_probs / draft_token_probs
             accepted = torch.empty_like(accepted_probs).uniform_() < accepted_probs # boolean mask
-            
+
             computed_msk = self.main_sampler.prob_cache.computed[:batch_size].unsqueeze(1).expand(-1, num_spec_tokens_per_req).view(-1)
             accepted &= computed_msk
 
             accepted = accepted.view(batch_size, -1)
-
+            valid_flag = torch.ones(batch_size, dtype=bool, device=input_ids.device)
             for i in range(metadata.max_spec_len + 1):
                 sampled_token_ids = all_sampled_tokens[indices % key_tokens.numel()]
                 if i > 0:
-                    valid_flag = accepted[:, i - 1]
+                    valid_flag &= accepted[:, i - 1]
                     valid_flag &= indices <= metadata.bonus_logits_indices
                     sampled_token_ids = torch.where(valid_flag, sampled_token_ids, self.minus_one[0])
                     accepted_num += valid_flag
@@ -196,7 +196,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
             forward_tokens = all_sampled_tokens[indices]
             output_token_ids[:, 0] = forward_tokens
 
-            
+
         last_accepted_index += accepted_num
 
         if metadata.max_spec_len > 0:
@@ -220,7 +220,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
         )
 
         return sampler_output, forward_tokens, last_accepted_index, accepted_num
-    
+
     def _reject_sampling(self, generators, target_probs, topk_spec_token_ids, topk_spec_token_probs) -> torch.Tensor:
         if self.topk > 0:
             draft_probs = torch.zeros_like(target_probs)
@@ -231,7 +231,7 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
 
         sampled_token_ids = random_choice(recovered_probs, generators, self.main_sampler.sampler_preparing_stream)
         return sampled_token_ids
-    
+
     def recover_sparse_prob(self, recovered_prob: torch.Tensor, prob: torch.Tensor, idx: torch.Tensor) -> torch.Tensor:
         batch_size, idx_size = prob.shape
         i_indices = self.arange[:batch_size].unsqueeze(1).expand(-1, idx_size)
@@ -243,6 +243,6 @@ class SparseRejectionSamplerValidator(RejectionSamplerV1):
     def recover_prob_topk(self, prob: torch.Tensor, idx: torch.Tensor, vocab_size: int, topk: int) -> torch.Tensor:
         prob = prob[:, -topk:]
         idx = idx[:, -topk:]
-        
+
         recovered_prob = torch.zeros((prob.shape[0], vocab_size), device=prob.device)
         return self.recover_sparse_prob(recovered_prob, prob, idx)

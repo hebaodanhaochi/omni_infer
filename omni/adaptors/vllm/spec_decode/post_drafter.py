@@ -43,7 +43,7 @@ def mark_static_for_graph_default(
     if isinstance(previous_hidden_states, List):
         # for eagle3
         for item in previous_hidden_states:
-            torch._dynamo.mark_static(item)    
+            torch._dynamo.mark_static(item)
     elif previous_hidden_states is not None:
         # for eagle/mtp
         torch._dynamo.mark_static(previous_hidden_states)
@@ -113,12 +113,12 @@ class PostDrafter(EagleProposer):
             input_ids=input_ids,
             sampling_metadata=sampling_metadata,
         )
-        
+
         self.input_ids[:input_ids.numel() - 1] = input_ids[1:]
         self.input_ids[spec_decode_metadata.logits_indices[last_accepted_index]] = forward_tokens
         if chunk_next_indices is not None:
             self.input_ids[chunk_next_indices] = chunk_next_tokens
-        
+
         return sampler_output, last_accepted_index, accepted_num
 
     def prepare_dummy_input(self, input_ids):
@@ -186,7 +186,7 @@ class PostDrafter(EagleProposer):
                 for i in range(self.speculative_config.num_speculative_tokens):
                     if i >= self.n_predictor:
                         if attn_state == AscendAttentionState.DecodeOnly:
-                            self._simple_advance_step(positions, attn_metadata, self.vllm_config.cache_config.block_size, next(iter(self.model.model.layers.values())))
+                            self._simple_advance_step(positions, attn_metadata, self.vllm_config.cache_config.block_size, next(self.model.model.layers.children()))
                         else:
                             break
                     drafter_logits, next_hidden_states = self.model(
