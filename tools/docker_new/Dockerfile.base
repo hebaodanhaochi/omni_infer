@@ -40,8 +40,7 @@ WORKDIR /workspace
 COPY --from=builder /workspace/soft/python311 /workspace/soft/python311
 
 # Install python and packages
-RUN rm -f /usr/bin/python /usr/bin/python3 && \
-    ln -sf /workspace/soft/python311/bin/python3.11 /usr/bin/python && \
+RUN ln -sf /workspace/soft/python311/bin/python3.11 /usr/bin/python && \
     ln -sf /workspace/soft/python311/bin/pip3 /usr/bin/pip && \
     ln -sf /workspace/soft/python311/bin/pip3 /usr/bin/pip3 && \
     export http_proxy=${HTTP_PROXY} && \
