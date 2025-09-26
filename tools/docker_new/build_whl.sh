@@ -7,7 +7,7 @@ BASE_DIR=$(
     pwd
 )
 
-# 在 L1 镜像的基础上，准备好环境，代码下载网络访问需要代理
+# 代码下载需要网络代理
 export http_proxy=${HTTP_PROXY}
 export https_proxy=${HTTP_PROXY}
 
@@ -17,7 +17,7 @@ git clone https://gitee.com/omniai/omniinfer.git
 cd omniinfer/infer_engines
 git clone https://github.com/vllm-project/vllm.git
 
-# 构建 L2 whl 包
+# 构建 whl 包
 cd ${BASE_DIR}/omniinfer
 chmod +x build/build.sh
 chmod +x infer_engines/bash_install_code.sh

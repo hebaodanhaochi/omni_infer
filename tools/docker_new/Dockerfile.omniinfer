@@ -11,13 +11,11 @@ ARG OMNI_VERSION_NUM=40
 
 WORKDIR /workspace
 
+# Install nessary pip packages for build
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
-        absl-py==2.3.1 decorator==5.2.1 jinja2==3.1.6 \
-        regex==2025.7.31 pybind11==3.0.0 pyproject_hooks==1.2.0 setuptools-scm==8.3.1 build==1.2.2.post1 \
-        attrs==25.3.0 psutil==7.0.0 cloudpickle==3.1.1 ml-dtypes==0.5.1 \
-        scipy==1.16.0 tornado==6.5.1 dataflow==0.11.1 sympy==1.13.1 pyyaml==6.0.2 && \
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir \
+        regex==2025.7.31 pybind11==3.0.0 pyproject_hooks==1.2.0 setuptools-scm==8.3.1 build==1.2.2.post1 numpy && \
     yum install -y gcc make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd libuuid-devel python3-devel
 
 COPY build_whl.sh /workspace/
@@ -42,10 +40,16 @@ ARG PIP_TRUSTED_HOST
 
 RUN ls /dist -lah
 
+# Install nessary pip packages for runtime
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
+        decorator==5.2.1 absl-py==2.3.1 jinja2==3.1.6 \
+        attrs==25.3.0 psutil==7.0.0 cloudpickle==3.1.1 ml-dtypes==0.5.1 \
+        scipy==1.16.0 tornado==6.5.1 dataflow==0.11.1 sympy==1.13.1 pyyaml==6.0.2 && \
     pip uninstall -y vllm omni_infer omni_placement && \
-    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} /dist/vllm*.whl /dist/omni_infer*.whl
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} /dist/vllm*.whl /dist/omni_infer*.whl && \
+    pip cache purge
 
 ENTRYPOINT ["bash"]
 ######################### USER IMAGE #########################
@@ -63,9 +67,11 @@ ARG PIP_TRUSTED_HOST
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} numba && \
-    pip install -U hf_xet 
-    # 安装高版本hf_xet 1.1.10解决 hf模型下载问题
+    pip install -U hf_xet && \
+    pip cache purge
+    # Install high version of hf_xet 1.1.10 to solve the problem of downloading the HF model.
 
+# Example config to run api_server
 ENV GLOO_SOCKET_IFNAME=lo \
     VLLM_USE_V1=1 \
     VLLM_WORKER_MULTIPROC_METHOD=fork \
@@ -83,7 +89,6 @@ COPY start_server.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/start_server.sh
 
 ENTRYPOINT ["start_server.sh"]
-
 # Optional: Set default parameters; if no parameters are passed to docker run, these default values will be used.
 CMD ["--model", "Qwen/Qwen2.5-0.5B"]
 ###################### OPENAI API SERVER #####################
