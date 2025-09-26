@@ -31,7 +31,7 @@ ARG HTTP_PROXY
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     yum -y groupinstall "Development Tools" && \
-    yum -y install wget && \
+    yum -y install wget iputils && \
     yum clean all && \
     rm -rf /var/cache/yum
 
