@@ -10,7 +10,7 @@ source ~/.bashrc
 # 清理内存
 python -c "import torch; torch.npu.empty_cache()"
 
-exec python3 -m vllm.entrypoints.openai.api_server \
+exec python -m vllm.entrypoints.openai.api_server \
     --host ${HOST} \
     --port ${PORT} \
     --data-parallel-size 1 \

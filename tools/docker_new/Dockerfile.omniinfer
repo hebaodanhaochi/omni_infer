@@ -1,6 +1,6 @@
 # The omni-infer Dockerfile is used to construct omni-infer image.
 
-ARG BASE_IMAGE=registry-cbu.huawei.com/omniai_omniinfer/base-aarch64-openeuler22.03-lts-python3.11.12-910b:cann8.3.t1.b030-torch_npu2.5.1.post2.dev20250724-20250807
+ARG BASE_IMAGE=registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:v0.4.0_20250906
 #################### whl BUILD IMAGE ####################
 FROM ${BASE_IMAGE} AS whl_builder
 
@@ -8,6 +8,17 @@ ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
 ARG OMNI_VERSION_NUM=40
+
+WORKDIR /workspace
+
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
+        absl-py==2.3.1 decorator==5.2.1 jinja2==3.1.6 \
+        attrs==25.3.0 psutil==7.0.0 cloudpickle==3.1.1 ml-dtypes==0.5.1 \
+        scipy==1.16.0 tornado==6.5.1 dataflow==0.11.1 sympy==1.13.1 pyyaml==6.0.2 && \
+    yum install -y gcc make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd && \
+        libuuid-devel python3-devel
 
 COPY build_whl.sh /workspace/
 RUN source ~/.bashrc && bash build_whl.sh
@@ -23,8 +34,9 @@ ARG PIP_TRUSTED_HOST
 
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
-    /dist/vllm*.whl && pip3 install /dist/omni_infer*.whl
+    pip uninstall -y vllm omni_infer omni_placement && \
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
+    /dist/vllm*.whl && pip install /dist/omni_infer*.whl
 
 ENTRYPOINT ["bash"]
 ######################### USER IMAGE #########################
@@ -41,8 +53,8 @@ ARG PIP_TRUSTED_HOST
 
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} numba && \
-    pip3 install -U hf_xet 
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} numba && \
+    pip install -U hf_xet 
     # 安装高版本hf_xet 1.1.10解决 hf模型下载问题
 
 ENV GLOO_SOCKET_IFNAME=lo \
