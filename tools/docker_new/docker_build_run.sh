@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
+set -exo pipefail
 
 BASE_IMAGE=test-infer-base:0.1
 docker build -f Dockerfile.base \
@@ -13,7 +14,7 @@ docker build -f Dockerfile.omniinfer \
     --build-arg HTTP_PROXY="http://p_llmdevops:4A_dq%21R_@10.170.22.41:8080/" \
     --build-arg PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple" \
     --build-arg PIP_TRUSTED_HOST="mirrors.huaweicloud.com" \
-    --build-arg ${BASE_IMAGE} \
+    --build-arg BASE_IMAGE="${BASE_IMAGE}" \
     -t ${IMAGE} .
 
 docker run --rm -it --shm-size=500g \

@@ -1,6 +1,6 @@
 # The omni-infer Dockerfile is used to construct omni-infer image.
 
-ARG BASE_IMAGE=registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:v0.4.0_20250906
+ARG BASE_IMAGE
 #################### whl BUILD IMAGE ####################
 FROM ${BASE_IMAGE} AS whl_builder
 

@@ -7,7 +7,7 @@ BASE_DIR=$(
     pwd
 )
 
-# 在 L1 镜像的基础上，准备好环境
+# 在 L1 镜像的基础上，准备好环境，代码下载网络访问需要代理
 export http_proxy=${HTTP_PROXY}
 export https_proxy=${HTTP_PROXY}
 
