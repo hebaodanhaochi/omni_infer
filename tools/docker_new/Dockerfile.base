@@ -5,53 +5,72 @@ ARG BASE_IMAGE=openeuler/openeuler:22.03-lts-sp4
 #################### BASE IMAGE ####################
 FROM ${BASE_IMAGE} AS base
 
-ARG HTTP_PROXY=""
+ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
 
 COPY openEuler.repo /etc/yum.repos.d/openEuler.repo
 COPY python3.11.12.tar.gz /tmp/
 
-# Install Python and other dependencies
-RUN yum -y groupinstall "Development Tools"
-RUN mkdir -p /workspace/soft \
-    && tar -xzf /tmp/python3.11.12.tar.gz -C /workspace/soft/ \
-    && ln -s /workspace/soft/python311/bin/python3.11 /usr/bin/python \
-    && ln -s /workspace/soft/python311/bin/pip3 /usr/bin/pip \
-    && ln -s /workspace/soft/python311/bin/pip3 /usr/bin/pip3 \
-    && rm -rf /tmp/python3.11.12.tar.gz
-
+# Development Tools group
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --upgrade setuptools requests wheel
+    yum -y groupinstall "Development Tools" && \
+    yum clean all && \
+    rm -rf /var/cache/yum
+
+# Python 3.11
+RUN mkdir -p /workspace/soft && \
+    tar -xzf /tmp/python3.11.12.tar.gz -C /workspace/soft/ && \
+    ln -sf /workspace/soft/python311/bin/python3.11 /usr/bin/python && \
+    ln -sf /workspace/soft/python311/bin/pip3 /usr/bin/pip && \
+    ln -sf /workspace/soft/python311/bin/pip3 /usr/bin/pip3 && \
+    rm -rf /tmp/python3.11.12.tar.gz
+
+# Some pip package
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir --upgrade \
+        setuptools requests wheel && \
+    pip cache purge
 #################### BASE IMAGE ####################
 
 #################### CANN Pytorch IMAGE ####################
 FROM base AS cann_pytorch
 
+ARG HTTP_PROXY
+ARG PIP_INDEX_URL
+ARG PIP_TRUSTED_HOST
+
 WORKDIR /workspace
-RUN mkdir -p /workspace/copy_data && mkdir -p /usr/local/Ascend/driver
+
+RUN mkdir -p /workspace/copy_data && \
+    mkdir -p /usr/local/Ascend/driver
+
+# Copy Ascend files
 COPY ./driver /usr/local/Ascend/driver/
 COPY ascend_install.info /etc/
 COPY A*-cann*run *whl /workspace/copy_data/
 
-ARG PIP_INDEX_URL
-ARG PIP_TRUSTED_HOST
+# Install PyTorch
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} torch_npu==2.5.1
+    pip install --index-url ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir \
+        torch_npu==2.5.1 && \
+    pip cache purge
 
-RUN cd /workspace/copy_data \
-    && chmod +x *.run \
-    && TOOLKITFILE=$(find ./ -name "Ascend-cann-toolkit_*.run" -type f) \
-    && echo y | $TOOLKITFILE --install \
-    && echo 'source /usr/local/Ascend/ascend-toolkit/set_env.sh' >> ~/.bashrc \
-    && source ~/.bashrc \
-    && KERNELFILE=$(find ./ -name "A*-cann-kernels*.run" -type f) \
-    && echo y | $KERNELFILE --install \
-    && NNALFILE=$(find ./ -name "Ascend-cann-nnal*.run" -type f) \
-    && echo y | $NNALFILE --install \
-    && echo "source /usr/local/Ascend/nnal/atb/set_env.sh" >> ~/.bashrc \
-    && echo "source /usr/local/Ascend/driver/bin/setenv.bash" >> ~/.bashrc \
-    && rm -rf /workspace/copy_data
+# Install CANN packages
+RUN cd /workspace/copy_data && \
+    chmod +x *.run && \
+    TOOLKITFILE=$(find ./ -name "Ascend-cann-toolkit_*.run" -type f) && \
+    echo y | ./$TOOLKITFILE --install && \
+    echo 'source /usr/local/Ascend/ascend-toolkit/set_env.sh' >> ~/.bashrc && \
+    source ~/.bashrc && \
+    KERNELFILE=$(find ./ -name "A*-cann-kernels*.run" -type f) && \
+    echo y | ./$KERNELFILE --install && \
+    NNALFILE=$(find ./ -name "Ascend-cann-nnal*.run" -type f) && \
+    echo y | ./$NNALFILE --install && \
+    echo "source /usr/local/Ascend/nnal/atb/set_env.sh" >> ~/.bashrc && \
+    echo "source /usr/local/Ascend/driver/bin/setenv.bash" >> ~/.bashrc && \
+    rm -rf /workspace/copy_data
 #################### CANN Pytorch IMAGE ####################
