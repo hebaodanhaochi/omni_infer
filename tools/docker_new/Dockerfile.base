@@ -1,36 +1,53 @@
 # The omni-infer Dockerfile is used to construct omni-infer image.
 
 ARG BASE_IMAGE=openeuler/openeuler:22.03-lts-sp4
+#################### PYTHON BUILD IMAGE ####################
+FROM ${BASE_IMAGE} AS tmp_base
+COPY openEuler.repo /etc/yum.repos.d/openEuler.repo
+
+FROM tmp_base AS builder
+
+ARG HTTP_PROXY
+
+# Install tools for build python
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    yum -y groupinstall "Development Tools" && \
+    yum -y install wget
+
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    wget -P /tmp --no-check-certificate https://mirrors.huaweicloud.com/python/3.11.12/Python-3.11.12.tgz && \
+    mkdir -p /workspace/soft && \
+    tar -xzf /tmp/Python-3.11.12.tgz -C /workspace/soft/ && \
+    cd /workspace/soft/Python-3.11.12 && \
+    yum -y install zlib-devel openssl-devel && \
+    ./configure --prefix=/workspace/soft/python311 && \
+    make -j8 && make install && \
+    rm -rf ../Python-3.11.12 && rm -rf /tmp/Python-3.11.12.tgz
+#################### PYTHON BUILD IMAGE ####################
 
 #################### BASE IMAGE ####################
-FROM ${BASE_IMAGE} AS base
+FROM tmp_base AS base
 
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
 
-COPY openEuler.repo /etc/yum.repos.d/openEuler.repo
-COPY python3.11.12.tar.gz /tmp/
+USER root
+WORKDIR /workspace
 
-# Development Tools group
-RUN export http_proxy=${HTTP_PROXY} && \
-    export https_proxy=${HTTP_PROXY} && \
-    yum -y groupinstall "Development Tools" && \
-    yum clean all && \
-    rm -rf /var/cache/yum
+COPY --from=builder /workspace/soft/python311 /workspace/soft/python311
 
-# Python 3.11
-RUN mkdir -p /workspace/soft && \
-    tar -xzf /tmp/python3.11.12.tar.gz -C /workspace/soft/ && \
+# Install python and packages
+RUN rm -f /usr/bin/python /usr/bin/python3 && \
     ln -sf /workspace/soft/python311/bin/python3.11 /usr/bin/python && \
+    ln -sf /workspace/soft/python311/bin/python3.11 /usr/bin/python3 && \
     ln -sf /workspace/soft/python311/bin/pip3 /usr/bin/pip && \
     ln -sf /workspace/soft/python311/bin/pip3 /usr/bin/pip3 && \
-    rm -rf /tmp/python3.11.12.tar.gz
-
-# Some pip package
-RUN export http_proxy=${HTTP_PROXY} && \
+    export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir --upgrade \
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir --upgrade \
         setuptools requests wheel && \
     pip cache purge
 #################### BASE IMAGE ####################
@@ -41,8 +58,6 @@ FROM base AS cann_pytorch
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
-
-WORKDIR /workspace
 
 RUN mkdir -p /workspace/copy_data && \
     mkdir -p /usr/local/Ascend/driver
