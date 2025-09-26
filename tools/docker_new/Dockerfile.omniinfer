@@ -1,7 +1,7 @@
 # The omni-infer Dockerfile is used to construct omni-infer image.
 
 ARG BASE_IMAGE
-#################### whl BUILD IMAGE ####################
+####################### whl BUILD IMAGE ######################
 FROM ${BASE_IMAGE} AS whl_builder
 
 ARG HTTP_PROXY
@@ -22,7 +22,15 @@ RUN export http_proxy=${HTTP_PROXY} && \
 
 COPY build_whl.sh /workspace/
 RUN source ~/.bashrc && bash build_whl.sh
-#################### whl BUILD IMAGE ####################
+####################### whl BUILD IMAGE ######################
+
+######################### Develop IMAGE ######################
+FROM whl_builder AS develop_image
+
+WORKDIR /workspace
+
+ENTRYPOINT ["bash"]
+######################### Develop IMAGE ######################
 
 ######################### USER IMAGE #########################
 FROM ${BASE_IMAGE} AS user_image
@@ -42,7 +50,7 @@ RUN export http_proxy=${HTTP_PROXY} && \
 ENTRYPOINT ["bash"]
 ######################### USER IMAGE #########################
 
-#################### OPENAI API SERVER ####################
+###################### OPENAI API SERVER #####################
 # base openai image with additional requirements, for any subsequent openai-style images
 FROM user_image AS omininfer_openai
 
@@ -78,4 +86,4 @@ ENTRYPOINT ["start_server.sh"]
 
 # Optional: Set default parameters; if no parameters are passed to docker run, these default values will be used.
 CMD ["--model", "Qwen/Qwen2.5-0.5B"]
-#################### OPENAI API SERVER ####################
+###################### OPENAI API SERVER #####################

@@ -2,15 +2,12 @@
 
 ARG BASE_IMAGE=openeuler/openeuler:22.03-lts-sp4
 
-#################### BASE BUILD IMAGE ####################
+#################### BASE IMAGE ####################
 FROM ${BASE_IMAGE} AS base
 
 ARG HTTP_PROXY=""
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
-
-ENV http_proxy=${HTTP_PROXY}
-ENV https_proxy=${HTTP_PROXY}
 
 COPY openEuler.repo /etc/yum.repos.d/openEuler.repo
 COPY python3.11.12.tar.gz /tmp/
@@ -23,10 +20,13 @@ RUN mkdir -p /workspace/soft \
     && ln -s /workspace/soft/python311/bin/pip3 /usr/bin/pip \
     && ln -s /workspace/soft/python311/bin/pip3 /usr/bin/pip3 \
     && rm -rf /tmp/python3.11.12.tar.gz
-RUN pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --upgrade setuptools requests wheel
-#################### BASE BUILD IMAGE ####################
 
-#################### CANN Pytorch BUILD IMAGE ####################
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --upgrade setuptools requests wheel
+#################### BASE IMAGE ####################
+
+#################### CANN Pytorch IMAGE ####################
 FROM base AS cann_pytorch
 
 WORKDIR /workspace
@@ -37,7 +37,9 @@ COPY A*-cann*run *whl /workspace/copy_data/
 
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
-RUN pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} torch_npu==2.5.1
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    pip3 install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} torch_npu==2.5.1
 
 RUN cd /workspace/copy_data \
     && chmod +x *.run \
@@ -52,4 +54,4 @@ RUN cd /workspace/copy_data \
     && echo "source /usr/local/Ascend/nnal/atb/set_env.sh" >> ~/.bashrc \
     && echo "source /usr/local/Ascend/driver/bin/setenv.bash" >> ~/.bashrc \
     && rm -rf /workspace/copy_data
-#################### CANN Pytorch BUILD IMAGE ####################
+#################### CANN Pytorch IMAGE ####################
