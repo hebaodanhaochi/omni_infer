@@ -25,7 +25,15 @@ RUN source ~/.bashrc && bash build_whl.sh
 ######################### Develop IMAGE ######################
 FROM whl_builder AS develop_image
 
-WORKDIR /workspace
+ARG HTTP_PROXY
+
+# Install tools for build python
+RUN export http_proxy=${HTTP_PROXY} && \
+    export https_proxy=${HTTP_PROXY} && \
+    yum -y groupinstall "Development Tools" && \
+    yum -y install wget && \
+    yum clean all && \
+    rm -rf /var/cache/yum
 
 ENTRYPOINT ["bash"]
 ######################### Develop IMAGE ######################
