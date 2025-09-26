@@ -39,6 +39,7 @@ if size == 26:
                    '"paramType":"required","shape":"all"}} '
         bit_cast = json.loads(bit_cast)
         config["Bitcast"] = bit_cast
+    config["Bitcast"]["heavyOp"] = {"flag": "true"}
 
     if '910b' in config_file:
         gmmfr_format_list = config["GroupedMatmulFinalizeRouting"]["input1"]["format"].split(',')
@@ -46,7 +47,6 @@ if size == 26:
         new_format = ','.join(gmmfr_format_list)
         config["GroupedMatmulFinalizeRouting"]["input1"]["format"] = new_format
         config["GroupedMatmulFinalizeRouting"]["input1"]["unknownshape_format"] = new_format
-        config["Bitcast"]["heavyOp"] = {"flag": "true"}
 
     with open(config_file, 'w') as f:
         json.dump(config, f, indent=4)
