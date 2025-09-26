@@ -12,6 +12,8 @@ docker build -f Dockerfile.base \
 
 ## build develop image:
 # docker build -f Dockerfile.omniinfer --target develop_image -t test-infer-dev:0.1 .
+## step into dev container:
+# docker run --rm -it -u root test-infer-dev:0.1
 
 ## build user image with apiserver:
 IMAGE=test-infer-apiserver:0.1
@@ -20,6 +22,7 @@ docker build -f Dockerfile.omniinfer \
     --build-arg PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple" \
     --build-arg PIP_TRUSTED_HOST="mirrors.huaweicloud.com" \
     --build-arg BASE_IMAGE="${BASE_IMAGE}" \
+    --target omininfer_openai
     -t ${IMAGE} .
 
 ## start apiserver and download model
