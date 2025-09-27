@@ -23,9 +23,9 @@ chmod +x build/build.sh
 chmod +x infer_engines/bash_install_code.sh
 
 if [ "${OMNI_VERSION_NUM}" -ge 50 ]; then 
-    bash -x build/build.sh --cache 1
+    bash -xe build/build.sh --cache 1
 else
-    bash -x build/build.sh
+    bash -xe build/build.sh
 fi
 
 pip cache purge
