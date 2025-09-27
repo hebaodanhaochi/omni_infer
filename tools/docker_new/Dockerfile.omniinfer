@@ -11,13 +11,14 @@ ARG OMNI_VERSION_NUM=40
 
 WORKDIR /workspace
 
-# Install nessary pip packages for build
+# Install packages for build whl
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir \
         regex==2025.7.31 pybind11==3.0.0 pyproject_hooks==1.2.0 setuptools-scm==8.3.1 build==1.2.2.post1 pyyaml==6.0.2 numpy && \
-    yum install -y gcc make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd libuuid-devel python3-devel
+    yum install -y git gcc g++ make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd libuuid-devel python3-devel
 
+# Download source code and build whl
 COPY build_whl.sh /workspace/
 RUN source ~/.bashrc && bash build_whl.sh
 ####################### whl BUILD IMAGE ######################
@@ -27,11 +28,11 @@ FROM whl_builder AS develop_image
 
 ARG HTTP_PROXY
 
-# Install tools for build python
+# Install tools for developer
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     yum -y groupinstall "Development Tools" && \
-    yum -y install wget iputils && \
+    yum -y install vim wget iputils && \
     yum clean all && \
     rm -rf /var/cache/yum
 

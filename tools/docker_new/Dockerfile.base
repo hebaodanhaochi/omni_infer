@@ -13,7 +13,7 @@ ARG HTTP_PROXY
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     yum -y groupinstall "Development Tools" && \
-    yum -y install wget
+    yum -y install wget libffi-devel zlib-devel bzip2-devel openssl-devel ncurses-devel sqlite-devel readline-devel tk-devel
 
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
@@ -22,8 +22,8 @@ RUN export http_proxy=${HTTP_PROXY} && \
     tar -xzf /tmp/Python-3.11.12.tgz -C /workspace/soft/ && \
     cd /workspace/soft/Python-3.11.12 && \
     yum -y install zlib-devel openssl-devel && \
-    ./configure --prefix=/workspace/soft/python311 && \
-    make -j8 && make install && \
+    ./configure --with-system-ffi --prefix=/workspace/soft/python311 && \
+    make -j$(nproc) && make install && \
     rm -rf ../Python-3.11.12 && rm -rf /tmp/Python-3.11.12.tgz
 #################### PYTHON BUILD IMAGE ####################
 
