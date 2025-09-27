@@ -8,6 +8,7 @@ docker build -f Dockerfile.base \
     --build-arg HTTP_PROXY="http://p_llmdevops:4A_dq%21R_@10.170.22.41:8080/" \
     --build-arg PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple" \
     --build-arg PIP_TRUSTED_HOST="mirrors.huaweicloud.com" \
+    --build-context host=/ \
     -t ${BASE_IMAGE} .
 
 ## build develop image:
@@ -21,8 +22,8 @@ docker build -f Dockerfile.omniinfer \
     --build-arg HTTP_PROXY="http://p_llmdevops:4A_dq%21R_@10.170.22.41:8080/" \
     --build-arg PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple" \
     --build-arg PIP_TRUSTED_HOST="mirrors.huaweicloud.com" \
-    --build-arg BASE_IMAGE="${BASE_IMAGE}" \
-    --target omininfer_openai
+    --build-arg BASE_IMAGE=${BASE_IMAGE} \
+    --target omininfer_openai \
     -t ${IMAGE} .
 
 ## start apiserver and download model

@@ -1,4 +1,4 @@
-# The omni-infer Dockerfile is used to construct omni-infer image.
+# The Dockerfile is used to construct base image.
 
 ARG BASE_IMAGE=openeuler/openeuler:22.03-lts-sp4
 #################### PYTHON BUILD IMAGE ####################
@@ -12,8 +12,7 @@ ARG HTTP_PROXY
 # Install tools for build python
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    yum -y groupinstall "Development Tools" && \
-    yum -y install wget libffi-devel zlib-devel bzip2-devel openssl-devel ncurses-devel sqlite-devel readline-devel tk-devel
+    yum -y install gcc g++ make wget libffi-devel zlib-devel bzip2-devel openssl-devel ncurses-devel sqlite-devel readline-devel tk-devel
 
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
@@ -61,8 +60,8 @@ RUN mkdir -p /workspace/copy_data && \
     mkdir -p /usr/local/Ascend/driver
 
 # Copy Ascend files
-COPY ./driver /usr/local/Ascend/driver/
-COPY ascend_install.info /etc/
+COPY --from=host /usr/local/Ascend/driver /usr/local/Ascend/driver
+COPY --from=host /etc/ascend_install.info /etc/ascend_install.info
 COPY A*-cann*run *whl /workspace/copy_data/
 
 # Install PyTorch

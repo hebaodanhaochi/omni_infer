@@ -1,4 +1,4 @@
-# The omni-infer Dockerfile is used to construct omni-infer image.
+# The Dockerfile is used to construct omni-infer image.
 
 ARG BASE_IMAGE
 ####################### whl BUILD IMAGE ######################
