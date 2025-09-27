@@ -2,16 +2,18 @@
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 set -exo pipefail
 
-BASE_IMAGE=test-infer-base:0.1
-DEV_IMAGE=test-infer-dev:0.1
-USER_IMAGE=test-infer-apiserver:0.1
+ARCH="aarch64"
 PROXY="http://p_llmdevops:4A_dq%21R_@10.170.22.41:8080/"
 PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple"
 PIP_TRUSTED_HOST="mirrors.huaweicloud.com"
 MODEL_NAME="Qwen/Qwen2.5-0.5B"
+BASE_IMAGE=test-infer-base:0.1
+DEV_IMAGE=test-infer-dev:0.1
+USER_IMAGE=test-infer-apiserver:0.1
 
 ## BASE_IMAGE: build base image witch CANN pytorch torch_npu
 docker build -f Dockerfile.base \
+    --build-arg ARCHITECTURE="${ARCH}" \
     --build-arg HTTP_PROXY="${PROXY}" \
     --build-arg PIP_INDEX_URL="${PIP_INDEX_URL}" \
     --build-arg PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST}" \

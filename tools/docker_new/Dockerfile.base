@@ -3,7 +3,9 @@
 ARG BASE_IMAGE=openeuler/openeuler:22.03-lts-sp4
 #################### PYTHON BUILD IMAGE ####################
 FROM ${BASE_IMAGE} AS tmp_base
+ARG ARCHITECTURE
 COPY openEuler.repo /etc/yum.repos.d/openEuler.repo
+RUN sed -i "s/aarch64/${ARCHITECTURE}/g" /etc/yum.repos.d/openEuler.repo
 
 FROM tmp_base AS builder
 
@@ -50,6 +52,7 @@ FROM base AS cann_pytorch
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
+ARG ARCHITECTURE
 
 RUN mkdir -p /workspace/copy_data && \
     mkdir -p /usr/local/Ascend/driver
@@ -59,11 +62,20 @@ COPY --from=host /usr/local/Ascend/driver /usr/local/Ascend/driver
 COPY --from=host /etc/ascend_install.info /etc/ascend_install.info
 COPY A*-cann*run *whl /workspace/copy_data/
 
-# Install PyTorch
-RUN export http_proxy=${HTTP_PROXY} && \
+# Install PyTorch according to architecture
+RUN cd /workspace/copy_data && \
+    export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    pip install --index-url ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir \
-    torch_npu==2.5.1 && \
+    if [ "$ARCHITECTURE" = "aarch64" ]; then \
+        echo "Building for AArch64, installing torch_npu from pip..."; \
+        pip install --index-url ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir torch_npu==2.5.1; \
+    elif [ "$ARCHITECTURE" = "x86_64" ]; then \
+        echo "Building for x86_64, installing torch and torch_npu from local WHLs..."; \
+        pip install --no-cache-dir ./torch*cpu*.whl ./torch_npu-*_x86_64.whl; \
+    else \
+        echo "Error: Unsupported architecture '$ARCHITECTURE'. Only aarch64 or x86_64 are supported."; \
+        exit 1; \
+    fi && \
     pip cache purge && \
     yum -y install findutils util-linux diffutils && \
     yum clean all && \
