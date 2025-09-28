@@ -48,3 +48,9 @@ docker run --rm -it --shm-size=500g \
     --model "${MODEL_NAME}"
 
 # curl -X POST http://127.0.0.1:8301/v1/completions -H "Content-Type:application/json" -d '{"temperature":0,"max_tokens":50,"prompt": "how are you?"}'
+
+## get dist whl,rpm files
+TEMP_CONTAINER=dist_$(date +"%Y-%m-%d_%H%M%S")
+docker run --name ${TEMP_CONTAINER} -d ${USER_IMAGE} 
+docker cp ${TEMP_CONTAINER}:/dist ${TEMP_CONTAINER}/
+docker rm -f ${TEMP_CONTAINER}
