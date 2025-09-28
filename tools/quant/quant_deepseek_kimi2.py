@@ -35,8 +35,11 @@ if __name__ == "__main__":
 
     ignores = []
     for i in range(62):
-        ignore = f"model.layers.{i}.self_attn.kv_b_proj"
-        ignores.append(ignore)
+        ignore_kvb = f"model.layers.{i}.self_attn.kv_b_proj"
+        ignore_indexer = f"model.layers.{i}.self_attn.indexer"
+        ignores.append(ignore_kvb)
+        ignores.append(ignore_indexer)
+    ignores.append("lm_head")
 
     quant_config = {"config_groups": {"group_0": {}}, "format": "int-quantized",
                     "global_compression_ratio": 1.5943962512751309, "ignore": ignores, "kv_cache_scheme": None,
