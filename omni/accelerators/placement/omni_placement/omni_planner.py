@@ -11,6 +11,8 @@ import torch
 import torch_npu
 import torchair as tng
 import ctypes
+import importlib.resources
+import yaml
 
 from typing import Optional
 from .cluster_status import ClusterStatus
@@ -53,9 +55,9 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
         optimizers: List of optimization algorithms
         expert_mapping: Expert deployment pattern mapping
     """
-    def __init__(self, config_file: str = "/etc/omni/config.yaml", device: str = "npu",
+    def __init__(self, config_file: str = None, device: str = "npu",
                  rank: int = None, world_size: int = None, num_devices_per_host: int = 16,
-                 num_experts = 256, num_redundancy_shared_expert_rank=0):
+                 num_experts=256, num_redundancy_shared_expert_rank=0):
         """Initialize OmniPlanner with configuration and distributed settings.
 
         Args:
@@ -66,6 +68,10 @@ class OmniPlanner(metaclass=OmniPlannerMeta):
             num_devices_per_host: Number of devices per host machine (default: 8)
         """
         # Load configuration
+        if config_file is None:
+            with importlib.resources.path("omni.accelerators.placement", "config.yaml") as path:
+                config_file = str(path)  # Convert to string path for usage
+            
         self.config = Config(config_file)
         self.device = torch.device(device)
         self.max_moe_layer_num = self.config.getattr("max_moe_layer_num",None)
