@@ -31,7 +31,7 @@ ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
 
 # requirements/develop.txt for developer
-COPY requirements/ /workspace
+COPY requirements /workspace/requirements/
 
 # Install tools for developer
 RUN export http_proxy=${HTTP_PROXY} && \
