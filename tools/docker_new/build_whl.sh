@@ -24,10 +24,10 @@ chmod +x infer_engines/bash_install_code.sh
 
 if [ "${OMNI_VERSION_NUM}" -ge 50 ]; then
     bash -xe build/build.sh --cache 1
-    cd ${BASE_DIR}/omniinfer/tools/quant/python
-    python setup.py bdist_wheel
 else
     bash -xe build/build.sh
+    cd ${BASE_DIR}/omniinfer/tools/quant/python
+    python setup.py bdist_wheel
 fi
 
 pip cache purge

@@ -50,4 +50,3 @@ rm -rf "${SRC_DIR}"
 rm -rf "${TMP_DIR}/${PYTHON_TGZ}"
 
 echo "Python ${PYTHON_VERSION} has been successfully installed to ${INSTALL_DIR}"
-echo "export PYTHONPATH=${INSTALL_DIR}/lib/python3.11/site-packages/:$PYTHONPATH" >> ~/.bashrc;

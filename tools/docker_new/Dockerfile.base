@@ -44,8 +44,9 @@ RUN echo "/workspace/soft/python3.11.12/lib" > /etc/ld.so.conf.d/python3.11.conf
     export https_proxy=${HTTP_PROXY} && \
     yum -y install zeromq findutils && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir --upgrade \
-    setuptools requests wheel && \
-    pip cache purge
+        setuptools requests wheel && \
+    pip cache purge && \
+    echo "export PYTHONPATH=/workspace/soft/python3.11.12/lib/python3.11/site-packages/:$PYTHONPATH" >> ~/.bashrc;
 #################### BASE IMAGE ####################
 
 #################### CANN Pytorch IMAGE ####################
@@ -70,18 +71,18 @@ RUN cd /workspace/copy_data && \
     export https_proxy=${HTTP_PROXY} && \
 
     if [ "$ARCHITECTURE" = "x86_64" ]; then \
-    echo "Building for x86_64, installing torch and torch_npu from local WHLs..."; \
-    TORCH_FILE=$(find . -type f -name "torch-*x86_64.whl" | head -n 1); \
-    TORCHNPU_FILE=$(find . -maxdepth 1 -type f -name "torch_npu-*x86_64.whl" | head -n 1); \
-    pip install --no-cache-dir "$TORCH_FILE" "$TORCHNPU_FILE"; \
+        echo "Building for x86_64, installing torch and torch_npu from local WHLs..."; \
+        TORCH_FILE=$(find . -type f -name "torch-*x86_64.whl" | head -n 1); \
+        TORCHNPU_FILE=$(find . -maxdepth 1 -type f -name "torch_npu-*x86_64.whl" | head -n 1); \
+        pip install --no-cache-dir "$TORCH_FILE" "$TORCHNPU_FILE"; \
     elif [ "$ARCHITECTURE" = "aarch64" ]; then \
-    echo "Building for aarch64, installing torch and torch_npu from local WHLs..."; \
-    TORCH_FILE=$(find . -maxdepth 1 -type f -name "torch-*aarch64.whl" | head -n 1); \
-    TORCHNPU_FILE=$(find . -maxdepth 1 -type f -name "torch_npu-*aarch64.whl" | head -n 1); \
-    pip install --no-cache-dir "$TORCH_FILE" "$TORCHNPU_FILE"; \
+        echo "Building for aarch64, installing torch and torch_npu from local WHLs..."; \
+        TORCH_FILE=$(find . -maxdepth 1 -type f -name "torch-*aarch64.whl" | head -n 1); \
+        TORCHNPU_FILE=$(find . -maxdepth 1 -type f -name "torch_npu-*aarch64.whl" | head -n 1); \
+        pip install --no-cache-dir "$TORCH_FILE" "$TORCHNPU_FILE"; \
     else \
-    echo "ERROR: Unsupported ARCHITECTURE='$ARCHITECTURE'. Only 'aarch64' or 'x86_64' allowed."; \
-    exit 1; \
+        echo "ERROR: Unsupported ARCHITECTURE='$ARCHITECTURE'. Only 'aarch64' or 'x86_64' allowed."; \
+        exit 1; \
     fi && \
 
     pip cache purge && \
