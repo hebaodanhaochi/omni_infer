@@ -30,8 +30,8 @@ from vllm.model_executor.model_loader import get_model
 from vllm.v1.spec_decode.eagle import EagleProposer
 
 from omni.adaptors.vllm.forward_context import set_forward_context
-from omni.models.common.layers.attention.backend.attention import AscendAttentionState
-from omni.models.common.layers.sampler import random_choice
+from omni.layers.sampler import random_choice
+from omni.layers.attention.backend.attention import AscendAttentionState
 
 logger = init_logger(__name__)
 
@@ -73,8 +73,8 @@ class PostDrafter(EagleProposer):
         self.dsa_stream = torch_npu.npu.Stream()
         self.main_sampler = runner.rejection_sampler.main_sampler
         # TODO check model type
-        if self.method not in ('deepseek_mtp', 'eagle', 'eagle3'):
-            raise ValueError(f"Speculative method should be one of ('deepseek_mtp', 'eagle', 'eagle3'), while get {self.method}.")
+        if self.method not in ('deepseek_mtp', 'eagle', 'eagle3', 'pangu_ultra_moe_mtp'):
+            raise ValueError(f"Speculative method should be one of ('deepseek_mtp', 'eagle', 'eagle3', 'pangu_ultra_moe_mtp'), while get {self.method}.")
 
         self.n_predictor = self.vllm_config.model_config.hf_config.num_nextn_predict_layers if self.method == 'deepseek_mtp' else 1
         self.is_autogressive = self.speculative_config.num_speculative_tokens > self.n_predictor
