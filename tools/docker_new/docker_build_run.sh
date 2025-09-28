@@ -4,6 +4,7 @@ set -exo pipefail
 
 ARCH="aarch64"
 PROXY="http://p_llmdevops:4A_dq%21R_@10.170.22.41:8080/"
+HUGGING_FACE_PROXY="http://p_llmdevops:4A_dq%21R_@proxyhk.huawei.com:8080/"
 PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple"
 PIP_TRUSTED_HOST="mirrors.huaweicloud.com"
 MODEL_NAME="Qwen/Qwen2.5-0.5B"
@@ -42,7 +43,7 @@ docker run --rm -it --shm-size=500g \
     --device=/dev/devmm_svm \
     -e PORT=8301 \
     -e ASCEND_RT_VISIBLE_DEVICES=1 \
-    -e HTTP_PROXY="${PROXY}" \
+    -e HTTP_PROXY="${HUGGING_FACE_PROXY}" \
     -e MODEL_NAME="${MODEL_NAME}" \
     ${USER_IMAGE} \
     --model "${MODEL_NAME}"
