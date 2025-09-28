@@ -221,6 +221,10 @@ class DeepseekMLA(nn.Module):
         self.attn_mask = ~torch.tril(
             torch.ones((2048, 2048), dtype=torch.bool, device=current_platform.device_type)
         )
+        self.decode_attn_mask = ~torch.tril(
+            torch.ones((2048, 2048), dtype=torch.bool, device=current_platform.device_type)
+        )
+        torch._dynamo.mark_static(self.decode_attn_mask)
         self.qk_rope_head_dim_nz = self.qk_rope_head_dim // 16
 
         self.fa_quant = model_extra_config.operator_opt_config.fa_quant
@@ -265,11 +269,13 @@ class DeepseekMLA(nn.Module):
             self.W_UK = self.W_UK.permute(1, 2, 0)
             self.W_UV = self.W_UV.transpose(0, 1)
             self.is_init = False
+            self.num_speculative_tokens = 0 if not cur_vllm_config.speculative_config or not model_extra_config.operator_opt_config.mtp_remove_redundant_kv else cur_vllm_config.speculative_config.num_speculative_tokens
             self.norm_res = {}
             self.actual_seq_lengths = {}
             for batch_size in model_extra_config.operator_opt_config.decode_gear_list:
                 self.norm_res[batch_size] = torch.zeros([batch_size * self.tp_size, self.q_lora_rank], dtype=torch.bfloat16, device=current_platform.device_type)
-                self.actual_seq_lengths[batch_size] = torch.tensor(list(range(1, batch_size * self.tp_size + 1)), dtype=torch.int64, device=current_platform.device_type)
+                self.actual_seq_lengths[batch_size] = (1 + self.num_speculative_tokens) * \
+                    torch.arange(1, batch_size * self.tp_size // (1 + self.num_speculative_tokens) + 1, dtype=torch.int64, device=current_platform.device_type)
                 torch._dynamo.mark_static(self.norm_res[batch_size])
                 torch._dynamo.mark_static(self.actual_seq_lengths[batch_size])
         if self.quant_symbol and model_extra_config.operator_opt_config.use_mlaprolog:
@@ -642,10 +648,18 @@ class DeepseekMLA(nn.Module):
                     actual_seq_kvlen=attn_metadata.decode.seq_lens
                 )
             else:
+                if model_extra_config.operator_opt_config.mtp_remove_redundant_kv:
+                    attn_mask = self.decode_attn_mask
+                    sparse_mode = 3
+                else:
+                    attn_mask = None
+                    sparse_mode = 0
                 attn_output, _ = op_scope.npu_fused_infer_attention_score(
                         q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
                         num_heads=self.num_local_heads,
                         num_key_value_heads=1, input_layout=input_layout,
+                        atten_mask=attn_mask,
+                        sparse_mode=sparse_mode,
                         scale=self.scale,
                         antiquant_mode=0, antiquant_scale=None,
                         block_table=attn_metadata.decode.block_table,
