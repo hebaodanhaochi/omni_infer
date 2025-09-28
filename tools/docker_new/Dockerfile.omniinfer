@@ -7,7 +7,7 @@ FROM ${BASE_IMAGE} AS whl_builder
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
-ARG OMNI_VERSION_NUM=40
+ARG OMNI_VERSION_NUM=50
 
 WORKDIR /workspace
 
@@ -15,7 +15,7 @@ WORKDIR /workspace
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir \
-        regex==2025.7.31 pybind11==3.0.0 pyproject_hooks==1.2.0 setuptools-scm==8.3.1 build==1.2.2.post1 pyyaml==6.0.2 numpy && \
+        regex==2025.7.31 pybind11==3.0.0 pyproject_hooks==1.2.0 setuptools-scm==8.3.1 build==1.2.2.post1 pyyaml==6.0.2 Cython numpy && \
     yum install -y git gcc g++ make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd libuuid-devel python3-devel
 
 # Download source code and build whl
@@ -27,11 +27,19 @@ RUN source ~/.bashrc && bash build_whl.sh
 FROM whl_builder AS develop_image
 
 ARG HTTP_PROXY
+ARG PIP_INDEX_URL
+ARG PIP_TRUSTED_HOST
+
+# requirements/develop.txt for developer
+COPY requirements/ /workspace
 
 # Install tools for developer
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     yum -y groupinstall "Development Tools" && \
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
+        -r /workspace/requirements/develop.txt && \
+    pip cache purge && \
     yum -y install vim wget iputils && \
     yum clean all && \
     rm -rf /var/cache/yum
@@ -41,23 +49,34 @@ ENTRYPOINT ["bash"]
 
 ######################### USER IMAGE #########################
 FROM ${BASE_IMAGE} AS user_image
-COPY --from=whl_builder /workspace/omniinfer/build/dist /dist
+COPY --from=whl_builder /workspace/omniinfer/build/dist /workspace/dist
 
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
 
-RUN ls /dist -lah
-
 # Install nessary pip packages for runtime
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
+    yum install -y /workspace/dist/omni-proxy*.rpm && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
         decorator==5.2.1 absl-py==2.3.1 ml-dtypes==0.5.1 \
         scipy==1.16.0 tornado==6.5.1 dataflow==0.11.1 sympy==1.13.1 && \
     pip uninstall -y vllm omni_infer omni_placement && \
-    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} /dist/vllm*.whl /dist/omni_infer*.whl && \
-    pip cache purge
+    pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} /workspace/dist/vllm*.whl /workspace/dist/omni_infer*.whl && \
+    pip cache purge && \
+    if [ -f /workspace/dist/mooncake*.whl ]; then \
+        pip install /workspace/dist/mooncake*.whl; \
+    fi && \
+    if [ -f /workspace/dist/lmcache*.whl ]; then \
+        pip install /workspace/dist/lmcache*.whl; \
+    fi && \
+    if [ -f /workspace/dist/ascend*.whl ]; then \
+        pip install /workspace/dist/ascend*.whl; \
+    fi && \
+    if [ -d /workspace/dist/lib ]; then \
+        echo "export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib64:/usr/local/lib:/workspace/dist/lib" >> ~/.bashrc; \
+    fi
 
 ENTRYPOINT ["bash"]
 ######################### USER IMAGE #########################

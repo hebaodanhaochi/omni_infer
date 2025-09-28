@@ -35,11 +35,11 @@ fi
 
 # Install build dependencies
 echo "Installing build dependencies..."
-yum -y install zlib-devel openssl-devel || { echo "Failed to install build dependencies"; exit 1; }
+
 
 # Configure the build prefix to the target installation directory
 echo "Configuring and building Python..."
-cd "${SRC_DIR}" && ./configure --with-system-ffi --prefix="${INSTALL_DIR}"
+cd "${SRC_DIR}" && ./configure --with-system-ffi --enable-optimizations --enable-shared --prefix="${INSTALL_DIR}"
 
 make -j$(nproc)
 make install
@@ -50,3 +50,4 @@ rm -rf "${SRC_DIR}"
 rm -rf "${TMP_DIR}/${PYTHON_TGZ}"
 
 echo "Python ${PYTHON_VERSION} has been successfully installed to ${INSTALL_DIR}"
+echo "export PYTHONPATH=${INSTALL_DIR}/lib/python3.11/site-packages/:$PYTHONPATH" >> ~/.bashrc;

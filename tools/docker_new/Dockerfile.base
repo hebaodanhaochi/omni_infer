@@ -14,7 +14,7 @@ ARG HTTP_PROXY
 # Install tools for build python
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    yum -y install gcc g++ make wget libffi-devel zlib-devel bzip2-devel openssl-devel ncurses-devel sqlite-devel readline-devel tk-devel
+    yum -y install gcc g++ make wget libffi-devel zlib-devel bzip2-devel openssl-devel ncurses-devel sqlite-devel readline-devel tk-devel findutils
 
 COPY install_python.sh /tmp/install_python.sh
 RUN chmod +x /tmp/install_python.sh && \
@@ -36,13 +36,15 @@ WORKDIR /workspace
 COPY --from=builder /workspace/soft/python3.11.12 /workspace/soft/python3.11.12
 
 # Install python and packages
-RUN ln -sf /workspace/soft/python3.11.12/bin/python3.11 /usr/bin/python && \
+RUN echo "/workspace/soft/python3.11.12/lib" > /etc/ld.so.conf.d/python3.11.conf && \
+    ln -sf /workspace/soft/python3.11.12/bin/python3.11 /usr/bin/python && \
     ln -sf /workspace/soft/python3.11.12/bin/pip3 /usr/bin/pip && \
     ln -sf /workspace/soft/python3.11.12/bin/pip3 /usr/bin/pip3 && \
     export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
+    yum -y install zeromq findutils && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir --upgrade \
-        setuptools requests wheel && \
+    setuptools requests wheel && \
     pip cache purge
 #################### BASE IMAGE ####################
 
@@ -66,18 +68,24 @@ COPY A*-cann*run *whl /workspace/copy_data/
 RUN cd /workspace/copy_data && \
     export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    if [ "$ARCHITECTURE" = "aarch64" ]; then \
-        echo "Building for AArch64, installing torch_npu from pip..."; \
-        pip install --index-url ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir torch_npu==2.5.1; \
-    elif [ "$ARCHITECTURE" = "x86_64" ]; then \
-        echo "Building for x86_64, installing torch and torch_npu from local WHLs..."; \
-        pip install --no-cache-dir ./torch*cpu*.whl ./torch_npu-*_x86_64.whl; \
+
+    if [ "$ARCHITECTURE" = "x86_64" ]; then \
+    echo "Building for x86_64, installing torch and torch_npu from local WHLs..."; \
+    TORCH_FILE=$(find . -type f -name "torch-*x86_64.whl" | head -n 1); \
+    TORCHNPU_FILE=$(find . -maxdepth 1 -type f -name "torch_npu-*x86_64.whl" | head -n 1); \
+    pip install --no-cache-dir "$TORCH_FILE" "$TORCHNPU_FILE"; \
+    elif [ "$ARCHITECTURE" = "aarch64" ]; then \
+    echo "Building for aarch64, installing torch and torch_npu from local WHLs..."; \
+    TORCH_FILE=$(find . -maxdepth 1 -type f -name "torch-*aarch64.whl" | head -n 1); \
+    TORCHNPU_FILE=$(find . -maxdepth 1 -type f -name "torch_npu-*aarch64.whl" | head -n 1); \
+    pip install --no-cache-dir "$TORCH_FILE" "$TORCHNPU_FILE"; \
     else \
-        echo "Error: Unsupported architecture '$ARCHITECTURE'. Only aarch64 or x86_64 are supported."; \
-        exit 1; \
+    echo "ERROR: Unsupported ARCHITECTURE='$ARCHITECTURE'. Only 'aarch64' or 'x86_64' allowed."; \
+    exit 1; \
     fi && \
+
     pip cache purge && \
-    yum -y install findutils util-linux diffutils && \
+    yum -y install util-linux diffutils && \
     yum clean all && \
     rm -rf /var/cache/yum
 
