@@ -75,7 +75,7 @@ RUN export http_proxy=${HTTP_PROXY} && \
     if [ -f /workspace/dist/ascend*.whl ]; then \
         pip install /workspace/dist/ascend*.whl; \
     fi && \
-    echo "export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib64:/usr/local/lib:/workspace/dist/lib" >> ~/.bashrc;
+    echo 'export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib64:/usr/local/lib:/workspace/dist/lib' >> ~/.bashrc;
 
 ENTRYPOINT ["bash"]
 ######################### USER IMAGE #########################
