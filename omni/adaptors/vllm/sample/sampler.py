@@ -9,7 +9,7 @@ from vllm.v1.sample.ops.penalties import apply_min_token_penalties
 from vllm.v1.sample.sampler import Sampler as SamplerV1
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 
-from omni.models.common.layers.npu_sampler_cache import PenaltyCache, ProbCache
+from omni.layers.npu_sampler_cache import PenaltyCache, ProbCache
 
 _SAMPLING_EPS = 1e-5
 

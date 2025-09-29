@@ -4,7 +4,7 @@ from typing import Any
 from vllm.v1.outputs import SamplerOutput
 from vllm.v1.sample.rejection_sampler import RejectionSampler as RejectionSamplerV1
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
-from omni.models.common.layers.sampler import random_choice
+from omni.layers.sampler import random_choice
 
 
 
