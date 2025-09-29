@@ -523,7 +523,7 @@
 
     ```
 
-### 6.2 配置 omniinfer/tests/test_config/test_prefill_prefill_bf16.json
+### 6.2 配置 omniinfer/tests/test_config/test_config_prefill.json
     ```
     "model_parallel_config": {
         "dense_mlp_tp_size": 1,
@@ -542,7 +542,7 @@
 
     ```
 
-### 6.3 配置 omniinfer/tests/test_config/test_config_decode_bf16.json                 
+### 6.3 配置 omniinfer/tests/test_config/test_config_decode.json                 
     ```
     "model_parallel_config": {
         "dense_mlp_tp_size": 16,
@@ -581,7 +581,7 @@
             export HCCL_EXEC_TIMEOUT=600
             export PYTORCH_NPU_ALLOC_CONF="expandable_segments:True"
 
-            MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_prefill_prefill_bf16.json"
+            MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_prefill.json"
             EXTRA_ARGS='--max-num-batched-tokens 70400 --enforce-eager --no-enable-prefix-caching --enable-expert-parallel --disable-log-requests --max-num-seqs 128 --scheduler-cls omni.adaptors.vllm.worker.tfas.tfas_scheduler.TFASScheduler'
             GPU_UTIL=0.90
 
@@ -599,7 +599,7 @@
             export OMNI_SKIP_DECODE_TOKENIZE=1
             export TOKENIZER_PROC_POOL=1  
 
-            bash /workspace/omniinfer/tools/scripts/pd_ru.sh \
+            bash /workspace/omniinfer/tools/scripts/pd_run.sh \
               --additional-config "$ADDITIONAL_CONFIG" \
 
         run_vllm_server_decode_cmd: |
@@ -608,7 +608,7 @@
             export HCCL_EXEC_TIMEOUT=600
             export HCCL_DETERMINISTIC=false 
 
-            MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_decode_bf16.json"
+            MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_decode.json"
             EXTRA_ARGS='--enable-expert-parallel --disable-log-requests --max-num-seqs 4 --no-enable-prefix-caching'
             ADDITIONAL_CONFIG='{"graph_model_compile_config": {"level":1, "use_ge_graph_cached":true}}'
 
