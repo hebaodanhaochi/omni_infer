@@ -97,8 +97,13 @@ RUN cd /workspace/copy_data && \
     KERNELFILE=$(find ./ -name "A*-cann-kernels*.run" -type f) && \
     echo y | ./$KERNELFILE --install && \
     NNALFILE=$(find ./ -name "Ascend-cann-nnal*.run" -type f) && \
-    echo y | ./$NNALFILE --install && \
-    echo "source /usr/local/Ascend/nnal/atb/set_env.sh" >> ~/.bashrc && \
+    if [ -n "$NNALFILE" ]; then \
+        echo "Found NNAL package: $NNALFILE, installing..." && \
+        echo y | ./$NNALFILE --install && \
+        echo "source /usr/local/Ascend/nnal/atb/set_env.sh" >> ~/.bashrc \
+    else \
+        echo "NNAL package not found, skipping installation."; \
+    fi && \
     echo "source /usr/local/Ascend/driver/bin/setenv.bash" >> ~/.bashrc && \
     rm -rf /workspace/copy_data
 #################### CANN Pytorch IMAGE ####################
