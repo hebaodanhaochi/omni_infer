@@ -13,8 +13,10 @@ class ModelParallelConfig:
     dense_mlp_tp_size: int = 1
     dp_size: int = 1
     o_proj_tp_size: int = 1
-
     redundancy_shared_expert_num: int = 0
+    enable_attn_ffn_disaggregation: bool = False
+    attn_dies: int = 0
+
  
 @dataclass
 class ModelOperatorOptConfig:
