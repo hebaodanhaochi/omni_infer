@@ -2,6 +2,7 @@
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
 """Fused MoE kernel."""
+from turtle import hideturtle
 from typing import Optional, Tuple
 import torch_npu
 import torch
