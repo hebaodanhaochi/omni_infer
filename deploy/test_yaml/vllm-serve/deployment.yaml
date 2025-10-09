@@ -65,11 +65,11 @@ spec:
             cpu: "10"
             memory: 20G
             # 修改点3
-            huawei.com/Ascend910: "8"
+            huawei.com/Ascend910: "1"
           requests:
             cpu: "6"
             memory: 6G
-            huawei.com/Ascend910: "8"
+            huawei.com/Ascend910: "1"
         volumeMounts:
         - name: shm
           mountPath: /dev/shm
