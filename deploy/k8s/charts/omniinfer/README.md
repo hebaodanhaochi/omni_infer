@@ -105,6 +105,7 @@ helm uninstall my-omniinfer
 | `prefill.resources` | 资源限制和请求 | `{"limits":{"huawei.com/ascend910c":1},"requests":{"huawei.com/ascend910c":1}}` |
 | `prefill.service.type` | 服务类型 | `"ClusterIP"` |
 | `prefill.service.port` | 服务端口 | `8300` |
+| `prefill.env` | 环境变量配置 | 包含代理配置 |
 
 ### Decode 服务参数
 | 参数 | 描述 | 默认值 |
@@ -114,6 +115,7 @@ helm uninstall my-omniinfer
 | `decode.resources` | 资源限制和请求 | `{"limits":{"huawei.com/ascend910c":1},"requests":{"huawei.com/ascend910c":1}}` |
 | `decode.service.type` | 服务类型 | `"ClusterIP"` |
 | `decode.service.port` | 服务端口 | `8301` |
+| `decode.env` | 环境变量配置 | 包含代理配置 |
 
 ### 全局代理参数
 | 参数 | 描述 | 默认值 |
@@ -146,7 +148,61 @@ helm uninstall my-omniinfer
 
 ## 高级配置示例
 
-### 1. PD 分离部署配置
+### 1. 代理配置
+如果需要通过代理服务器下载 Hugging Face 模型，可以使用以下配置：
+```yaml
+prefill:
+  env:
+    - name: VLLM_USE_V1
+      value: "1"
+    - name: VLLM_WORKER_MULTIPROC_METHOD
+      value: "fork"
+    - name: VLLM_ENABLE_MC2
+      value: "0"
+    - name: USING_LCCL_COM
+      value: "0"
+    - name: ASCEND_RT_VISIBLE_DEVICES
+      value: "0"
+    - name: http_proxy
+      value: "http://your-proxy-server:port"
+    - name: https_proxy
+      value: "http://your-proxy-server:port"
+    - name: HTTP_PROXY
+      value: "http://your-proxy-server:port"
+    - name: HTTPS_PROXY
+      value: "http://your-proxy-server:port"
+    - name: no_proxy
+      value: "localhost,127.0.0.1,.cluster.local"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,.cluster.local"
+
+decode:
+  env:
+    - name: VLLM_USE_V1
+      value: "1"
+    - name: VLLM_WORKER_MULTIPROC_METHOD
+      value: "fork"
+    - name: VLLM_ENABLE_MC2
+      value: "0"
+    - name: USING_LCCL_COM
+      value: "0"
+    - name: ASCEND_RT_VISIBLE_DEVICES
+      value: "0"
+    - name: http_proxy
+      value: "http://your-proxy-server:port"
+    - name: https_proxy
+      value: "http://your-proxy-server:port"
+    - name: HTTP_PROXY
+      value: "http://your-proxy-server:port"
+    - name: HTTPS_PROXY
+      value: "http://your-proxy-server:port"
+    - name: no_proxy
+      value: "localhost,127.0.0.1,.cluster.local"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,.cluster.local"
+```
+
+### 2. PD 分离部署配置
 ```yaml
 # values-pd-separation.yaml
 prefill:

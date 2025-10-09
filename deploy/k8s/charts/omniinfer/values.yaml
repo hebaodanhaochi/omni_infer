@@ -43,6 +43,18 @@ prefill:
       value: "0"
     - name: ASCEND_RT_VISIBLE_DEVICES
       value: "0"
+    - name: http_proxy
+      value: ""
+    - name: https_proxy
+      value: ""
+    - name: HTTP_PROXY
+      value: ""
+    - name: HTTPS_PROXY
+      value: ""
+    - name: no_proxy
+      value: "localhost,127.0.0.1,.cluster.local"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,.cluster.local"
   service:
     type: ClusterIP
     port: 8300
@@ -94,6 +106,18 @@ decode:
       value: "0"
     - name: ASCEND_RT_VISIBLE_DEVICES
       value: "0"
+    - name: http_proxy
+      value: ""
+    - name: https_proxy
+      value: ""
+    - name: HTTP_PROXY
+      value: ""
+    - name: HTTPS_PROXY
+      value: ""
+    - name: no_proxy
+      value: "localhost,127.0.0.1,.cluster.local"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,.cluster.local"
   service:
     type: ClusterIP
     port: 8301
