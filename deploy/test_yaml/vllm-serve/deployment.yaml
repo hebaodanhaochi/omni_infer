@@ -74,12 +74,8 @@ spec:
         - name: shm
           mountPath: /dev/shm
       # 修改点5: 添加亲和性配置
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-            - matchExpressions:
-              - key: accelerator
-                operator: In
-                values:
-                - huawei-Ascend910
+      nodeSelector:
+        kubernetes.io/hostname: arm-k8s-910b-worker1 # 限制在用这个节点上验证
+      # 或者使用更通用的标签选择器
+      # nodeSelector:
+      #   accelerator: huawei-Ascend910
