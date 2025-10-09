@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-pvc
+  namespace: default
+spec:
+  accessModes:
+    - ReadOnlyMany  # 或者 ReadWriteMany，取决于是否需要写入
+  resources:
+    requests:
+      storage: 100Gi  # 根据实际模型大小调整
+  volumeMode: Filesystem
+  volumeName: model-pv  # 绑定到我们之前创建的 PV
+  storageClassName: ""

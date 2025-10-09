@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: model-pv
+  namespace: default
+spec:
+  capacity:
+    storage: 100Gi  # 根据实际模型大小调整
+  accessModes:
+    - ReadOnlyMany  # 或者 ReadWriteMany，取决于是否需要写入
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /data/l00943845/model/
+    type: Directory
+  volumeMode: Filesystem

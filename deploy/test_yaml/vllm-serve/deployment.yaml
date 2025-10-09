@@ -21,6 +21,26 @@ spec:
         emptyDir:
           medium: Memory
           sizeLimit: "8Gi"
+      # 模型数据卷
+      - name: model-data
+        persistentVolumeClaim:
+          claimName: model-pvc
+      - name: device-davinci-manager
+        hostPath:
+          path: /dev/davinci_manager
+          type: CharDevice
+      - name: npu-driver
+        hostPath:
+          path: /usr/local/Ascend/driver
+          type: Directory
+      - name: npu-smi
+        hostPath:
+          path: /usr/local/sbin/npu-smi
+          type: File
+      - name: dcmi
+        hostPath:
+          path: /usr/local/dcmi
+          type: Directory
       hostNetwork: true
       hostIPC: true
       containers:
@@ -28,6 +48,7 @@ spec:
         # 修改1
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20250925
         securityContext:
+          privileged: true
           seccompProfile:
             type: Unconfined
           runAsGroup: 44
@@ -73,6 +94,21 @@ spec:
         volumeMounts:
         - name: shm
           mountPath: /dev/shm
+        - name: model-data
+          mountPath: /data/models  # 模型数据挂载到容器内的 /data/models 目录
+          readOnly: false
+        - name: device-davinci-manager
+          mountPath: /dev/davinci_manager
+          readOnly: false
+        - name: npu-driver
+          mountPath: /usr/local/Ascend/driver
+          readOnly: true
+        - name: npu-smi
+          mountPath: /usr/local/sbin/npu-smi
+          readOnly: true
+        - name: dcmi
+          mountPath: /usr/local/dcmi
+          readOnly: true
       # 修改点5: 添加亲和性配置
       nodeSelector:
         kubernetes.io/hostname: arm-k8s-910b-worker1 # 限制在用这个节点上验证
