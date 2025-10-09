@@ -433,7 +433,8 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             seq_kvlen_group = [list(itertools.accumulate(sub_list)) for sub_list in seq_kvlen_group]
 
             tmp_input_position = input_positions[tokens_start:]
-            cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(tmp_input_position)
+            first_layer_ind = self.runner.model.model.start_layer
+            cos, sin = self.runner.model.model.layers[first_layer_ind].self_attn.rotary_emb.get_cos_sin(tmp_input_position)
 
             prefill_metadata = AscendMLAPrefillMetadata(
                 attn_mask=self.runner.attn_mask,
@@ -471,7 +472,8 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                     self._num_decode_tokens, block_table)
 
                 self.generate_activate_mask(num_actual_tokens, num_actual_tokens + graph_pad_size)
-                cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
+                first_layer_ind = self.runner.model.model.start_layer
+                cos, sin = self.runner.model.model.layers[first_layer_ind].self_attn.rotary_emb.get_cos_sin(input_positions)
                 best_topk = None
                 if model_extra_config.operator_opt_config.best_ep:
                     best_topk = self.cal_best_topk(num_actual_tokens + graph_pad_size)
@@ -586,7 +588,8 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         )
 
         seq_lens = torch.ones(max_pad_size, dtype=torch.long, device=self.runner.device, pin_memory=True) * 2
-        cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(input_positions)
+        first_layer_ind = self.runner.model.model.start_layer
+        cos, sin = self.runner.model.model.layers[first_layer_ind].self_attn.rotary_emb.get_cos_sin(input_positions)
         best_topk = None
         self.generate_activate_mask(0, max_pad_size)
         if model_extra_config.operator_opt_config.best_ep:
