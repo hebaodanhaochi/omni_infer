@@ -18,7 +18,8 @@ docker build -f Dockerfile.base \
     --build-arg HTTP_PROXY="${PROXY}" \
     --build-arg PIP_INDEX_URL="${PIP_INDEX_URL}" \
     --build-arg PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST}" \
-    --build-context host=/ \
+    --build-context driver=/usr/local/Ascend \
+    --build-context etc=/etc \
     -t ${BASE_IMAGE} .
 
 ## BASE_IMAGE: build develop image

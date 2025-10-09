@@ -61,8 +61,8 @@ RUN mkdir -p /workspace/copy_data && \
     mkdir -p /usr/local/Ascend/driver
 
 # Copy Ascend files
-COPY --from=host /usr/local/Ascend/driver /usr/local/Ascend/driver
-COPY --from=host /etc/ascend_install.info /etc/ascend_install.info
+COPY --from=driver /driver /usr/local/Ascend/driver
+COPY --from=etc /ascend_install.info /etc/ascend_install.info
 COPY A*-cann*run *whl /workspace/copy_data/
 
 # Install PyTorch according to architecture
