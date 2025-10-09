@@ -25,7 +25,23 @@ int find_jsmn_key(ngx_http_request_t *r, const char *json, jsmntok_t *tokens, in
     }
     return -1;
 }
-
+static void trim_trailing_right_brace(ngx_buf_t *b)
+{
+    if (b == NULL || b->pos == NULL || b->last == NULL || b->last <= b->pos)
+    {
+        return;
+    }
+    u_char *p = b->last;
+    while (p > b->pos)
+    {
+        if (*(p - 1) == '}')
+        {
+            b->last = p - 1;
+            return;
+        }
+        p--;
+    }
+}
 void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_context_t *ctx)
 {
     // Parse prefill_response_body
@@ -172,7 +188,74 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
         chain = chain_new;
         b = b_new;
     }
+    if (ctx->req &&
+        ctx->req->tokenizer_req.input_ids &&
+        ctx->req->tokenizer_req.input_ids_len > 0)
+    {
+        while (b->last > b->pos) {
+            if (b->last[-1] == '}') {
+                b->last -= 1;
+                break;
+            }
+            b->last -= 1;
+        }
 
+        size_t n = ctx->req->tokenizer_req.input_ids_len;
+        size_t cap = 32 + n * 22 + 2;
+        b_new = ngx_create_temp_buf(r->pool, cap);
+        if (b_new == NULL)
+        {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                          "gen decode request: failed to ngx_create_temp_buf %uz", cap);
+            ngx_http_finalize_request(r, NGX_ERROR);
+            return;
+        }
+
+        u_char *p = b_new->pos;
+        u_char *base = b_new->pos;
+
+        p = ngx_snprintf(p, cap - (p - base), ",\"input_ids\":[");
+        for (size_t i = 0; i < n; i++) {
+            p = ngx_snprintf(p, cap - (p - base), "%uz", (size_t) ctx->req->tokenizer_req.input_ids[i]);
+            if (i + 1 < n) {
+                if ((size_t)(p - base) < cap) {
+                    *p++ = ',';
+                } else {
+                    ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                                  "gen decode request: input_ids buffer overflow at index %uz", i);
+                    ngx_http_finalize_request(r, NGX_ERROR);
+                    return;
+                }
+            }
+        }
+        if ((size_t)(p - base) + 2 > cap) {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                          "gen decode request: input_ids buffer too small");
+            ngx_http_finalize_request(r, NGX_ERROR);
+            return;
+        }
+        *p++ = ']';
+        *p++ = '}';
+        *p = '\0';
+
+        b_new->last = p;
+        b_new->memory = 1;
+        b_new->last_buf = 1;
+        b_new->last_in_chain = 1;
+
+        chain_new = ngx_alloc_chain_link(r->pool);
+        if (chain_new == NULL)
+        {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "gen decode request: failed to allocate new chain link");
+            ngx_http_finalize_request(r, NGX_ERROR);
+            return;
+        }
+        chain_new->buf = b_new;
+        chain->next = chain_new;
+
+        chain = chain_new;
+        b = b_new;
+    }
     b->last_buf = 1;
     b->last_in_chain = 1;
     chain->next = NULL;
@@ -353,12 +436,36 @@ void gen_prefill_json_str_jsmn(
             }
         }
     }
+    // Estimate additional capacity for "input_ids": array
+    omni_req_t *req = ctx->req;
+    size_t ids_count = 0;
+    int64_t *ids = NULL;
+    if (req && req->tokenizer_req.input_ids && req->tokenizer_req.input_ids_buf_size > 0)
+    {
+        // Prefer tokenizer-provided length if available; else fall back to buf_size (best effort)
+        ids = req->tokenizer_req.input_ids;
+        if (req->tokenizer_req.input_ids_len > 0)
+        {
+            ids_count = req->tokenizer_req.input_ids_len;
+        }
+        else
+        {
+            ids_count = req->tokenizer_req.input_ids_buf_size; // may be over-estimate, but safe for capacity
+        }
+    }
 
-    size_t cap = len + 64; // ensure enough room, since we're only reducing/removing
+    // Each int64 up to 20 chars + comma, plus key and brackets and a comma
+    size_t ids_extra_cap = 0;
+    if (ids && ids_count > 0)
+    {
+        ids_extra_cap = 24 /* ,"input_ids":[ */ + ids_count * 21 /* digits/comma */ + 2 /* ] */; 
+    }
+
+    size_t cap = len + 64 + ids_extra_cap; // original logic + room for input_ids
     char *newjson = ngx_palloc(r->pool, cap);
     if (!newjson)
     {
-        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "gen prefill json: palooc %d", cap);
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "gen prefill json: palloc %d", cap);
         return;
     }
 
@@ -392,6 +499,7 @@ void gen_prefill_json_str_jsmn(
         }
     }
     // Copy the remainder before closing }
+    // Note: assume last character of JSON is '}' (as in existing code)
     if (src < len - 1)
     {
         memcpy(newjson + pos, json + src, len - 1 - src);
@@ -408,6 +516,31 @@ void gen_prefill_json_str_jsmn(
         const char *insertion = "\"max_tokens\":1";
         memcpy(newjson + pos, insertion, strlen(insertion));
         pos += strlen(insertion);
+    }
+
+    // Append "input_ids": [...] based on tokenizer output (if present)
+    if (ids && req->tokenizer_req.input_ids_len > 0)
+    {
+        // Ensure comma separation if object already has entries
+        if (pos > 0 && newjson[pos - 1] != '{')
+        {
+            newjson[pos++] = ',';
+        }
+        const char *key = "\"input_ids\":[";
+        memcpy(newjson + pos, key, strlen(key));
+        pos += strlen(key);
+
+        // Serialize numbers
+        for (size_t i = 0; i < req->tokenizer_req.input_ids_len; ++i)
+        {
+            // Reserve up to 21 chars per number
+            pos += ngx_snprintf((u_char *)newjson + pos, cap - pos, "%L", (long long)ids[i]) - (u_char *)(newjson + pos);
+            if (i + 1 < req->tokenizer_req.input_ids_len)
+            {
+                newjson[pos++] = ',';
+            }
+        }
+        newjson[pos++] = ']';
     }
 
     // Add closing '}'
@@ -513,7 +646,6 @@ ngx_int_t omni_proxy_prepare_prefill_subrequest(
     size_t len = ctx->origin_body_data_size;
     u_char *body_data = ctx->origin_body_data;
     ngx_buf_t *b;
-
     // Parse original body to extract max_tokens if present
     jsmn_parser parser;
     jsmntok_t   tokens[256];
