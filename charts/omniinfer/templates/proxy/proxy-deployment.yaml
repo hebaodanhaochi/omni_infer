@@ -1,0 +1,124 @@
+{{- if .Values.proxy.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include \"omniinfer.fullname\" . }}-proxy
+  labels:
+    {{- include \"omniinfer.labels\" . | nindent 4 }}
+    component: proxy
+spec:
+  replicas: {{ .Values.proxy.replicas }}
+  selector:
+    matchLabels:
+      {{- include \"omniinfer.selectorLabels\" . | nindent 6 }}
+      component: proxy
+  template:
+    metadata:
+      labels:
+        {{- include \"omniinfer.selectorLabels\" . | nindent 8 }}
+        component: proxy
+    spec:
+      serviceAccountName: {{ include \"omniinfer.serviceAccountName\" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: nginx-proxy
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}\"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.proxy.service.port }}
+              name: api
+          resources:
+            {{- toYaml .Values.proxy.resources | nindent 12 }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              # 配置 nginx 作为全局代理
+              cat > /etc/nginx/conf/nginx.conf <<EOF
+              events {
+                  worker_connections 1024;
+              }
+              
+              http {
+                  include       /etc/nginx/conf/mime.types;
+                  default_type  application/octet-stream;
+                  
+                  upstream prefill_backend {
+                      server {{ include \"omniinfer.fullname\" . }}-prefill:{{ .Values.prefill.service.port }};
+                  }
+                  
+                  upstream decode_backend {
+                      server {{ include \"omniinfer.fullname\" . }}-decode:{{ .Values.decode.service.port }};
+                  }
+                  
+                  server {
+                      listen {{ .Values.proxy.service.port }};
+                      
+                      location /v1/completions {
+                          proxy_pass http://prefill_backend;
+                          proxy_set_header Host $host;
+                          proxy_set_header X-Real-IP $remote_addr;
+                          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                          proxy_set_header X-Forwarded-Proto $scheme;
+                      }
+                      
+                      location /v1/chat/completions {
+                          proxy_pass http://prefill_backend;
+                          proxy_set_header Host $host;
+                          proxy_set_header X-Real-IP $remote_addr;
+                          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                          proxy_set_header X-Forwarded-Proto $scheme;
+                      }
+                      
+                      # 健康检查端点
+                      location /health {
+                          access_log off;
+                          return 200 \"healthy\\n\";
+                      }
+                  }
+              }
+              EOF
+              
+              # 启动 nginx
+              nginx -c /etc/nginx/conf/nginx.conf -g \"daemon off;\"
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    # 等待后端服务启动
+                    sleep 10
+      volumes:
+        - name: nginx-conf
+          emptyDir: {}
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      tolerations:
+        {{- toYaml .Values.tolerations | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include \"omniinfer.fullname\" . }}-proxy
+  labels:
+    {{- include \"omniinfer.labels\" . | nindent 4 }}
+    component: proxy
+spec:
+  type: {{ .Values.proxy.service.type }}
+  ports:
+    - port: {{ .Values.proxy.service.port }}
+      targetPort: api
+      protocol: TCP
+      name: api
+  selector:
+    {{- include \"omniinfer.selectorLabels\" . | nindent 4 }}
+    component: proxy
+{{- end }}
