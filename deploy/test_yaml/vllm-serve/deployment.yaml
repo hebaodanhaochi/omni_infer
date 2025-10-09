@@ -15,6 +15,7 @@ spec:
       labels:
         app: mistral-7b
     spec:
+      # schedulerName: volcano
       volumes:
       # vLLM needs to access the host's shared memory for tensor parallel inference.
       - name: shm
@@ -49,12 +50,6 @@ spec:
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20250925
         securityContext:
           privileged: true
-          seccompProfile:
-            type: Unconfined
-          runAsGroup: 44
-          capabilities:
-            add:
-            - SYS_PTRACE
         command: ["/bin/sh", "-c"]
         # 修改2
         args: [
@@ -114,4 +109,4 @@ spec:
         kubernetes.io/hostname: arm-k8s-910b-worker1 # 限制在用这个节点上验证
       # 或者使用更通用的标签选择器
       # nodeSelector:
-      #   accelerator: huawei-Ascend910
+      #   accelerator-type: module-910b-8
