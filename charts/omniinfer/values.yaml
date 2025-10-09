@@ -1,0 +1,200 @@
+# 安全上下文配置
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 2000
+
+securityContext:
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 2000
+
+# Image configuration
+image:
+  repository: swr.cn-southwest-2.myhuaweicloud.com/omni-ai/omniinfer
+  tag: "202506272026"
+  pullPolicy: IfNotPresent
+
+# Model configuration
+model:
+  path: "/data/models"
+  name: "default-model"
+
+# Pre-fill service configuration
+prefill:
+  enabled: true
+  replicas: 1
+  resources:
+    limits:
+      huawei.com/ascend910c: 1
+    requests:
+      huawei.com/ascend910c: 1
+  env:
+    - name: VLLM_USE_V1
+      value: "1"
+    - name: VLLM_WORKER_MULTIPROC_METHOD
+      value: "fork"
+    - name: VLLM_ENABLE_MC2
+      value: "0"
+    - name: USING_LCCL_COM
+      value: "0"
+    - name: ASCEND_RT_VISIBLE_DEVICES
+      value: "0"
+    - name: http_proxy
+      value: ""
+    - name: https_proxy
+      value: ""
+    - name: HTTP_PROXY
+      value: ""
+    - name: HTTPS_PROXY
+      value: ""
+    - name: no_proxy
+      value: "localhost,127.0.0.1,.cluster.local"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,.cluster.local"
+  service:
+    type: ClusterIP
+    port: 8300
+  args:
+    - "--host"
+    - "0.0.0.0"
+    - "--port"
+    - "8300"
+    - "--model"
+    - "$(MODEL_PATH)"
+    - "--tensor-parallel-size"
+    - "1"
+    - "--dtype"
+    - "bfloat16"
+    - "--max-model-len"
+    - "4096"
+    - "--trust_remote_code"
+    - "--gpu_memory_utilization"
+    - "0.9"
+    - "--enforce-eager"
+    - "--block_size"
+    - "128"
+    - "--served-model-name"
+    - "$(MODEL_NAME)"
+    - "--distributed-executor-backend"
+    - "mp"
+    - "--max-num-batched-tokens"
+    - "20000"
+    - "--max-num-seqs"
+    - "128"
+
+# Decode service configuration
+decode:
+  enabled: true
+  replicas: 1
+  resources:
+    limits:
+      huawei.com/ascend910c: 1
+    requests:
+      huawei.com/ascend910c: 1
+  env:
+    - name: VLLM_USE_V1
+      value: "1"
+    - name: VLLM_WORKER_MULTIPROC_METHOD
+      value: "fork"
+    - name: VLLM_ENABLE_MC2
+      value: "0"
+    - name: USING_LCCL_COM
+      value: "0"
+    - name: ASCEND_RT_VISIBLE_DEVICES
+      value: "0"
+    - name: http_proxy
+      value: ""
+    - name: https_proxy
+      value: ""
+    - name: HTTP_PROXY
+      value: ""
+    - name: HTTPS_PROXY
+      value: ""
+    - name: no_proxy
+      value: "localhost,127.0.0.1,.cluster.local"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,.cluster.local"
+  service:
+    type: ClusterIP
+    port: 8301
+  args:
+    - "--host"
+    - "0.0.0.0"
+    - "--port"
+    - "8301"
+    - "--model"
+    - "$(MODEL_PATH)"
+    - "--tensor-parallel-size"
+    - "1"
+    - "--dtype"
+    - "bfloat16"
+    - "--max-model-len"
+    - "4096"
+    - "--trust_remote_code"
+    - "--gpu_memory_utilization"
+    - "0.9"
+    - "--enforce-eager"
+    - "--block_size"
+    - "128"
+    - "--served-model-name"
+    - "$(MODEL_NAME)"
+    - "--distributed-executor-backend"
+    - "mp"
+    - "--max-num-batched-tokens"
+    - "20000"
+    - "--max-num-seqs"
+    - "128"
+
+# Global Proxy configuration
+proxy:
+  enabled: true
+  replicas: 1
+  resources:
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+  service:
+    type: LoadBalancer
+    port: 7000
+    targetPort: 7000
+
+# Network and communication
+network:
+  # PD communication port
+  masterPort: 8080
+  # API server port
+  apiPort: 7000
+
+# Node selectors and tolerations for NPU nodes
+nodeSelector:
+  accelerator: npu
+
+tolerations:
+  - key: "npu"
+    operator: "Equal"
+    value: "available"
+    effect: "NoSchedule"
+
+# Persistence configuration
+persistence:
+  enabled: true
+  size: 100Gi
+  accessMode: ReadWriteMany
+  storageClassName: ""
+
+# Service account
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# RBAC configuration
+rbac:
+  create: true

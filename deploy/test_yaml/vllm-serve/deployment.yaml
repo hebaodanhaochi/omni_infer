@@ -45,6 +45,18 @@ spec:
             secretKeyRef:
               name: hf-token-secret
               key: token
+        - name: http_proxy
+          value: "http://your-proxy-server:port"  # 替换为实际的代理服务器和端口
+        - name: https_proxy
+          value: "http://your-proxy-server:port"  # 替换为实际的代理服务器和端口
+        - name: HTTP_PROXY
+          value: "http://your-proxy-server:port"  # 替换为实际的代理服务器和端口
+        - name: HTTPS_PROXY
+          value: "http://your-proxy-server:port"  # 替换为实际的代理服务器和端口
+        - name: no_proxy
+          value: "localhost,127.0.0.1,.cluster.local"
+        - name: NO_PROXY
+          value: "localhost,127.0.0.1,.cluster.local"
         ports:
         - containerPort: 8888
         resources:
