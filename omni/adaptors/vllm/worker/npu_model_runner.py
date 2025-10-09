@@ -136,8 +136,8 @@ class NPUModelRunner(GPUModelRunner):
             self.rejection_sampler = SimpleValidator(self.sampler) if not self.use_rejection_sampler else SparseRejectionSamplerValidator(self.sampler, self.topk, self.decode_max_num_tokens)
             self.drafter = PostDrafter(vllm_config, device, self)
         else:
-            self.sampler = AscendSamplerV1()
-            self.sampler.penalty_cache = PenaltyCache(self.max_num_reqs, self.input_batch.vocab_size, self.device) if self.use_penalty else None
+            from omni.adaptors.vllm.sample.sampler import AscendSamplerV1 as NewAscendSamplerV1
+            self.sampler = NewAscendSamplerV1(self)
 
         self._init_graph_options()
 
