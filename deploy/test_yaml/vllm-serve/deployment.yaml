@@ -73,3 +73,13 @@ spec:
         volumeMounts:
         - name: shm
           mountPath: /dev/shm
+      # 修改点5: 添加亲和性配置
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: accelerator
+                operator: In
+                values:
+                - huawei-Ascend910
