@@ -15,7 +15,7 @@ spec:
       schedulerName: volcano
       containers:
       - name: my-container
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924 # 镜像里有omniinfer源码，单POD进去执行命令
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 22
