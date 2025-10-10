@@ -1,19 +1,19 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: qwen2.5-0.5B
+  name: qwen2.5-0.5b
   namespace: default
   labels:
-    app: qwen2.5-0.5B
+    app: qwen2.5-0.5b
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: qwen2.5-0.5B
+      app: qwen2.5-0.5b
   template:
     metadata:
       labels:
-        app: qwen2.5-0.5B
+        app: qwen2.5-0.5b
     spec:
       schedulerName: volcano
       volumes:
@@ -45,7 +45,7 @@ spec:
       hostNetwork: true
       hostIPC: true
       containers:
-      - name: qwen2.5-0.5B
+      - name: qwen2.5-0.5b
         # 修改1
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924
         securityContext:
