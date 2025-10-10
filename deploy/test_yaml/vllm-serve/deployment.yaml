@@ -15,7 +15,7 @@ spec:
       labels:
         app: mistral-7b
     spec:
-      # schedulerName: volcano
+      schedulerName: volcano
       volumes:
       # vLLM needs to access the host's shared memory for tensor parallel inference.
       - name: shm
