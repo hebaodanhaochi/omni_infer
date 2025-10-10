@@ -7,9 +7,16 @@ spec:
   capacity:
     storage: 100Gi  # 根据实际模型大小调整
   accessModes:
-    - ReadOnlyMany  # 或者 ReadWriteMany，取决于是否需要写入
+    - ReadOnlyMany # 在生产环境中应谨慎使用，考虑设置为只读
   persistentVolumeReclaimPolicy: Retain
-  hostPath:
+  local: # Kubernetes 提供了 ​​Local PV(Persistent Volume)​​ 概念，正是为了管理这种与特定节点绑定的本地存储
     path: /data/l00943845/model/
-    type: Directory
   volumeMode: Filesystem
+  nodeAffinity: # 指定节点的local path路径，便于验证
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - arm-k8s-910b-worker1

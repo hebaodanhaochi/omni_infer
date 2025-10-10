@@ -1,19 +1,19 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: mistral-7b
+  name: qwen2.5-0.5B
   namespace: default
   labels:
-    app: mistral-7b
+    app: qwen2.5-0.5B
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: mistral-7b
+      app: qwen2.5-0.5B
   template:
     metadata:
       labels:
-        app: mistral-7b
+        app: qwen2.5-0.5B
     spec:
       schedulerName: volcano
       volumes:
@@ -45,15 +45,15 @@ spec:
       hostNetwork: true
       hostIPC: true
       containers:
-      - name: mistral-7b
+      - name: qwen2.5-0.5B
         # 修改1
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20250925
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924
         securityContext:
           privileged: true
         command: ["/bin/sh", "-c"]
         # 修改2
         args: [
-          "vllm serve Qwen/Qwen2.5 --port 8888 --trust-remote-code --enable-chunked-prefill --max_num_batched_tokens 1024"
+          "vllm serve /data/models/Qwen2.5-0.5B --port 8888 --trust-remote-code --enable-chunked-prefill --max_num_batched_tokens 1024"
         ]
         env:
         - name: HUGGING_FACE_HUB_TOKEN
