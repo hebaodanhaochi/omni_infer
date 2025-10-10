@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t00574156-test-omininfer-deploy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: myapp
+  template:
+    metadata:
+      labels:
+        app: myapp
+    spec:
+      schedulerName: volcano
+      containers:
+      - name: my-container
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 22
+          name: ssh
+        - containerPort: 8080
+          name: http
+        resources:
+          requests:
+            huawei.com/Ascend910: 1
+          limits:
+            huawei.com/Ascend910: 1
+        env:
+        - name: USERNAME
+          value: root
+        - name: ROOT_PASSWORD
+          value: root
+        command:
+        - /bin/bash
+        - -c
+        args:
+        - ssh-keygen -A && echo "root:$ROOT_PASSWORD" | chpasswd && /usr/sbin/sshd
+          -D
+        securityContext:
+          privileged: true
+        volumeMounts:
+        - name: device-davinci-manager
+          mountPath: /dev/davinci_manager
+          readOnly: false
+        - name: npu-driver
+          mountPath: /usr/local/Ascend/driver
+          readOnly: true
+        - name: npu-smi
+          mountPath: /usr/local/sbin/npu-smi
+          readOnly: true
+        - name: dcmi
+          mountPath: /usr/local/dcmi
+          readOnly: true
+      volumes:
+      - name: device-davinci-manager
+        hostPath:
+          path: /dev/davinci_manager
+          type: CharDevice
+      - name: npu-driver
+        hostPath:
+          path: /usr/local/Ascend/driver
+          type: Directory
+      - name: npu-smi
+        hostPath:
+          path: /usr/local/sbin/npu-smi
+          type: File
+      - name: dcmi
+        hostPath:
+          path: /usr/local/dcmi
+          type: Directory
+      nodeSelector:
+        kubernetes.io/hostname: arm-k8s-910b-worker1 # a2-arm 指定该节点
+        node-role.kubernetes.io/worker: 910B-worker
+        accelerator-type: module-910b-8
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t00574156-test-omininfer-deploy
+spec:
+  selector:
+    app: myapp
+  ports:
+  - name: ssh
+    protocol: TCP
+    port: 22
+    targetPort: 22
+    nodePort: 30041
+  - name: http
+    protocol: TCP
+    port: 8080
+    targetPort: 8080
+    nodePort: 30042
+  type: NodePort

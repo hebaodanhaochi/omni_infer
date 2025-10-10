@@ -1,0 +1,1 @@
+kubectl apply -f deploy1.yaml
