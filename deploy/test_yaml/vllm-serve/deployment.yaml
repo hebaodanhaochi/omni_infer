@@ -53,22 +53,24 @@ spec:
           privileged: true
         # 修改2：更换entrypoint
         command: ["/bin/sh", "-c"]
-        args: >
-          source ~/.bashrc && python3 -m vllm.entrypoints.openai.api_server
-          --model /data/models/Qwen2.5-0.5B
-          --host 0.0.0.0
-          --port 8300
-          --data-parallel-size 1
-          --tensor-parallel-size 1
-          --dtype bfloat16
-          --max-model-len 4096
-          --trust_remote_code
-          --gpu_memory_utilization 0.9
-          --enforce-eager
-          --block_size 128
-          --served-model-name qwen
-          --distributed-executor-backend mp
-          --max-num-batched-tokens 20000
+        args:
+        - |-
+          source ~/.bashrc &&
+          python3 -m vllm.entrypoints.openai.api_server \
+          --model /data/models/Qwen2.5-0.5B \
+          --host 0.0.0.0 \
+          --port 8300 \
+          --data-parallel-size 1 \
+          --tensor-parallel-size 1 \
+          --dtype bfloat16 \
+          --max-model-len 4096 \
+          --trust_remote_code \
+          --gpu_memory_utilization 0.9 \
+          --enforce-eager \
+          --block_size 128 \
+          --served-model-name qwen \
+          --distributed-executor-backend mp \
+          --max-num-batched-tokens 20000 \
           --max-num-seqs 128
         env:
         - name: HUGGING_FACE_HUB_TOKEN
