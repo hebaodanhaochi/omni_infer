@@ -436,22 +436,28 @@ ${upstream_servers}
 
 function nginx_set_location_openai_compatible() {
     local nginx_conf_file="$1"
+    local overwrite_request_id="$2"
+    
+    local set_request_id_directive="on"
+    if [ "$overwrite_request_id" = true ]; then
+        set_request_id_directive="force"
+    fi
 
     local location_block="
         # match all API of v1
         location /v1 {
             proxy_pass http://prefill_servers;
             proxy_http_version 1.1;
-            proxy_set_header Connection "Keep-Alive";
+            proxy_set_header Connection \"Keep-Alive\";
         }
 
         # match /v1/completions and /v1/chat/completions
         location ~ ^/v1(/chat)?/completions$ {
-            set_request_id on;
+            set_request_id $set_request_id_directive;
             prefill /prefill_internal;
             proxy_pass http://decode_servers;
             proxy_http_version 1.1;
-            proxy_set_header Connection "Keep-Alive";
+            proxy_set_header Connection \"Keep-Alive\";
         }
 
         # match /prefill_internal for internal prefill subrequest
@@ -460,7 +466,7 @@ function nginx_set_location_openai_compatible() {
             rewrite /prefill_internal/(.*) /\$1 break;
             proxy_pass http://prefill_servers;
             proxy_http_version 1.1;
-            proxy_set_header Connection "Keep-Alive";
+            proxy_set_header Connection \"Keep-Alive\";
         }"
     awk -v block="$location_block" '
     BEGIN { in_server=0; brace_depth=0; inserted=0 }
@@ -799,6 +805,7 @@ function nginx_configuration() {
     local decode_lb_sdk="${10}"
     local metrics_servers_list="${11}"
     local enable_internal_metrics="${12}"
+    local overwrite_request_id="${13}"
 
     \cp -n $nginx_conf_file "$nginx_conf_file"_bak
     create_default_nginx_conf $nginx_conf_file
@@ -815,7 +822,7 @@ function nginx_configuration() {
     if [[ -n "$metrics_servers_list" ]]; then
         nginx_set_upstream $nginx_conf_file $metrics_servers_list "metrics_servers" false ""
     fi
-    nginx_set_location_openai_compatible $nginx_conf_file
+    nginx_set_location_openai_compatible $nginx_conf_file "$overwrite_request_id"
     if [[ -n "$metrics_servers_list" ]]; then
         nginx_set_location_metrics $nginx_conf_file
     fi
@@ -863,6 +870,7 @@ function nginx_configuration_refactor() {
         nginx_set_location_internal_metrics $nginx_conf_file
     fi
     nginx_set_load_modules_framework $nginx_conf_file "$enable_internal_metrics"
+
 }
 
 function rollback_nginx_config() {
@@ -915,6 +923,7 @@ decode_lb_sdk="pd_score_balance"
 prefill_max_num_seqs=16
 decode_max_num_seqs=32
 enable_internal_metrics=""
+overwrite_request_id=false
 
 print_help() {
     echo "Usage:"
@@ -937,7 +946,8 @@ print_help() {
     echo "  --decode-max-num-seqs <N>                  Decode servers' setups for max-num-seqs"
     echo "  --engine-type <string>                     Engine type: vllm or sglang. Default: \"vllm\""
     echo "  --bootstrap-port <PORT>                    Bootstrap port(s) (optional). Default: empty, one port or a list of"
-    echo "  --enable-internal-metrics [size]          Enable internal metrics with optional shared memory size (default: 128k)"
+    echo "  --enable-internal-metrics [size]           Enable internal metrics with optional shared memory size (default: 128k)"
+    echo "  --overwrite-request-id                     Force overwrite existing request IDs (default: off)"
     echo "  --dry-run,             -d                  Generate and display configuration without starting the proxy"
     echo "  --stop,                -S                  Stop global proxy"
     echo "  --rollback,            -R                  Rollback configuration when stopping"
@@ -1055,6 +1065,10 @@ while [[ $# -gt 0 ]]; do
             log_level="$2"
             shift 2
             ;;
+        --overwrite-request-id)
+            overwrite_request_id=true
+            shift 1
+            ;;
         --dry-run|-d)
             dry_run=true
             shift 1
@@ -1101,7 +1115,7 @@ function do_start() {
     # TODO: Currently only sglang is supported in the refactor implementation.
     # vllm support will be added later.
     if [ "$engine_type" = "vllm" ]; then
-        nginx_configuration "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level" "$prefill_lb_sdk" "$decode_lb_sdk" "$metrics_servers_list" "$enable_internal_metrics"
+        nginx_configuration "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level" "$prefill_lb_sdk" "$decode_lb_sdk" "$metrics_servers_list" "$enable_internal_metrics" "$overwrite_request_id"
     elif [ "$engine_type" = "sglang" ]; then
         nginx_configuration_refactor "$nginx_conf_file" "$start_core_index" "$core_num" "$listen_port" "$prefill_servers_list" "$decode_servers_list" "$log_file" "$log_level"  "$prefill_lb_sdk" "$decode_lb_sdk" "$metrics_servers_list" "$enable_internal_metrics"
     fi
