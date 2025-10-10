@@ -261,6 +261,8 @@ class AscendSamplerV1(SamplerV1):
             spec_metadata = None,
             input_ids = None,
     ) -> torch.Tensor:
+        if self.penalty_cache is None:
+            return logits
         if sampling_metadata.min_tokens:
             apply_min_token_penalties(logits,
                                       sampling_metadata.output_token_ids,
