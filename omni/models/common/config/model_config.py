@@ -6,6 +6,7 @@ import json
 import threading
 from vllm.logger import logger
 import omni.adaptors.vllm.envs as envs
+import os
 
 @dataclass
 class ModelParallelConfig:
@@ -61,6 +62,10 @@ class ModelOperatorOptConfig:
             raise ValueError(
                 "When use_omni_placement=True, omni_placement_config_path must be provided!"
             )
+        
+        if os.getenv("ENABLE_OMNI_CACHE", "0") == "1":
+            self.use_omni_cache = True
+
         # Check the dependencies of use_prefetch and prefetch_Mb
         if not self.use_prefetch:
             self.expert_gate_up_prefetch = 0
