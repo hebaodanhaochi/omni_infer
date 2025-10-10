@@ -81,17 +81,17 @@ spec:
         - name: GLOO_SOCKET_IFNAME
           value: lo
         - name: VLLM_USE_V1
-          value: 1
+          value: "1"
         - name: VLLM_WORKER_MULTIPROC_METHOD
           value: fork
         - name: VLLM_ENABLE_MC2
-          value: 0
+          value: "0"
         - name: USING_LCCL_COM
-          value: 0
+          value: "0"
         - name: VLLM_LOGGING_LEVEL
           value: DEBUG
         - name: ASCEND_RT_VISIBLE_DEVICES
-          value: 0
+          value: "0"
         ports:
         - containerPort: 8888
         resources:
