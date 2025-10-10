@@ -69,7 +69,7 @@ spec:
             "--distributed-executor-backend mp",
             "--max-num-batched-tokens 20000",
             "--max-num-seqs 128",
-            "--model /data/l00943845/model/Qwen2.5-0.5B"
+            "--model /data/models/Qwen2.5-0.5B"
         ]
         env:
         - name: HUGGING_FACE_HUB_TOKEN
