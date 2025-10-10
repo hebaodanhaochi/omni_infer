@@ -46,14 +46,30 @@ spec:
       hostIPC: true
       containers:
       - name: qwen2-5-0-5b
-        # 修改1
+        # 修改1：匹配机器镜像
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924
         securityContext:
+          # 修改点7：权限
           privileged: true
         command: ["/bin/sh", "-c"]
-        # 修改2
+        # 修改2：更换entrypoint
         args: [
-          "vllm serve /data/models/Qwen2.5-0.5B --port 8888 --trust-remote-code --enable-chunked-prefill --max_num_batched_tokens 1024"
+          "python3 -m vllm.entrypoints.openai.api_server",
+            "--host 0.0.0.0",
+            "--port 8300",
+            "--data-parallel-size 1",
+            "--tensor-parallel-size 1",
+            "--dtype bfloat16",
+            "--max-model-len 4096",
+            "--trust_remote_code",
+            "--gpu_memory_utilization 0.9",
+            "--enforce-eager",
+            "--block_size 128",
+            "--served-model-name qwen",
+            "--distributed-executor-backend mp",
+            "--max-num-batched-tokens 20000",
+            "--max-num-seqs 128",
+            "--model /data/l00943845/model/Qwen2.5-0.5B"
         ]
         env:
         - name: HUGGING_FACE_HUB_TOKEN
@@ -61,31 +77,34 @@ spec:
             secretKeyRef:
               name: hf-token-secret
               key: token
-        # 修改点4：代理
-        - name: http_proxy
-          value: "http://p_llmdevops:4A_dq%21R_@172.18.100.92:8080"
-        - name: https_proxy
-          value: "http://p_llmdevops:4A_dq%21R_@172.18.100.92:8080"
-        - name: HTTP_PROXY
-          value: "http://p_llmdevops:4A_dq%21R_@172.18.100.92:8080"
-        - name: HTTPS_PROXY
-          value: "http://p_llmdevops:4A_dq%21R_@172.18.100.92:8080"
-        - name: no_proxy
-          value: "localhost,127.0.0.1,.cluster.local"
-        - name: NO_PROXY
-          value: "localhost,127.0.0.1,.cluster.local"
+        # 修改点4：环境变量
+        - name: GLOO_SOCKET_IFNAME
+          value: lo
+        - name: VLLM_USE_V1
+          value: 1
+        - name: VLLM_WORKER_MULTIPROC_METHOD
+          value: fork
+        - name: VLLM_ENABLE_MC2
+          value: 0
+        - name: USING_LCCL_COM
+          value: 0
+        - name: VLLM_LOGGING_LEVEL
+          value: DEBUG
+        - name: ASCEND_RT_VISIBLE_DEVICES
+          value: 0
         ports:
         - containerPort: 8888
         resources:
           limits:
             cpu: "10"
             memory: 20G
-            # 修改点3
+            # 修改点3：NPU资源
             huawei.com/Ascend910: "1"
           requests:
             cpu: "6"
             memory: 6G
             huawei.com/Ascend910: "1"
+        # 修改点6：挂载必要卷
         volumeMounts:
         - name: shm
           mountPath: /dev/shm
