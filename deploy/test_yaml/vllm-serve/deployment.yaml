@@ -110,7 +110,7 @@ spec:
           mountPath: /dev/shm
         - name: model-data
           mountPath: /data/models  # 模型数据挂载到容器内的 /data/models 目录
-          readOnly: false
+          readOnly: true
         - name: device-davinci-manager
           mountPath: /dev/davinci_manager
           readOnly: false
