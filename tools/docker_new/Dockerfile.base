@@ -104,6 +104,13 @@ RUN cd /workspace/copy_data && \
     else \
         echo "NNAL package not found, skipping installation."; \
     fi && \
-    echo "source /usr/local/Ascend/driver/bin/setenv.bash" >> ~/.bashrc && \
+    if [ -f /usr/local/Ascend/driver/bin/setenv.bash ]; then \
+        echo 'source /usr/local/Ascend/driver/bin/setenv.bash' >> ~/.bashrc; \
+    else \
+        DRIVER_LIB_PATH="/usr/local/Ascend/driver/lib64/driver" && \
+        TOOLKIT_RUNTIME_LIB_PATH="/usr/local/Ascend/ascend-toolkit/latest/runtime/lib64/stub" && \
+        echo 'export LD_LIBRARY_PATH=$DRIVER_LIB_PATH:$LD_LIBRARY_PATH:$TOOLKIT_RUNTIME_LIB_PATH/' >> ~/.bashrc; \
+    fi && \
+
     rm -rf /workspace/copy_data
 #################### CANN Pytorch IMAGE ####################
