@@ -13,7 +13,7 @@ from vllm.v1.kv_cache_interface import KVCacheConfig, AttentionSpec
 from vllm.v1.utils import bind_kv_cache
 from omni.adaptors.vllm.worker.npu_model_runner import NPUModelRunner
 from vllm.model_executor.models.utils import extract_layer_index
-from omni.models.common.layers.attention.backend.attention import AscendAttentionState
+from omni.layers.attention.backend.attention import AscendAttentionState
 
 
 logger = init_logger("vllm.v1.omni")
