@@ -6,9 +6,19 @@ Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
 <+>UTF-8
 ===================================================================
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
---- a/vllm/v1/core/sched/scheduler.py	(revision abdc02ec274377fde5d2f00d5c84f097345262c2)
-+++ b/vllm/v1/core/sched/scheduler.py	(date 1756726212465)
-@@ -793,6 +793,12 @@
+index 576c8e477..ff668a8d0 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -26,7 +26,7 @@ from vllm.v1.core.sched.output import (CachedRequestData, NewRequestData,
+                                        SchedulerOutput)
+ from vllm.v1.core.sched.utils import check_stop, add_token_and_check_stop
+ from vllm.v1.engine import (EngineCoreEventType, EngineCoreOutput,
+-                            EngineCoreOutputs)
++                            EngineCoreOutputs, FinishReason)
+ from vllm.v1.kv_cache_interface import KVCacheConfig
+ from vllm.v1.metrics.stats import SchedulerStats
+ from vllm.v1.outputs import ModelRunnerOutput
+@@ -852,6 +852,12 @@ class Scheduler(SchedulerInterface):
              if stopped:
                  kv_transfer_params = self._free_request(request)
                  del new_token_ids[num_new:]  # Trim new tokens if needed.
@@ -21,7 +31,7 @@ diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
 
              # Extract sample logprobs if needed.
              if request.sampling_params.logprobs is not None and logprobs:
-@@ -840,8 +846,10 @@
+@@ -899,8 +905,10 @@ class Scheduler(SchedulerInterface):
                  # Invariant: EngineCore returns no partial prefill outputs.
                  assert not prompt_logprobs_tensors
 
@@ -33,7 +43,7 @@ diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
 
          # P/D: update state for finished KV Transfers.
          self._update_from_kv_xfer_finished(model_runner_output)
-@@ -1044,3 +1052,29 @@
+@@ -1107,3 +1115,29 @@ class Scheduler(SchedulerInterface):
              logger.debug("Finished sending KV transfer for request %s", req_id)
              if req_id in self.requests:
                  self._free_blocks(self.requests[req_id])
@@ -58,7 +68,7 @@ diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
 +                EngineCoreOutput(
 +                    request_id=req_id,
 +                    new_token_ids=[0],
-+                    finish_reason=request.get_finished_reason(),
++                    finish_reason=FinishReason.ABORT,
 +                    stop_reason=request.stop_reason,
 +                )
 +            )
