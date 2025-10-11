@@ -1,0 +1,152 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: "qwen2-5-0-5b"
+  namespace: {{ .Release.Namespace | default "default" }}
+  labels:
+    {{- include "omniinfer.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- include "omniinfer.strategy" . | nindent 2 }}
+  selector:                                                                                                                          
+    matchLabels:
+      app: "qwen2-5-0-5b"
+  progressDeadlineSeconds: 1200
+  template:
+    metadata:
+      labels:
+        app: "qwen2-5-0-5b"
+    spec:
+      {{- if .Values.schedulerName }}
+      schedulerName: {{ .Values.schedulerName }}
+      {{- end }}
+      volumes:
+      # vLLM needs to access the host's shared memory for tensor parallel inference.
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: "8Gi"
+      # 模型数据卷
+      - name: model-data
+        persistentVolumeClaim:
+          claimName: model-pvc
+      - name: device-davinci-manager
+        hostPath:
+          path: /dev/davinci_manager
+          type: CharDevice
+      - name: npu-driver
+        hostPath:
+          path: /usr/local/Ascend/driver
+          type: Directory
+      - name: npu-smi
+        hostPath:
+          path: /usr/local/sbin/npu-smi
+          type: File
+      - name: dcmi
+        hostPath:
+          path: /usr/local/dcmi
+          type: Directory
+      hostNetwork: true
+      hostIPC: true
+      containers:
+        - name: "qwen2-5-0-5b"
+          image: "{{ required "Required value 'image.repository' must be defined !" .Values.image.repository }}:{{ required "Required value 'image.tag' must be defined !" .Values.image.tag }}"
+          {{- if .Values.image.securityContext }}
+          securityContext:
+            {{- with .Values.image.securityContext }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- else if .Values.securityContext }}
+          securityContext:
+            {{- with .Values.securityContext }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          {{- if .Values.image.command }}
+          command: {{- with .Values.image.command }}
+            {{- toYaml . | nindent 10 }}
+            {{- end }}
+          {{- end }}
+          {{- if .Values.image.args }}
+          args:
+            {{- toYaml .Values.image.args | nindent 10 }}
+          {{- else if .Values.image.command }}
+          # Using command with args defined in values
+          {{- end }}
+          imagePullPolicy: IfNotPresent
+          {{- if .Values.env }}
+          env:
+            {{- include "omniinfer.environment" . | nindent 10 }}
+          {{- else }}
+          env: []
+          {{- end }}
+          {{- if or .Values.externalConfigs .Values.configs .Values.secrets }}
+          envFrom:
+            {{- if .Values.configs }}
+            - configMapRef:
+                name: "{{ .Release.Name }}-configs"
+            {{- end }}
+            {{- if .Values.secrets}}
+            - secretRef:
+                name: "{{ .Release.Name }}-secrets"
+            {{- end }}
+            {{- include "omniinfer.externalConfigs" . | nindent 12 }}
+          {{- end }}          
+          ports:
+            - name: {{ include "omniinfer.container-port-name" . }}
+              containerPort: {{ include "omniinfer.container-port" . }}
+            {{- include "omniinfer.extraPorts" . | nindent 12 }}
+          {{- include "omniinfer.probes" . | indent 10 }}
+          resources: {{- include "omniinfer.resources" . | nindent 12 }}
+          volumeMounts:
+          - name: shm
+            mountPath: /dev/shm
+          - name: model-data
+            mountPath: /data/models  # 模型数据挂载到容器内的 /data/models 目录
+            readOnly: true
+          - name: device-davinci-manager
+            mountPath: /dev/davinci_manager
+            readOnly: false
+          - name: npu-driver
+            mountPath: /usr/local/Ascend/driver
+            readOnly: true
+          - name: npu-smi
+            mountPath: /usr/local/sbin/npu-smi
+            readOnly: true
+          - name: dcmi
+            mountPath: /usr/local/dcmi
+            readOnly: true
+
+        {{- with .Values.extraContainers }}
+        {{ toYaml . | nindent 8 }}
+        {{- end }}
+
+      {{-   if .Values.extraInit  }}
+      initContainers:
+      - name: wait-download-model
+        image: {{ include "omniinfer.extraInitImage" . }}
+        command: 
+          - /bin/bash
+        args:
+          - -eucx
+          - while aws --endpoint-url $S3_ENDPOINT_URL s3 sync --dryrun s3://$S3_BUCKET_NAME/$S3_PATH /data | grep -q download; do sleep 10; done
+        env: {{- include "omniinfer.extraInitEnv" . | nindent 10 }}
+        resources:
+          requests:
+            cpu: 200m
+            memory: 1Gi
+          limits:
+            cpu: 500m
+            memory: 2Gi
+        volumeMounts:
+        - name: {{ .Release.Name }}-storage
+          mountPath: /data
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

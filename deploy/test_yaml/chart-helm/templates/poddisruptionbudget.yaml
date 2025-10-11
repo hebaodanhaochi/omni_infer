@@ -1,0 +1,12 @@
+{{- if .Values.maxUnavailablePodDisruptionBudget }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: "{{ .Release.Name }}-pdb"
+  namespace: {{ .Release.Namespace | default "default" }}
+spec:
+  maxUnavailable: {{ .Values.maxUnavailablePodDisruptionBudget }}
+  selector:
+    matchLabels:
+      {{- include "omniinfer.labels" . | nindent 6 }}
+{{- end }}

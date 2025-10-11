@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: model-pv
+  namespace: {{ .Release.Namespace | default "default" }}
+spec:
+  capacity:
+    storage: {{ .Values.extraInit.pvcStorage | default "100Gi" }}  # 根据实际模型大小调整
+  accessModes:
+    - ReadOnlyMany # 在生产环境中应谨慎使用，考虑设置为只读
+  persistentVolumeReclaimPolicy: Retain
+  local: # Kubernetes 提供了 ​​Local PV(Persistent Volume)​​ 概念，与特定节点绑定的本地存储
+    path: /data/l00943845/model/
+  volumeMode: Filesystem
+  nodeAffinity: # 指定节点的local path路径，便于验证
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - arm-k8s-910b-worker1

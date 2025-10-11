@@ -1,0 +1,6 @@
+{{- range .Values.customObjects }}
+---
+{{- with . }}
+{{- . | toYaml }}
+{{- end }}
+{{- end }}
