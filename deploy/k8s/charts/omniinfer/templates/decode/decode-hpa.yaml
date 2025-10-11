@@ -1,0 +1,50 @@
+{{- if and .Values.decode.enabled .Values.decode.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "omniinfer.fullname" . }}-decode
+  labels:
+    {{- include "omniinfer.labels" . | nindent 4 }}
+    component: decode
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "omniinfer.fullname" . }}-decode
+  minReplicas: {{ .Values.decode.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.decode.autoscaling.maxReplicas }}
+  metrics:
+    {{- if .Values.decode.autoscaling.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.decode.autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if .Values.decode.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.decode.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: {{ .Values.decode.autoscaling.behavior.scaleDown.stabilizationWindowSeconds | default 300 }}
+      policies:
+      {{- range .Values.decode.autoscaling.behavior.scaleDown.policies }}
+      - type: {{ .type }}
+        value: {{ .value }}
+        periodSeconds: {{ .periodSeconds }}
+      {{- end }}
+    scaleUp:
+      stabilizationWindowSeconds: {{ .Values.decode.autoscaling.behavior.scaleUp.stabilizationWindowSeconds | default 60 }}
+      policies:
+      {{- range .Values.decode.autoscaling.behavior.scaleUp.policies }}
+      - type: {{ .type }}
+        value: {{ .value }}
+        periodSeconds: {{ .periodSeconds }}
+      {{- end }}
+{{- end }}

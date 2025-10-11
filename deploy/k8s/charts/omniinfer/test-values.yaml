@@ -1,0 +1,160 @@
+# 测试配置文件，用于验证OmniInfer Helm Chart
+# 这个配置文件模拟了deploy/test_yaml/vllm-serve下的yaml部署文件
+
+# 安全上下文配置
+podSecurityContext:
+  runAsNonRoot: false  # 需要特权访问NPU设备
+  fsGroup: 2000
+
+securityContext:
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: false
+  runAsNonRoot: false
+  runAsUser: 0  # 需要root权限访问NPU设备
+  runAsGroup: 0
+
+# Image configuration - 使用与yaml部署文件相同镜像
+image:
+  repository: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm
+  tag: "release_v0.5.0_20250924"
+  pullPolicy: IfNotPresent
+
+# Model configuration
+model:
+  path: "/data/models/Qwen2.5-0.5B"
+  name: "qwen"
+
+# Pre-fill service configuration
+prefill:
+  enabled: true
+  replicas: 1
+  hostNetwork: true  # 使用hostNetwork以确保NPU通信
+  hostIPC: true
+  resources:
+    limits:
+      cpu: "10"
+      memory: "20Gi"
+      huawei.com/ascend910: "1"
+    requests:
+      cpu: "6"
+      memory: "6Gi"
+      huawei.com/ascend910: "1"
+  env:
+    - name: GLOO_SOCKET_IFNAME
+      value: "lo"
+    - name: VLLM_USE_V1
+      value: "1"
+    - name: VLLM_WORKER_MULTIPROC_METHOD
+      value: "fork"
+    - name: VLLM_ENABLE_MC2
+      value: "0"
+    - name: USING_LCCL_COM
+      value: "0"
+    - name: VLLM_LOGGING_LEVEL
+      value: "DEBUG"
+    - name: ASCEND_RT_VISIBLE_DEVICES
+      value: "0"
+    - name: http_proxy
+      value: ""
+    - name: https_proxy
+      value: ""
+    - name: HTTP_PROXY
+      value: ""
+    - name: HTTPS_PROXY
+      value: ""
+    - name: no_proxy
+      value: "localhost,127.0.0.1,.cluster.local"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,.cluster.local"
+  service:
+    type: ClusterIP
+    port: 8888
+  readinessProbe:
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  livenessProbe:
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 10
+    failureThreshold: 3
+  autoscaling:
+    enabled: false
+  args:
+    - "--host"
+    - "0.0.0.0"
+    - "--port"
+    - "8888"
+    - "--model"
+    - "/data/models/Qwen2.5-0.5B"
+    - "--tensor-parallel-size"
+    - "1"
+    - "--dtype"
+    - "bfloat16"
+    - "--max-model-len"
+    - "4096"
+    - "--trust_remote_code"
+    - "--gpu_memory_utilization"
+    - "0.9"
+    - "--enforce-eager"
+    - "--block_size"
+    - "128"
+    - "--served-model-name"
+    - "qwen"
+    - "--distributed-executor-backend"
+    - "mp"
+    - "--max-num-batched-tokens"
+    - "20000"
+    - "--max-num-seqs"
+    - "128"
+
+# Decode service configuration (在yaml中没有，但Helm Chart中需要)
+decode:
+  enabled: false  # 在测试配置中禁用，因为yaml部署只包含一个服务
+
+# Global Proxy configuration
+proxy:
+  enabled: false  # 在此测试配置中禁用
+  replicas: 1
+  resources:
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 8888
+
+# Network and communication
+network:
+  # PD communication port
+  masterPort: 8080
+  # API server port
+  apiPort: 8888
+
+# Node selectors and tolerations for NPU nodes (参考yaml部署文件)
+nodeSelector:
+  kubernetes.io/hostname: arm-k8s-910b-worker1
+  node-role.kubernetes.io/worker: 910B-worker
+  accelerator-type: module-910b-8
+
+tolerations:
+  - key: "npu"
+    operator: "Equal"
+    value: "available"
+    effect: "NoSchedule"
+
+# Persistence configuration
+persistence:
+  enabled: true
+  size: 100Gi
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  existingClaim: model-pvc

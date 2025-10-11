@@ -47,6 +47,11 @@ spec:
               value: {{ .Values.model.path | quote }}
             - name: MODEL_NAME
               value: {{ .Values.model.name | quote }}
+          envFrom:
+          {{- if .Values.hfToken }}
+            - secretRef:
+                name: {{ include "omniinfer.fullname" . }}-hf-token
+          {{- end }}
           ports:
             - containerPort: {{ .Values.decode.service.port }}
               name: api
@@ -59,6 +64,20 @@ spec:
               mountPath: {{ .Values.model.path }}
             - name: shared-data
               mountPath: /tmp/shared
+            - name: device-davinci-manager
+              mountPath: /dev/davinci_manager
+              readOnly: false
+            - name: npu-driver
+              mountPath: /usr/local/Ascend/driver
+              readOnly: true
+            - name: npu-smi
+              mountPath: /usr/local/sbin/npu-smi
+              readOnly: true
+            - name: dcmi
+              mountPath: /usr/local/dcmi
+              readOnly: true
+            - name: shm
+              mountPath: /dev/shm
           lifecycle:
             postStart:
               exec:
@@ -68,6 +87,22 @@ spec:
                   - |
                     # 初始化解码服务
                     echo "Decode service starting..."
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: api
+            initialDelaySeconds: {{ .Values.decode.readinessProbe.initialDelaySeconds | default 20 }}
+            periodSeconds: {{ .Values.decode.readinessProbe.periodSeconds | default 10 }}
+            timeoutSeconds: {{ .Values.decode.readinessProbe.timeoutSeconds | default 5 }}
+            failureThreshold: {{ .Values.decode.readinessProbe.failureThreshold | default 3 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: api
+            initialDelaySeconds: {{ .Values.decode.livenessProbe.initialDelaySeconds | default 60 }}
+            periodSeconds: {{ .Values.decode.livenessProbe.periodSeconds | default 30 }}
+            timeoutSeconds: {{ .Values.decode.livenessProbe.timeoutSeconds | default 10 }}
+            failureThreshold: {{ .Values.decode.livenessProbe.failureThreshold | default 3 }}
       volumes:
         - name: models
           {{- if .Values.persistence.enabled }}
@@ -78,6 +113,28 @@ spec:
           {{- end }}
         - name: shared-data
           emptyDir: {}
+        - name: device-davinci-manager
+          hostPath:
+            path: /dev/davinci_manager
+            type: CharDevice
+        - name: npu-driver
+          hostPath:
+            path: /usr/local/Ascend/driver
+            type: Directory
+        - name: npu-smi
+          hostPath:
+            path: /usr/local/sbin/npu-smi
+            type: File
+        - name: dcmi
+          hostPath:
+            path: /usr/local/dcmi
+            type: Directory
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: "8Gi"
+      hostNetwork: {{ .Values.decode.hostNetwork | default false }}
+      hostIPC: {{ .Values.decode.hostIPC | default true }}
       nodeSelector:
         {{- toYaml .Values.nodeSelector | nindent 8 }}
       tolerations:

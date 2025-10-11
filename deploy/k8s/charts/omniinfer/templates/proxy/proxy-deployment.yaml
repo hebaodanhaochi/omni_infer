@@ -47,11 +47,11 @@ spec:
                   default_type  application/octet-stream;
                   
                   upstream prefill_backend {
-                      server {{ include \"omniinfer.fullname\" . }}-prefill:{{ .Values.prefill.service.port }};
+                      server {{ include \"omniinfer.fullname\" . }}-prefill.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.prefill.service.port }};
                   }
                   
                   upstream decode_backend {
-                      server {{ include \"omniinfer.fullname\" . }}-decode:{{ .Values.decode.service.port }};
+                      server {{ include \"omniinfer.fullname\" . }}-decode.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.decode.service.port }};
                   }
                   
                   server {
@@ -73,6 +73,14 @@ spec:
                           proxy_set_header X-Forwarded-Proto $scheme;
                       }
                       
+                      location /v1/models {
+                          proxy_pass http://prefill_backend;
+                          proxy_set_header Host $host;
+                          proxy_set_header X-Real-IP $remote_addr;
+                          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                          proxy_set_header X-Forwarded-Proto $scheme;
+                      }
+                      
                       # 健康检查端点
                       location /health {
                           access_log off;
@@ -87,6 +95,22 @@ spec:
           volumeMounts:
             - name: nginx-conf
               mountPath: /etc/nginx/conf
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: api
+            initialDelaySeconds: {{ .Values.proxy.readinessProbe.initialDelaySeconds | default 5 }}
+            periodSeconds: {{ .Values.proxy.readinessProbe.periodSeconds | default 5 }}
+            timeoutSeconds: {{ .Values.proxy.readinessProbe.timeoutSeconds | default 3 }}
+            failureThreshold: {{ .Values.proxy.readinessProbe.failureThreshold | default 3 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: api
+            initialDelaySeconds: {{ .Values.proxy.livenessProbe.initialDelaySeconds | default 15 }}
+            periodSeconds: {{ .Values.proxy.livenessProbe.periodSeconds | default 10 }}
+            timeoutSeconds: {{ .Values.proxy.livenessProbe.timeoutSeconds | default 5 }}
+            failureThreshold: {{ .Values.proxy.livenessProbe.failureThreshold | default 3 }}
           lifecycle:
             postStart:
               exec:
