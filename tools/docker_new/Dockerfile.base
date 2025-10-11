@@ -43,9 +43,11 @@ RUN echo "/workspace/soft/python3.11.12/lib" > /etc/ld.so.conf.d/python3.11.conf
     export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     yum -y install zeromq findutils && \
+    python -m pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --upgrade pip==25.1.1 && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir --upgrade \
         setuptools requests wheel && \
     pip cache purge && \
+    echo 'export PATH=/workspace/soft/python3.11.12/bin:$PATH' >> ~/.bashrc && \
     echo "export PYTHONPATH=/workspace/soft/python3.11.12/lib/python3.11/site-packages/:$PYTHONPATH" >> ~/.bashrc;
 #################### BASE IMAGE ####################
 
