@@ -47,7 +47,7 @@ spec:
       containers:
       - name: qwen2-5-0-5b
         # 修改1：匹配机器镜像
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         securityContext:
           # 修改点7：权限
           privileged: true
@@ -126,6 +126,6 @@ spec:
           readOnly: true
       # 修改点5: 添加亲和性配置
       nodeSelector:
-        kubernetes.io/hostname: arm-k8s-910b-worker1 # 限制在用这个节点上验证
-        node-role.kubernetes.io/worker: 910B-worker
-        accelerator-type: module-910b-8
+        kubernetes.io/hostname: arm-k8s-910c-worker33 # 限制在用这个节点上验证
+        node-role.kubernetes.io/worker: 910C-worker
+        accelerator-type: module-910c-16

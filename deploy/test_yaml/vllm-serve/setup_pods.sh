@@ -1,8 +1,11 @@
-kubectl apply -f hf_token.yaml
-kubectl apply -f model_pv.yaml
-kubectl apply -f model_pvc.yaml
-kubectl apply -f deployment.yaml
-kubectl apply -f service.yaml
+#!/bin/bash
+BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+kubectl apply -f ${BASE_DIR}/hf_token.yaml
+kubectl apply -f ${BASE_DIR}/model_pv.yaml
+kubectl apply -f ${BASE_DIR}/model_pvc.yaml
+kubectl apply -f ${BASE_DIR}/deployment.yaml
+kubectl apply -f ${BASE_DIR}/service.yaml
 
 # 访问svc推理服务：
 # $ kubectl get svc
