@@ -52,6 +52,8 @@ ENTRYPOINT ["bash"]
 FROM ${BASE_IMAGE} AS user_image
 COPY --from=whl_builder /workspace/omniinfer/build/dist /workspace/dist
 COPY --from=whl_builder /workspace/omniinfer/build/lib /workspace/dist/lib
+# TODO: Temporarily added source code
+COPY --from=whl_builder /workspace/omniinfer /workspace/omniinfer/
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
@@ -59,10 +61,11 @@ ARG PIP_TRUSTED_HOST
 # Install nessary pip packages for runtime
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
+    yum -y groupinstall "Development Tools" && \
     yum install -y /workspace/dist/omni-proxy*.rpm && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
         decorator==5.2.1 absl-py==2.3.1 ml-dtypes==0.5.1 \
-        scipy==1.16.0 tornado==6.5.1 dataflow==0.11.1 sympy==1.13.1 && \
+        scipy==1.16.0 tornado==6.5.1 dataflow==0.11.1 sympy==1.13.1 pytz && \
     pip uninstall -y vllm omni_infer omni_placement && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} /workspace/dist/vllm*.whl /workspace/dist/omni_infer*.whl && \
     pip cache purge && \
