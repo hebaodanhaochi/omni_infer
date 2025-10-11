@@ -52,8 +52,10 @@ ENTRYPOINT ["bash"]
 FROM ${BASE_IMAGE} AS user_image
 COPY --from=whl_builder /workspace/omniinfer/build/dist /workspace/dist
 COPY --from=whl_builder /workspace/omniinfer/build/lib /workspace/dist/lib
-# TODO: Temporarily added source code
-COPY --from=whl_builder /workspace/omniinfer /workspace/omniinfer/
+COPY --from=whl_builder /workspace/omniinfer/tools/scripts /workspace/omniinfer/tools/scripts/
+COPY --from=whl_builder /workspace/omniinfer/omni/accelerators/sched /workspace/omniinfer/omni/accelerators/sched/
+#TODO: Temporarily added source code
+#COPY --from=whl_builder /workspace/omniinfer /workspace/omniinfer/
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST
