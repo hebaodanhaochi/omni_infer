@@ -27,3 +27,4 @@ git apply --whitespace=nowarn $PATCH_ROOT/vllm_tool_call_adapt.patch
 git apply --whitespace=nowarn $PATCH_ROOT/params_check.patch
 git apply --whitespace=nowarn $PATCH_ROOT/parameter_check.patch
 git apply --whitespace=nowarn $PATCH_ROOT/adapt_dsv31_fc_and_rc.patch
+git apply --whitespace=nowarn $PATCH_ROOT/pd_num_cached_tokens.patch
