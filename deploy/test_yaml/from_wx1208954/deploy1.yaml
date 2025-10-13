@@ -1,7 +1,9 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: t00574156-test-omininfer-deploy
+  name: t00574156-test-omininfer-deploy-910c
+  annotations:
+    sp-block: "16"
 spec:
   replicas: 1
   selector:
@@ -12,10 +14,10 @@ spec:
       labels:
         app: myapp
     spec:
-      schedulerName: volcano
+      # schedulerName: volcano
       containers:
       - name: my-container
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm:release_v0.5.0_20250924 # 镜像里有omniinfer源码，单POD进去执行命令
+        image: 7.242.107.44:8443/omniai_omniinfer_dev/omni_infer-a3-arm:master-202508290853-debug # 镜像里有omniinfer源码，单POD进去执行命令
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 22
@@ -24,9 +26,9 @@ spec:
           name: http
         resources:
           requests:
-            huawei.com/Ascend910: 1
+            huawei.com/Ascend910: 16 # 910C要设置整机就是所有卡才行，单卡改成对应卡数，要是2的倍数才行
           limits:
-            huawei.com/Ascend910: 1
+            huawei.com/Ascend910: 16
         env:
         - name: USERNAME
           value: root
@@ -71,9 +73,9 @@ spec:
           path: /usr/local/dcmi
           type: Directory
       nodeSelector:
-        kubernetes.io/hostname: arm-k8s-910b-worker1 # a2-arm 指定该节点
-        node-role.kubernetes.io/worker: 910B-worker
-        accelerator-type: module-910b-8
+        kubernetes.io/hostname: arm-k8s-910c-worker33 # a3-arm 指定该节点进行验证
+        node-role.kubernetes.io/worker: 910C-worker
+        accelerator-type: module-910c-16
 ---
 apiVersion: v1
 kind: Service

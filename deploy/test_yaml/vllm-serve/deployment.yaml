@@ -5,6 +5,8 @@ metadata:
   namespace: default
   labels:
     app: qwen2-5-0-5b
+  annotations:
+    sp-block: "2" # 非整机的卡数支持1、2、4、6、8、10、12、14、16，即外部传参和910B保持一致都是1到8，内部乘2即可，sp-block的值和requests、limits保持一致
 spec:
   replicas: 1
   selector:
@@ -47,7 +49,8 @@ spec:
       containers:
       - name: qwen2-5-0-5b
         # 修改1：匹配机器镜像
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        image: 7.242.107.44:8443/omniai_omniinfer_dev/omni_infer-a3-arm:master-202508290853-debug
+        # image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         securityContext:
           # 修改点7：权限
           privileged: true
@@ -100,11 +103,11 @@ spec:
             cpu: "10"
             memory: 20G
             # 修改点3：NPU资源
-            huawei.com/Ascend910: "1"
+            huawei.com/Ascend910: "2"
           requests:
             cpu: "6"
             memory: 6G
-            huawei.com/Ascend910: "1"
+            huawei.com/Ascend910: "2"
         # 修改点6：挂载必要卷
         volumeMounts:
         - name: shm
