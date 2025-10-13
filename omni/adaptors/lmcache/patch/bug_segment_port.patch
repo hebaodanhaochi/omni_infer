@@ -1,9 +1,9 @@
 diff --git a/mooncake-store/src/pybind_client.cpp b/mooncake-store/src/pybind_client.cpp
-index 2326c55..916e9f0 100644
+index 86a1a3f..77d33f1 100644
 --- a/mooncake-store/src/pybind_client.cpp
 +++ b/mooncake-store/src/pybind_client.cpp
-@@ -89,6 +89,70 @@ PyClient::~PyClient() {
-     ResourceTracker::getInstance().unregisterInstance(this);
+@@ -150,6 +150,70 @@ std::shared_ptr<PyClient> PyClient::create() {
+     return sp;
  }
 
 +/*
@@ -73,7 +73,7 @@ index 2326c55..916e9f0 100644
  tl::expected<void, ErrorCode> PyClient::setup_internal(
      const std::string &local_hostname, const std::string &metadata_server,
      size_t global_segment_size, size_t local_buffer_size,
-@@ -100,9 +164,8 @@ tl::expected<void, ErrorCode> PyClient::setup_internal(
+@@ -161,9 +225,8 @@ tl::expected<void, ErrorCode> PyClient::setup_internal(
      std::string hostname = local_hostname;
      size_t colon_pos = hostname.find(":");
      if (colon_pos == std::string::npos) {

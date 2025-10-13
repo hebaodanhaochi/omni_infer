@@ -1,13 +1,14 @@
 diff --git a/mooncake-store/CMakeLists.txt b/mooncake-store/CMakeLists.txt
-index 8483085..daf78b7 100644
+index 5b2db99..0ff853f 100644
 --- a/mooncake-store/CMakeLists.txt
 +++ b/mooncake-store/CMakeLists.txt
-@@ -20,5 +20,4 @@ include_directories(
-
- # Add subdirectories
+@@ -22,6 +22,5 @@ include_directories(
  add_subdirectory(src)
--add_subdirectory(tests)
- add_subdirectory(benchmarks)
+
+ if (BUILD_UNIT_TESTS)
+-    add_subdirectory(tests)
+     add_subdirectory(benchmarks)
+ endif()
 \ No newline at end of file
 diff --git a/mooncake-store/src/master_client.cpp b/mooncake-store/src/master_client.cpp
 index 5c058f7..202716c 100644

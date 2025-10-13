@@ -369,7 +369,7 @@
       {
         "metadata_server": "etcd://{{ ETCD_IP }}:{{ ETCD_PORT }}",
         "local_hostname": "{{ HOST_IP }}",
-        "protocol": "tcp",
+        "protocol": "ascend",
         "transfer_timeout": 60,
         "global_segment_size": 17179869184,
         "master_server_address": "{{ MOONCAKE_MASTER_IP }}:{{ MOONCAKE_MASTER_PORT }}"
