@@ -116,7 +116,7 @@ class PostDrafter(EagleProposer):
                 **kwargs,
     ):
         input_ids = self.input_ids[:num_tokens]
-        if model_exetra_config.operator_opt_config.use_omni_cache:
+        if model_extra_config.operator_opt_config.use_omni_cache:
             kv_cache_flag = attn_metadata
         else:
             kv_cache_flag = kv_caches

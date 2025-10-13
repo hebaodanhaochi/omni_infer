@@ -521,9 +521,11 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
 
                 seq_qlen_group = [list(itertools.accumulate(sub_list)) for sub_list in seq_qlen_group]
                 seq_kvlen_group = [list(itertools.accumulate(sub_list)) for sub_list in seq_kvlen_group]
+                prefix_meta = None
             else:
                 seq_qlen_group = [list(itertools.accumulate(query_lens_list))]
                 seq_kvlen_group = [list(itertools.accumulate(seq_lens_list))]
+                kv_index_list = None
 
                 prefix_meta = omni_cache.get_prefill_prefix_copy_meta(
                     block_size=self.block_size,
@@ -532,6 +534,22 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                     block_tables=self.block_table.get_numpy_array()[:num_reqs],
                     attn_state=self.runner.attn_state,
                 )
+
+                omni_cache.synchronize_h2d(
+                    prefix_meta=prefix_meta,
+                    layer_idx=0,
+                )
+
+                volatile_block_table, volatile_slot_mapping = omni_cache.get_volatile_metadata(
+                    query_lens_list,
+                    seq_lens_list,
+                    graph_pad_size,
+                    PAD_SLOT_ID,
+                    slot_mapping,
+                )
+                if volatile_block_table is not None:
+                    block_table = volatile_block_table[:num_reqs]
+                    slot_mapping = volatile_slot_mapping
 
             positions = input_positions[tokens_start:]
 

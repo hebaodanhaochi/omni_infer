@@ -74,7 +74,7 @@ def apply_omni_attn_patch(enable=False, is_kv_consumer=True, config=None):
         scheduler.KVCacheBlocks = OmniKVCacheBlocks
         scheduler.KVCacheManager = OmniKVCacheManager
 
-def apply_omni_attn_patch(enable=False, is_kv_consumer=True):
+def apply_omni_cache_patch(enable=False, is_kv_consumer=True):
     if not enable:
         return
     if is_kv_consumer:

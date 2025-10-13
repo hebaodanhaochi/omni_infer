@@ -1013,7 +1013,6 @@ class NPUModelRunner(GPUModelRunner):
             omni_cache.MEMMAP_PATH,
             omni_cache.dtype,
             block_len_dtype=omni_cache.block_len_dtype,
-            start_offset=omni_cache.dp_offset,
             omni_cache=omni_cache
         )
 

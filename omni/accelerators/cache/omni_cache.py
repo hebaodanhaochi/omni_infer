@@ -90,7 +90,7 @@ class BaseOmniCache(ABC):
         self.num_layers = len(kv_cache_config.kv_cache_groups[0].layer_names)
         self.block_size = attn_spec.block_size
         self.num_kv_heads = attn_spec.num_kv_heads
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             self.head_size_ratio = [512, 64, 128]
             self.head_size = attn_spec.head_size - 1
             if self.head_size != 512 + 64 + 128:
@@ -194,7 +194,7 @@ class PrefillOmniCache(BaseOmniCache):
                 pin_memory=True,
             ),
         ]
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             self.batch_buffer_cpu.append(torch.empty(
                         max_num_batched_tokens * 2,
                         self.num_nz_heads* self.head_size_ratio[2] // total_slices,
@@ -297,7 +297,7 @@ class PrefillOmniCache(BaseOmniCache):
         kv_cache_config: KVCacheConfig,
         runner: NPUModelRunner
     ) -> Optional[Tuple[torch.Tensor]]:
-        if not model_extra_config.operator_opt_config.enable_fgsa:
+        if not model_extra_config.operator_opt_config.enable_dsa:
             return None
 
         # For DSV3.2, create a volatile KV cache and block_table on device
@@ -392,7 +392,7 @@ class PrefillOmniCache(BaseOmniCache):
         orig_slot_mapping: torch.Tensor,
     ):
         self.batch_slots_cpu[:orig_slot_mapping.numel()].copy_(orig_slot_mapping, non_blocking=True)
-        if not model_extra_config.operator_opt_config.enable_fgsa:
+        if not model_extra_config.operator_opt_config.enable_dsa:
             return None, None
 
         max_num_blocks_per_req = self.volatile_table.shape[1]
@@ -446,7 +446,7 @@ class PrefillOmniCache(BaseOmniCache):
     #     if self.copy_thread and self.copy_thread.is_alive():
     #         # wait for the buffer->host operation called last time (i.e., in the last layer)
     #         self.copy_thread.join()
-    #     if model_extra_config.operator_opt_config.enable_fgsa:
+    #     if model_extra_config.operator_opt_config.enable_dsa:
     #         kv_a, k_pe, k_indexer = kv_states
     #     else:
     #         kv_a, k_pe = kv_states
@@ -458,7 +458,7 @@ class PrefillOmniCache(BaseOmniCache):
     #     num_tokens = kv_a.shape[0]
 
     #     total_head_slices = sum(self.head_size_ratio)
-    #     if model_extra_config.operator_opt_config.enable_fgsa:
+    #     if model_extra_config.operator_opt_config.enable_dsa:
     #         self.local_head_size_kvi = [self.local_head_size * self.head_size_ratio[0] // total_head_slices,
     #                                     self.local_head_size * self.head_size_ratio[1] // total_head_slices,
     #                                     self.local_head_size * self.head_size_ratio[2] // total_head_slices]
@@ -483,7 +483,7 @@ class PrefillOmniCache(BaseOmniCache):
     #              # (T, 36, 16) for DSV3 and (T, 44, 16) for DSV3.2
     #         )
     #         self.batch_buffer_cpu[1][:num_tokens,:,self.tp_local_rank].copy_(k_pe[..., slices[1]].squeeze(1), non_blocking=True)
-    #         if model_extra_config.operator_opt_config.enable_fgsa:
+    #         if model_extra_config.operator_opt_config.enable_dsa:
     #             k_indexer = (
     #                 k_indexer[..., self.tp_node_id*self.local_head_size_kvi[2] : (self.tp_node_id+1)*self.local_head_size_kvi[2]]
     #                 # (T, 36, 16) for DSV3 and (T, 44, 16) for DSV3.2
@@ -530,7 +530,7 @@ class PrefillOmniCache(BaseOmniCache):
         if self.copy_thread and self.copy_thread.is_alive():
             self.copy_thread.join()
 
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             kv_a, k_pe, k_indexer = kv_states
         else:
             kv_a, k_pe = kv_states
@@ -539,7 +539,7 @@ class PrefillOmniCache(BaseOmniCache):
 
         # 根据 head_size_ratio 计算各段的本地列数
         total_head_slices = sum(self.head_size_ratio)
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             self.local_head_size_kvi = [
                 self.local_head_size * self.head_size_ratio[0] // total_head_slices,
                 self.local_head_size * self.head_size_ratio[1] // total_head_slices,
@@ -581,7 +581,7 @@ class PrefillOmniCache(BaseOmniCache):
             self.batch_buffer_cpu[1][:num_tokens, :, self.tp_local_rank].copy_(k_pe_slice.squeeze(1), non_blocking=True)
 
             # 段2（k_indexer）可选
-            if model_extra_config.operator_opt_config.enable_fgsa:
+            if model_extra_config.operator_opt_config.enable_dsa:
                 node2_s = self.tp_node_id * self.local_head_size_kvi[2]
                 node2_e = (self.tp_node_id + 1) * self.local_head_size_kvi[2]
                 col2_s, col2_e = slice_ranges[2]
@@ -643,7 +643,7 @@ class DecodeOmniCache(BaseOmniCache):
             first_key_name = next(iter(self.device_cache))
             self.device = self.device_cache[first_key_name][0].device
 
-        self.enable_fgsa = model_extra_config.operator_opt_config.enable_fgsa
+        self.enable_dsa = model_extra_config.operator_opt_config.enable_dsa
 
         dp_rank = self.dp_local_rank
 
@@ -731,7 +731,7 @@ class DecodeOmniCache(BaseOmniCache):
     # @staticmethod
     def combine_after_pull(self, tensor: torch.Tensor, tp_nnodes: int):
         if tp_nnodes == 1:
-            if not self.enable_fgsa:
+            if not self.enable_dsa:
                 tensor = tensor.transpose(-2, -3).contiguous()
             return tensor
 
@@ -742,7 +742,7 @@ class DecodeOmniCache(BaseOmniCache):
                              block_size,
                              divide_or_raise(nz_heads, tp_nnodes),
                              nz_dim)
-        if self.enable_fgsa:
+        if self.enable_dsa:
             tensor = tensor.permute(0, 2, 3, 1, 4, 5).reshape(
                 num_block, num_layer, block_size, nz_heads, nz_dim,
             )
@@ -762,7 +762,7 @@ class DecodeOmniCache(BaseOmniCache):
             for layer_name in layer_indices:
                 if device_id is None:
                     device_id = self.device_cache[layer_name][0][block_id].device.index
-                if model_extra_config.operator_opt_config.enable_fgsa:
+                if model_extra_config.operator_opt_config.enable_dsa:
                     layers.append(
                         (
                             self.device_cache[layer_name][0][block_id],

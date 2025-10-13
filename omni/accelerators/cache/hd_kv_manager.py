@@ -22,7 +22,7 @@ from vllm.v1.metrics.stats import PrefixCacheStats
 from vllm.v1.request import Request
 from .kv_cache_manager import get_manager_for_kv_cache_spec, OmniKVCacheManager, OmniKVCacheBlocks
 from .omni_cache import PrefillOmniCache, DecodeOmniCache
-
+from omni.models.common.config.model_config import model_extra_config
 
 logger = init_logger("vllm.v1.omni")
 
@@ -62,7 +62,7 @@ class HostDeviceKVCacheManager(OmniKVCacheManager):
         head_size = kv_cache_spec.head_size
         dtype = kv_cache_spec.dtype
 
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             head_size -= 1
 
         if os.getenv("ROLE") == "prefill":

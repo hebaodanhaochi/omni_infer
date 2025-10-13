@@ -33,7 +33,7 @@ class KVCacheMemoryPool:
         self.element_size = 2  # bfloat16 = 2 bytes
         self.tp_world_size = get_tp_group().world_size
 
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             self.head_size_ratio = [512, 64, 128]
         else:
             self.head_size_ratio = [512, 64]
@@ -57,7 +57,7 @@ class KVCacheMemoryPool:
             raise ValueError("Unsupported shape for ram cache")
         
         # KV cache tensor shapes per block: [layers, block_size, dimension]
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             self.shapes = [
                 (*shape[:-1], shape[-1] * self.head_size_ratio[0] // self.head_total_slices),  # Nope tensor: [layers, block_size, nope_dim]
                 (*shape[:-1], shape[-1] * self.head_size_ratio[1] // self.head_total_slices),  # PE tensor: [layers, block_size, pe_dim]  
@@ -284,7 +284,7 @@ class KVCacheMemoryPool:
     
     def set_block(self, block_idx: int, tensors: List[torch.Tensor]) -> None:
         """Set key, value, metadata tensors for specified block"""
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             if len(tensors) != 3:
                 raise ValueError("Expected 3 tensors: key, value, metadata")
         else:
@@ -342,5 +342,5 @@ class KVCacheMemoryPool:
         print(f"Tensor shapes per block:")
         print(f"  Nope KV: {self.shapes[0]} (layers, block_size, nope_dim=512)")
         print(f"  PE KV: {self.shapes[1]} (layers, block_size, pe_dim=64)")
-        if model_extra_config.operator_opt_config.enable_fgsa:
+        if model_extra_config.operator_opt_config.enable_dsa:
             print(f"  Indexer: {self.shapes[2]} (layers, block_size, indexer_dim=128)")

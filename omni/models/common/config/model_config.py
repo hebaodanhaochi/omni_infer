@@ -54,6 +54,7 @@ class ModelOperatorOptConfig:
     fa_quant: bool = False
     enable_dsa: bool = False # 使能mla = Indexer + select FA
     use_omni_cache: bool = False
+    tp_nnodes: int = 1 # tp节点数
     
     max_split_token_ratio_threshold: float = 0.8 # Split hidden_states in prefill if token duplication ratio exceeds threshold, to avoid GMM OOM.
     max_split_token_count_threshold: int = 32768 # Split hidden_states in prefill if token duplication count exceeds threshold, to avoid GMM OOM.
