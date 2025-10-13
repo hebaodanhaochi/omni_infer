@@ -190,7 +190,14 @@ async def _read_ids_from_raw_request(raw_request) -> Tuple[Optional[list[int]], 
             body = json.loads(b)
         except Exception:
             return None, None
-
+    if "input_ids_b64" in body:
+        import base64, struct
+        b64_str = body["input_ids_b64"]
+        raw_bytes = base64.b64decode(b64_str)
+        num_ids = len(raw_bytes) // 8
+        input_ids = struct.unpack(f"{num_ids}q", raw_bytes)  # 'q' = int64
+        logger.info(f"get prompt_ids:{input_ids}")
+        return list(input_ids), None  # (prompt_ids, encoder_ids)
     # Accept aliases
     prompt_ids = body.get("input_ids") or body.get("prompt_token_ids")
     logger.debug(f"get prompt_ids:{prompt_ids}")
