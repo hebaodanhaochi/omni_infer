@@ -111,7 +111,8 @@ def update_container_name(node_type, node_name, container_name_prefix, yml_file_
 def parse_remaining_args(node_type, node_name, is_set, remaining_args, yml_file_path):
     """Resolve the remaining parameters."""
     if is_set:
-        sections = {'env': {}, 'args': {}, 'DOCKER_IMAGE_ID': '', 'ascend_rt_visible_devices': '', 'container_name': ''}
+        sections = {'env': {}, 'args': {}, 'DOCKER_IMAGE_ID': '', 'ascend_rt_visible_devices': '', 'container_name': '',
+                    'ansible_ssh_private_key_file': '', 'ansible_host': ''}
     else:
         sections = {'env': [], 'args': [], 'DOCKER_IMAGE_ID': '', 'ascend_rt_visible_devices': '', \
             'container_name': '', 'extra-args': [], 'additional-config': [], 'kv-transfer-config': []}
@@ -127,7 +128,7 @@ def parse_remaining_args(node_type, node_name, is_set, remaining_args, yml_file_
             seen_sections.add(remaining_args[i])
             if i + 1 >= len(remaining_args) or not remaining_args[i+1].startswith('--'):
                 raise ValueError(f"Missing value for key: '{remaining_args[i]}'")
-            elif remaining_args[i+1][2:] not in list(sections.keys())[2:5]:
+            elif remaining_args[i+1][2:] not in list(sections.keys())[2:]:
                 if is_set:
                     parse_remaining_args_for_set(arg, remaining_args, sections, i)
                     i += 3
@@ -136,7 +137,7 @@ def parse_remaining_args(node_type, node_name, is_set, remaining_args, yml_file_
                     i += 2
             else:
                 raise ValueError(f"Unexpected argument '{remaining_args[i+1]}' after (env/arg)")
-        elif remaining_args[i][2:] in list(sections.keys())[2:5]:
+        elif remaining_args[i][2:] in list(sections.keys())[2:]:
             arg = remaining_args[i]
             if arg in seen_sections:
                 raise ValueError(f"Duplicate section keyword '{arg}'")
@@ -175,31 +176,6 @@ def parse_remaining_args(node_type, node_name, is_set, remaining_args, yml_file_
                 raise ValueError(f"Unexpected key {remaining_args[i]}")
 
     return sections
-
-def check_model_path(sections, data, node_type, node_name):
-    if node_type == 'C':
-        return True
-
-    model_path_is_none = 'MODEL_PATH' in data['all']['children'][node_type]['hosts'][node_name]['env'] and \
-        (data['all']['children'][node_type]['hosts'][node_name]['env']['MODEL_PATH'] == '' or \
-        data['all']['children'][node_type]['hosts'][node_name]['env']['MODEL_PATH'] == None)
-    if 'MODEL_PATH' not in data['all']['children'][node_type]['hosts'][node_name]['env'] or model_path_is_none:
-        if 'MODEL_PATH' in sections['env']:
-            if 'deepseek' in sections['env']['MODEL_PATH'].lower() or 'qwen' in sections['env']['MODEL_PATH'].lower():
-                return True
-            else:
-                print("Error: This model is currently not supported.")
-                return False
-        else:
-            print("Error: This model is not configured.")
-            return False
-    else:
-        model_path = data['all']['children'][node_type]['hosts'][node_name]['env']['MODEL_PATH']
-        if 'deepseek' in model_path.lower() or 'qwen' in model_path.lower():
-            return True
-        else:
-            print("Error: This model is not configured or This model is currently not supported.")
-            return False
 
 def updata_dict(sections, data):
     for modify_key, modify_values in sections.items():
@@ -338,8 +314,6 @@ def delete_cfg_yml(node_type, node_name, sections, yml_file_path):
         return
 
 def modify_by_use_default_file(sections, default_cfg, data, node_type, node_name):
-    if check_model_path(sections, data, node_type, node_name) is False:
-        return False
     if 'MODEL_PATH' in sections['env']:
         if 'deepseek' in sections['env']['MODEL_PATH'].lower():
             sections_bak = default_cfg['profiles']['vllm']['deepseek'][node_type]
