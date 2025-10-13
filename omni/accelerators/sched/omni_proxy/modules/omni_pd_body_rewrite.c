@@ -42,6 +42,51 @@ static void trim_trailing_right_brace(ngx_buf_t *b)
         p--;
     }
 }
+static void encode_input_ids_base64(ngx_http_request_t *r,
+                                    int64_t *input_ids,
+                                    size_t n,
+                                    ngx_buf_t **out_buf)
+{
+    // 1. 把 int64 数组转为字节流（小端序）
+    size_t binary_len = n * sizeof(int64_t);
+    u_char *binary = ngx_palloc(r->pool, binary_len);
+    ngx_memcpy(binary, input_ids, binary_len);
+
+    // 2. Base64 编码（nginx 自带函数）
+    ngx_str_t src = {binary_len, binary};
+    ngx_str_t dst;
+    dst.len = ngx_base64_encoded_length(binary_len);
+    dst.data = ngx_palloc(r->pool, dst.len);
+    ngx_encode_base64(&dst, &src);
+
+    // 3. 构造 JSON 键值对：, "input_ids_b64": "..."
+    size_t total = 20 + dst.len + 3;  // key + 引号 + }
+    *out_buf = ngx_create_temp_buf(r->pool, total);
+    u_char *p = (*out_buf)->pos;
+    p = ngx_snprintf(p, total, ",\"input_ids_b64\":\"%V\"}", &dst);
+    (*out_buf)->last = p;
+}
+static ngx_int_t encode_input_ids_base64_2(ngx_http_request_t *r,
+                                         const int64_t *ids, size_t n,
+                                         ngx_str_t *out_b64)
+{
+    if (!ids || n == 0 || !out_b64) return NGX_ERROR;
+
+    size_t bin_len = n * sizeof(int64_t);
+    u_char *bin = ngx_palloc(r->pool, bin_len);
+    if (!bin) return NGX_ERROR;
+
+    // 直接按本机字节序拷贝（若两端需固定小端，请在这里做字节序规范化）
+    ngx_memcpy(bin, ids, bin_len);
+
+    out_b64->len = ngx_base64_encoded_length(bin_len);
+    out_b64->data = ngx_palloc(r->pool, out_b64->len);
+    if (!out_b64->data) return NGX_ERROR;
+
+    ngx_str_t src = { bin_len, bin };
+    ngx_encode_base64(out_b64, &src);
+    return NGX_OK;
+}
 void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_context_t *ctx)
 {
     // Parse prefill_response_body
@@ -192,57 +237,11 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
         ctx->req->tokenizer_req.input_ids &&
         ctx->req->tokenizer_req.input_ids_len > 0)
     {
-        while (b->last > b->pos) {
-            if (b->last[-1] == '}') {
-                b->last -= 1;
-                break;
-            }
-            b->last -= 1;
-        }
-
-        size_t n = ctx->req->tokenizer_req.input_ids_len;
-        size_t cap = 32 + n * 22 + 2;
-        b_new = ngx_create_temp_buf(r->pool, cap);
-        if (b_new == NULL)
-        {
-            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
-                          "gen decode request: failed to ngx_create_temp_buf %uz", cap);
-            ngx_http_finalize_request(r, NGX_ERROR);
-            return;
-        }
-
-        u_char *p = b_new->pos;
-        u_char *base = b_new->pos;
-
-        p = ngx_snprintf(p, cap - (p - base), ",\"input_ids\":[");
-        for (size_t i = 0; i < n; i++) {
-            p = ngx_snprintf(p, cap - (p - base), "%uz", (size_t) ctx->req->tokenizer_req.input_ids[i]);
-            if (i + 1 < n) {
-                if ((size_t)(p - base) < cap) {
-                    *p++ = ',';
-                } else {
-                    ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
-                                  "gen decode request: input_ids buffer overflow at index %uz", i);
-                    ngx_http_finalize_request(r, NGX_ERROR);
-                    return;
-                }
-            }
-        }
-        if ((size_t)(p - base) + 2 > cap) {
-            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
-                          "gen decode request: input_ids buffer too small");
-            ngx_http_finalize_request(r, NGX_ERROR);
-            return;
-        }
-        *p++ = ']';
-        *p++ = '}';
-        *p = '\0';
-
-        b_new->last = p;
-        b_new->memory = 1;
-        b_new->last_buf = 1;
-        b_new->last_in_chain = 1;
-
+        trim_trailing_right_brace(b);
+        
+        ngx_buf_t *b64_buf;
+        encode_input_ids_base64(r, ctx->req->tokenizer_req.input_ids,
+                           ctx->req->tokenizer_req.input_ids_len, &b64_buf);
         chain_new = ngx_alloc_chain_link(r->pool);
         if (chain_new == NULL)
         {
@@ -250,11 +249,13 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
             ngx_http_finalize_request(r, NGX_ERROR);
             return;
         }
-        chain_new->buf = b_new;
+        // chain_new->buf = b_new;
+        chain_new->buf = b64_buf;
         chain->next = chain_new;
 
         chain = chain_new;
-        b = b_new;
+        // b = b_new;
+        b = b64_buf;
     }
     b->last_buf = 1;
     b->last_in_chain = 1;
@@ -287,24 +288,9 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
         total_len += ngx_buf_size(cl->buf);
     }
 
-    // #if (NGX_DEBUG)
-    char *json_str = ngx_pcalloc(r->pool, total_len + 1);
-    int cur_pos = 0;
-    for (ngx_chain_t *cl = r->request_body->bufs; cl; cl = cl->next)
-    {
-        ngx_memcpy(json_str + cur_pos, cl->buf->pos, ngx_buf_size(cl->buf));
-        cur_pos += ngx_buf_size(cl->buf);
-    }
 
-    // ngx_log_error(NGX_LOG_INFO,
-    //               r->connection->log,
-    //               0,
-    //               "gen decode request: body for subrequest: %d %s",
-    //               total_len,
-    //               json_str);
-    // #endif
 
-    // Set content length in header
+
     r->headers_in.content_length_n = total_len;
     if (r->headers_in.content_length)
     {
@@ -440,28 +426,29 @@ void gen_prefill_json_str_jsmn(
     omni_req_t *req = ctx->req;
     size_t ids_count = 0;
     int64_t *ids = NULL;
+    u_char *b64_data = NULL;
+    size_t b64_len = 0;
     if (req && req->tokenizer_req.input_ids && req->tokenizer_req.input_ids_buf_size > 0)
     {
         // Prefer tokenizer-provided length if available; else fall back to buf_size (best effort)
         ids = req->tokenizer_req.input_ids;
-        if (req->tokenizer_req.input_ids_len > 0)
-        {
-            ids_count = req->tokenizer_req.input_ids_len;
-        }
-        else
-        {
-            ids_count = req->tokenizer_req.input_ids_buf_size; // may be over-estimate, but safe for capacity
-        }
+        ids_count = req->tokenizer_req.input_ids_len;
     }
 
     // Each int64 up to 20 chars + comma, plus key and brackets and a comma
-    size_t ids_extra_cap = 0;
+    // size_t ids_extra_cap = 0;
+    size_t b64_extra_cap = 0;
+
     if (ids && ids_count > 0)
     {
-        ids_extra_cap = 24 /* ,"input_ids":[ */ + ids_count * 21 /* digits/comma */ + 2 /* ] */; 
+        size_t bin_len = ids_count * sizeof(int64_t);
+        size_t enc_len = ngx_base64_encoded_length(bin_len);
+        b64_extra_cap = 18 + enc_len;
     }
 
-    size_t cap = len + 64 + ids_extra_cap; // original logic + room for input_ids
+    // size_t cap = len + 64 + ids_extra_cap; // original logic + room for input_ids
+    size_t cap = len + 64 /*原本冗余*/ + b64_extra_cap;
+
     char *newjson = ngx_palloc(r->pool, cap);
     if (!newjson)
     {
@@ -499,7 +486,6 @@ void gen_prefill_json_str_jsmn(
         }
     }
     // Copy the remainder before closing }
-    // Note: assume last character of JSON is '}' (as in existing code)
     if (src < len - 1)
     {
         memcpy(newjson + pos, json + src, len - 1 - src);
@@ -518,31 +504,18 @@ void gen_prefill_json_str_jsmn(
         pos += strlen(insertion);
     }
 
-    // Append "input_ids": [...] based on tokenizer output (if present)
-    if (ids && req->tokenizer_req.input_ids_len > 0)
-    {
-        // Ensure comma separation if object already has entries
-        if (pos > 0 && newjson[pos - 1] != '{')
-        {
-            newjson[pos++] = ',';
-        }
-        const char *key = "\"input_ids\":[";
-        memcpy(newjson + pos, key, strlen(key));
-        pos += strlen(key);
-
-        // Serialize numbers
-        for (size_t i = 0; i < req->tokenizer_req.input_ids_len; ++i)
-        {
-            // Reserve up to 21 chars per number
-            pos += ngx_snprintf((u_char *)newjson + pos, cap - pos, "%L", (long long)ids[i]) - (u_char *)(newjson + pos);
-            if (i + 1 < req->tokenizer_req.input_ids_len)
-            {
+        if (ids && ids_count > 0) {
+        ngx_str_t b64;
+        if (encode_input_ids_base64_2(r, ids, ids_count, &b64) == NGX_OK) {
+            if (pos > 0 && newjson[pos - 1] != '{') {
                 newjson[pos++] = ',';
             }
+            const char *key = "\"input_ids_b64\":\"";
+            ngx_memcpy(newjson + pos, key, ngx_strlen(key)); pos += ngx_strlen(key);
+            ngx_memcpy(newjson + pos, b64.data, b64.len);   pos += b64.len;
+            newjson[pos++] = '\"';
         }
-        newjson[pos++] = ']';
     }
-
     // Add closing '}'
     newjson[pos++] = '}';
     newjson[pos] = '\0';
@@ -646,6 +619,7 @@ ngx_int_t omni_proxy_prepare_prefill_subrequest(
     size_t len = ctx->origin_body_data_size;
     u_char *body_data = ctx->origin_body_data;
     ngx_buf_t *b;
+
     // Parse original body to extract max_tokens if present
     jsmn_parser parser;
     jsmntok_t   tokens[256];
