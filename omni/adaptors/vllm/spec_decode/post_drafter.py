@@ -31,6 +31,8 @@ from vllm.v1.spec_decode.eagle import EagleProposer
 from omni.adaptors.vllm.forward_context import set_forward_context
 from omni.models.common.layers.attention.backend.attention import AscendAttentionState
 
+from omni.models.common.config.model_config import model_extra_config
+
 logger = init_logger(__name__)
 
 class PostDrafter(EagleProposer):
@@ -114,7 +116,11 @@ class PostDrafter(EagleProposer):
                 **kwargs,
     ):
         input_ids = self.input_ids[:num_tokens]
-        if kv_caches is None:
+        if model_exetra_config.operator_opt_config.use_omni_cache:
+            kv_cache_flag = attn_metadata
+        else:
+            kv_cache_flag = kv_caches
+        if kv_cache_flag is None:
             with set_forward_context(None, self.vllm_config):
                 for layer_idx in range(self.speculative_config.num_speculative_tokens):
                     self.model(

@@ -391,6 +391,8 @@ EXTRA_ARGS="$EXTRA_ARGS --middleware omni.adaptors.vllm.entrypoints.middleware.p
 
 # Execute Python script
 
+bash setup_hugetlbfs_2MB.sh
+
 common_operations() {
   python start_api_servers.py \
     --num-servers "$NUM_SERVERS" \
