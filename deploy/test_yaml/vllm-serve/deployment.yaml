@@ -50,7 +50,8 @@ spec:
       - name: qwen2-5-0-5b
         # 修改1：匹配机器镜像
         # image: 7.242.107.44:8443/omniai_omniinfer_dev/omni_infer-a3-arm:master-202508290853-debug
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924 # --skip-verify 手动拉取好镜像
+        # image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924 # --skip-verify 手动拉取好镜像
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011 # 重构的用户镜像
         securityContext:
           # 修改点7：权限
           privileged: true
