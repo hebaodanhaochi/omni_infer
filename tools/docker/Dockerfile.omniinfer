@@ -37,7 +37,7 @@ COPY requirements /workspace/requirements/
 # Install tools for developer
 RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
-    yum -y groupinstall "Development Tools" && \
+    yum -y install glibc-devel gcc-c++ && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
         -r /workspace/requirements/develop.txt && \
     pip cache purge && \
