@@ -371,6 +371,9 @@ if [[ "$VLLM_PP_LAYER_PARTITION" != "null" ]] && [ "$PP" -gt 1 ]; then
     export VLLM_PP_LAYER_PARTITION
 fi
 
+# enable kv event
+export ENABLE_APC_EVENT=0
+
 # Print current configuration
 echo "==== Current Configuration ===="
 echo "GLOBAL_RANK_TABLE_FILE_PATH: $GLOBAL_RANK_TABLE_FILE_PATH"
