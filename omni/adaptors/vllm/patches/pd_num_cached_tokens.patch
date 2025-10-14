@@ -1,0 +1,37 @@
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index 4c6b3eea0..d726d7a5b 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -463,7 +463,7 @@ class Scheduler(SchedulerInterface):
+                 token_budget -= num_new_tokens
+                 request.status = RequestStatus.RUNNING
+                 request.num_computed_tokens = num_computed_tokens
+-                # Count the number of prifix cached tokens.
++                # Count the number of prefix cached tokens.
+                 if request.num_cached_tokens < 0:
+                     request.num_cached_tokens = num_computed_tokens
+                 # Encoder-related.
+@@ -795,6 +795,9 @@ class Scheduler(SchedulerInterface):
+             # Get prompt logprobs for this request.
+             prompt_logprobs_tensors = prompt_logprobs_dict.get(req_id)
+             if new_token_ids or kv_transfer_params:
++                # P/D: Prefill will pass the kv_xfer_params to Decode.
++                if kv_transfer_params is not None:
++                    kv_transfer_params["num_cached_tokens"] = request.num_cached_tokens
+ 
+                 # Add EngineCoreOutput for this Request.
+                 outputs.append(
+diff --git a/vllm/v1/request.py b/vllm/v1/request.py
+index b4c845075..5488cd542 100644
+--- a/vllm/v1/request.py
++++ b/vllm/v1/request.py
+@@ -80,6 +80,9 @@ class Request:
+         # State
+         # The number of tokens with prefix cache hits.
+         self.num_cached_tokens = -1
++        # P/D: Decode will get num_cached_tokens from kv_tranfer_params, passed by Prefill.
++        if self.kv_transfer_params is not None:
++            self.num_cached_tokens = self.kv_transfer_params.get("num_cached_tokens", -1)
+ 
+     @classmethod
+     def from_engine_core_request(cls, request: EngineCoreRequest) -> "Request":
