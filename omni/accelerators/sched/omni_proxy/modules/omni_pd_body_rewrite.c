@@ -47,20 +47,33 @@ static void encode_input_ids_base64(ngx_http_request_t *r,
                                     size_t n,
                                     ngx_buf_t **out_buf)
 {
+    if (!r || !out_buf) return;
+    *out_buf = NULL;
+
+    if (!input_ids || n == 0) {
+        return;
+    }
+
     size_t binary_len = n * sizeof(int64_t);
     u_char *binary = ngx_palloc(r->pool, binary_len);
+    if (!binary) return;
+
     ngx_memcpy(binary, input_ids, binary_len);
 
     ngx_str_t src = {binary_len, binary};
     ngx_str_t dst;
     dst.len = ngx_base64_encoded_length(binary_len);
     dst.data = ngx_palloc(r->pool, dst.len);
+    if (!dst.data) return;
+
     ngx_encode_base64(&dst, &src);
 
     size_t total = 20 + dst.len + 3;  
     *out_buf = ngx_create_temp_buf(r->pool, total);
+    if (!(*out_buf)) return;
+
     u_char *p = (*out_buf)->pos;
-    p = ngx_snprintf(p, total, ",\"input_ids_b64\":\"%V\"}", &dst);
+    p = ngx_snprintf(p, total, ",\"input_ids\":\"%V\"}", &dst);
     (*out_buf)->last = p;
 }
 static ngx_int_t encode_input_ids_base64_2(ngx_http_request_t *r,
@@ -502,7 +515,7 @@ void gen_prefill_json_str_jsmn(
             if (pos > 0 && newjson[pos - 1] != '{') {
                 newjson[pos++] = ',';
             }
-            const char *key = "\"input_ids_b64\":\"";
+            const char *key = "\"input_ids\":\"";
             ngx_memcpy(newjson + pos, key, ngx_strlen(key)); pos += ngx_strlen(key);
             ngx_memcpy(newjson + pos, b64.data, b64.len);   pos += b64.len;
             newjson[pos++] = '\"';
