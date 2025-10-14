@@ -3,8 +3,8 @@
 set -exo pipefail
 
 ARCH="aarch64"
-PROXY="http://p_llmdevops:4A_dq%21R_@10.170.22.41:8080/"
-HUGGING_FACE_PROXY="http://p_llmdevops:4A_dq%21R_@proxyhk.huawei.com:8080/"
+PROXY="http://username:passward@hostIP:port/"
+HUGGING_FACE_PROXY="http://username:passward@hostIP:port/"
 PIP_INDEX_URL="https://mirrors.huaweicloud.com/repository/pypi/simple"
 PIP_TRUSTED_HOST="mirrors.huaweicloud.com"
 MODEL_NAME="Qwen/Qwen2.5-0.5B"
