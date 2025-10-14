@@ -245,12 +245,10 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
             ngx_http_finalize_request(r, NGX_ERROR);
             return;
         }
-        // chain_new->buf = b_new;
         chain_new->buf = b64_buf;
         chain->next = chain_new;
 
         chain = chain_new;
-        // b = b_new;
         b = b64_buf;
     }
     b->last_buf = 1;
@@ -432,7 +430,6 @@ void gen_prefill_json_str_jsmn(
     }
 
     // Each int64 up to 20 chars + comma, plus key and brackets and a comma
-    // size_t ids_extra_cap = 0;
     size_t b64_extra_cap = 0;
 
     if (ids && ids_count > 0)
@@ -442,8 +439,7 @@ void gen_prefill_json_str_jsmn(
         b64_extra_cap = 18 + enc_len;
     }
 
-    // size_t cap = len + 64 + ids_extra_cap; // original logic + room for input_ids
-    size_t cap = len + 64 /*原本冗余*/ + b64_extra_cap;
+    size_t cap = len + 64  + b64_extra_cap;
 
     char *newjson = ngx_palloc(r->pool, cap);
     if (!newjson)
