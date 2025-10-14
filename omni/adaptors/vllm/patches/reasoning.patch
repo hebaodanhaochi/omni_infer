@@ -30,7 +30,7 @@ diff --git a/vllm/reasoning/qwen3_reasoning_parser.py b/vllm/reasoning/qwen3_rea
 -                or self.think_end_token not in model_output):
 +        # Adapt: check output contains neither the start token nor the end token,
 +        # compatible with the ability to disable reasoning output
-+        if self.start_token not in model_output and self.end_token not in model_output:
++        if self.think_start_token not in model_output and self.think_end_token not in model_output:
 +            return None, model_output
 +
 +        # Check if the model output contains the <think> tokens.
@@ -155,7 +155,7 @@ diff --git a/vllm/v1/request.py b/vllm/v1/request.py
  from vllm.v1.structured_output.request import StructuredOutputRequest
  from vllm.v1.utils import ConstantList
  
-+from infer_engines.vllm.vllm.reasoning import ReasoningParser, ReasoningParserManager, Qwen3ReasoningParser, \
++from vllm.reasoning import ReasoningParser, ReasoningParserManager, Qwen3ReasoningParser, \
 +    DeepSeekR1ReasoningParser
 +from vllm.transformers_utils.tokenizer import AnyTokenizer
 +from vllm import envs
@@ -273,7 +273,7 @@ diff --git a/vllm/v1/request.py b/vllm/v1/request.py
 +            return None
 +
 +        if isinstance(token_ids, int):
-+            if not self.reasoning_end:
++            if not self.reasoning_start:
 +                self.reasoning_start = (token_ids == self.start_token_id)
 +            if self.reasoning_start:
 +                if not self.reasoning_end:
@@ -284,10 +284,10 @@ diff --git a/vllm/v1/request.py b/vllm/v1/request.py
 +            return None
 +        else:
 +            out_tokens = token_ids[:]
-+            if not self.reasoning_end:
++            if not self.reasoning_start:
 +                self.reasoning_start = (self.start_token_id in token_ids)
 +                if self.reasoning_start:
-+                    out_tokens = out_tokens[token_ids.index(self.start_token_id) + 1:]
++                    out_tokens = out_tokens[token_ids.index(self.start_token_id):]
 +            if self.reasoning_start:
 +                if not self.reasoning_end:
 +                    self.reasoning_end = (self.end_token_id in token_ids)
@@ -359,7 +359,7 @@ diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
 +                    tokenizer_group = init_tokenizer_from_configs(model_config=self.vllm_config.model_config,
 +                                                                  scheduler_config=self.vllm_config.scheduler_config,
 +                                                                  lora_config=self.vllm_config.lora_config)
-+                    tokenizer = tokenizer_group.get_lora_tokenizer(request.lora_config)
++                    tokenizer = tokenizer_group.get_lora_tokenizer(request.lora_request)
 +                    EngineCore.reasoning_tokenizer_instances[parser_name] = tokenizer
 +            req = Request.from_engine_core_request(request, parser_name, tokenizer)
 +        else:
