@@ -142,46 +142,47 @@ class ParallelDeepseekMLP(nn.Module):
 
 class DeepseekDecoderLayer(nn.Module):
 
-    is_ffn_die_in_afd = False
-
     def __init__(
             self,
             config: PretrainedConfig,
             prefix: str,
             cache_config: Optional[CacheConfig] = None,
             quant_config: Optional[QuantizationConfig] = None,
+            is_ffn_die: Optional[bool] = False,
     ) -> None:
         super().__init__()
         layer_idx = int(prefix.split(sep='.')[-1])
         self.prefix = prefix
         self.hidden_size = config.hidden_size
+        self.is_ffn_die = is_ffn_die
 
-        if not self.is_ffn_die_in_afd:
-            self.layer_name = f"{prefix}.self_attn.attn"
-            self.quant_symbol = quant_config is not None
-            rope_theta = getattr(config, "rope_theta", 10000)
-            rope_scaling = getattr(config, "rope_scaling", None)
-            max_position_embeddings = getattr(config, "max_position_embeddings",
-                                            8192)
-            # DecoderLayers are created with `make_layers` which passes the prefix
-            # with the layer's index.
-            
-            self.self_attn = DeepseekMLA(
-                config=config,
-                hidden_size=self.hidden_size,
-                num_heads=config.num_attention_heads,
-                qk_nope_head_dim=config.qk_nope_head_dim,
-                qk_rope_head_dim=config.qk_rope_head_dim,
-                v_head_dim=config.v_head_dim,
-                q_lora_rank=config.q_lora_rank if hasattr(config, "q_lora_rank") else None,
-                kv_lora_rank=config.kv_lora_rank,
-                rope_theta=rope_theta,
-                rope_scaling=rope_scaling,
-                max_position_embeddings=max_position_embeddings,
-                cache_config=cache_config,
-                quant_config=quant_config,
-                prefix=f"{prefix}.self_attn",
-            )
+        self.layer_name = f"{prefix}.self_attn.attn"
+        self.quant_symbol = quant_config is not None
+        rope_theta = getattr(config, "rope_theta", 10000)
+        rope_scaling = getattr(config, "rope_scaling", None)
+        max_position_embeddings = getattr(config, "max_position_embeddings",
+                                        8192)
+        # DecoderLayers are created with `make_layers` which passes the prefix
+        # with the layer's index.
+        
+        self.self_attn = DeepseekMLA(
+            config=config,
+            hidden_size=self.hidden_size,
+            num_heads=config.num_attention_heads,
+            qk_nope_head_dim=config.qk_nope_head_dim,
+            qk_rope_head_dim=config.qk_rope_head_dim,
+            v_head_dim=config.v_head_dim,
+            q_lora_rank=config.q_lora_rank if hasattr(config, "q_lora_rank") else None,
+            kv_lora_rank=config.kv_lora_rank,
+            rope_theta=rope_theta,
+            rope_scaling=rope_scaling,
+            max_position_embeddings=max_position_embeddings,
+            cache_config=cache_config,
+            quant_config=quant_config,
+            prefix=f"{prefix}.self_attn",
+        )
+        
+        if not self.is_ffn_die:
             self.input_layernorm = RMSNorm(config.hidden_size,
                                        eps=config.rms_norm_eps)
             self.post_attention_layernorm = RMSNorm(config.hidden_size,
@@ -197,13 +198,14 @@ class DeepseekDecoderLayer(nn.Module):
             )
             self.is_moe = True
         else:
-            self.mlp = ParallelDeepseekMLP(
-                hidden_size=config.hidden_size,
-                intermediate_size=config.intermediate_size,
-                hidden_act=config.hidden_act,
-                quant_config=quant_config,
-                prefix=f"{prefix}.mlp",
-            )
+            if not self.is_ffn_die:
+                self.mlp = ParallelDeepseekMLP(
+                    hidden_size=config.hidden_size,
+                    intermediate_size=config.intermediate_size,
+                    hidden_act=config.hidden_act,
+                    quant_config=quant_config,
+                    prefix=f"{prefix}.mlp",
+                )
             self.is_moe = False
         
     def forward(
@@ -220,7 +222,7 @@ class DeepseekDecoderLayer(nn.Module):
             attn_metadata = attn_metadata[self.layer_name]
         is_prefill = attn_metadata is None or attn_metadata.prefill is not None
 
-        if not self.is_ffn_die_in_afd:
+        if not self.is_ffn_die:
             # Self Attention
             if residual is None:
                 residual = hidden_states
@@ -277,6 +279,8 @@ class DeepseekDecoderLayer(nn.Module):
                 if isinstance(hidden_states, (tuple, list)):
                     assert len(hidden_states) == 2
                     hidden_states = hidden_states[0] + hidden_states[1]
+            elif self.is_ffn_die:
+                pass
             else:
                 hidden_states, residual = self.mlp(hidden_states, residual, attn_metadata)
 
@@ -363,7 +367,7 @@ class DeepseekV3Model(nn.Module):
         self.postfix = ".self_attn.attn"
         self.tp_size = get_tensor_model_parallel_world_size()
         self.hidden_size = config.hidden_size
-        self.is_ffn_die = self.is_ffn_die_in_afd
+        self.is_ffn_die = self.is_ffn_die_in_afd()
         if get_pp_group().is_first_rank:
             self.embed_tokens = VocabParallelEmbedding(
                 config.vocab_size,
@@ -379,6 +383,7 @@ class DeepseekV3Model(nn.Module):
                 prefix,
                 cache_config=cache_config,
                 quant_config=quant_config,
+                is_ffn_die=self.is_ffn_die,
             ),
             prefix=f"{prefix}.layers")
 
@@ -490,8 +495,10 @@ class DeepseekV3Model(nn.Module):
                 "hidden_states": hidden_states,
                 "residual": residual
             })
-
-        hidden_states, _ = self.norm(hidden_states, residual)
+        if residual is not None:
+            hidden_states, _ = self.norm(hidden_states, residual)
+        else:
+            hidden_states = self.norm(hidden_states)
 
         hidden_states = tensor_model_parallel_all_gather(hidden_states, dim=0)
 
@@ -777,7 +784,13 @@ class DeepseekV3ForCausalLM(nn.Module):
     ) -> Optional[torch.Tensor]:
         hidden_states = self.model(input_ids, positions, kv_caches,
                                    attn_metadata, intermediate_tensors, self.max_num_token)
+        is_ffn_die = False
         if model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+            ffn_dies = get_ep_group().world_size - model_extra_config.parall_config.attn_dies
+            if get_ep_group().rank_in_group < ffn_dies:
+                is_ffn_die = True
+
+        if is_ffn_die:
             logits = torch.zeros(size=(hidden_states.shape[0], 
                                     self.config.vocab_size), 
                                     dtype=hidden_states.dtype, 

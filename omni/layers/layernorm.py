@@ -24,14 +24,13 @@ class RMSNorm(RMSNormGPU):
             if quant_symbol:
                 x_int8, pertoken_scale = torch_npu.npu_dynamic_quant(x)
                 x = {"x_int8": x_int8, "pertoken_scale": pertoken_scale}
-        else:
-            x = torch_npu.npu_rms_norm(
-                x,
-                self.weight.data,
-                self.variance_epsilon,
-            )[0]
-        
-        return x, residual
+            return x, residual
+
+        return torch_npu.npu_rms_norm(
+            x,
+            self.weight.data,
+            self.variance_epsilon,
+        )[0]
 
 class RMSNormFlashComm(RMSNorm):
     def __init__(

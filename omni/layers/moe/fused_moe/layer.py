@@ -192,6 +192,8 @@ class FusedMoE(torch.nn.Module):
         self.expert_mapping = kwargs.get("expert_mapping", None)
         ep_size = get_ep_group().world_size
         if ep_size > 1:
+            if model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+                ep_size = ep_size - model_extra_config.parall_config.attn_dies
             ep_size = ep_size - model_extra_config.parall_config.redundancy_shared_expert_num
             num_experts = int(num_experts / ep_size)
             tp_size = 1
