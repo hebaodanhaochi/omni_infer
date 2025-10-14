@@ -47,20 +47,17 @@ static void encode_input_ids_base64(ngx_http_request_t *r,
                                     size_t n,
                                     ngx_buf_t **out_buf)
 {
-    // 1. 把 int64 数组转为字节流（小端序）
     size_t binary_len = n * sizeof(int64_t);
     u_char *binary = ngx_palloc(r->pool, binary_len);
     ngx_memcpy(binary, input_ids, binary_len);
 
-    // 2. Base64 编码（nginx 自带函数）
     ngx_str_t src = {binary_len, binary};
     ngx_str_t dst;
     dst.len = ngx_base64_encoded_length(binary_len);
     dst.data = ngx_palloc(r->pool, dst.len);
     ngx_encode_base64(&dst, &src);
 
-    // 3. 构造 JSON 键值对：, "input_ids_b64": "..."
-    size_t total = 20 + dst.len + 3;  // key + 引号 + }
+    size_t total = 20 + dst.len + 3;  
     *out_buf = ngx_create_temp_buf(r->pool, total);
     u_char *p = (*out_buf)->pos;
     p = ngx_snprintf(p, total, ",\"input_ids_b64\":\"%V\"}", &dst);
@@ -76,7 +73,6 @@ static ngx_int_t encode_input_ids_base64_2(ngx_http_request_t *r,
     u_char *bin = ngx_palloc(r->pool, bin_len);
     if (!bin) return NGX_ERROR;
 
-    // 直接按本机字节序拷贝（若两端需固定小端，请在这里做字节序规范化）
     ngx_memcpy(bin, ids, bin_len);
 
     out_b64->len = ngx_base64_encoded_length(bin_len);
