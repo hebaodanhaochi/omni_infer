@@ -257,7 +257,7 @@ $(gen_upstream_block "decode_endpoints" "$decode_endpoints")
         listen $listen_port reuseport;
         server_name localhost;
 
-        location /v1 {
+        location ~ ^/v1(/chat)?/completions$ {
             set_request_id on;
             omni_proxy decode_endpoints;
             omni_proxy_pd_policy $omni_proxy_pd_policy;
@@ -280,7 +280,16 @@ EOF
             send_timeout 1h;
             postpone_output 0;
         }
-
+        location /v1 {
+            proxy_pass http://prefill_endpoints;
+            proxy_http_version 1.1;
+            proxy_set_header Connection Keep-Alive;
+        }
+        location = /metrics {
+            proxy_pass http://prefill_endpoints;
+            proxy_http_version 1.1;
+            proxy_set_header Connection Keep-Alive;
+        }
         location = /omni_proxy/metrics {
             omni_proxy_metrics on;
             default_type text/plain;
