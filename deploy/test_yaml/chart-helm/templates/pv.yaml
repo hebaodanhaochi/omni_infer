@@ -19,4 +19,4 @@ spec:
         - key: kubernetes.io/hostname
           operator: In
           values:
-          - arm-k8s-910c-worker32
+          - {{ .Values.nodeSelector.hostname }}

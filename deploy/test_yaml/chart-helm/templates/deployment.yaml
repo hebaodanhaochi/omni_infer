@@ -27,7 +27,7 @@ spec:
       - name: shm
         emptyDir:
           medium: Memory
-          sizeLimit: "8Gi"
+          sizeLimit: "20Gi"
       # 模型数据卷
       - name: model-data
         persistentVolumeClaim:
@@ -48,8 +48,6 @@ spec:
         hostPath:
           path: /usr/local/dcmi
           type: Directory
-      hostNetwork: true
-      hostIPC: true
       containers:
         - name: "qwen2-5-0-5b"
           image: "{{ required "Required value 'image.repository' must be defined !" .Values.image.repository }}:{{ required "Required value 'image.tag' must be defined !" .Values.image.tag }}"
@@ -64,21 +62,26 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- end }}
-          {{- if .Values.image.command }}
-          command: {{- with .Values.image.command }}
-            {{- toYaml . | nindent 10 }}
-            {{- end }}
-          {{- end }}
-          {{- if .Values.image.args }}
+          command: ["/bin/sh", "-c"]
           args:
-            {{- range .Values.image.args | split "\n" }}
-            {{- if . }}
-            - {{ . | trim | quote }}
-            {{- end }}
-            {{- end }}
-          {{- else if .Values.image.command }}
-          # Using command with args defined in values
-          {{- end }}
+          - |-
+            source ~/.bashrc &&
+            python3 -m vllm.entrypoints.openai.api_server \
+            --model /data/models/Qwen2.5-0.5B \
+            --host 0.0.0.0 \
+            --port 8888 \
+            --data-parallel-size 1 \
+            --tensor-parallel-size 1 \
+            --dtype bfloat16 \
+            --max-model-len 4096 \
+            --trust_remote_code \
+            --gpu_memory_utilization 0.9 \
+            --enforce-eager \
+            --block_size 128 \
+            --served-model-name qwen \
+            --distributed-executor-backend mp \
+            --max-num-batched-tokens 20000 \
+            --max-num-seqs 128
           imagePullPolicy: IfNotPresent
           {{- if .Values.env }}
           env:
@@ -122,15 +125,10 @@ spec:
           - name: dcmi
             mountPath: /usr/local/dcmi
             readOnly: true
-
-        {{- with .Values.extraContainers }}
-        {{ toYaml . | nindent 8 }}
-        {{- end }}
-
-      {{- with .Values.nodeSelector }}
       nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+        kubernetes.io/hostname: {{ .Values.nodeSelector.hostname }}
+        node-role.kubernetes.io/worker: 910C-worker
+        accelerator-type: module-910c-16
       {{- with .Values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}

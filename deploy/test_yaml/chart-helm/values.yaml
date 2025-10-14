@@ -10,26 +10,6 @@ image:
   repository: "registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm"
   # -- Image tag
   tag: "release_v0.5.0_20250924"
-  # -- Container launch command (custom for NPU support)
-  command: ["/bin/sh", "-c"]
-  args: |-
-    source ~/.bashrc &&
-    python3 -m vllm.entrypoints.openai.api_server \
-    --model /data/models/Qwen2.5-0.5B \
-    --host 0.0.0.0 \
-    --port 8888 \
-    --data-parallel-size 1 \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --max-model-len 4096 \
-    --trust_remote_code \
-    --gpu_memory_utilization 0.9 \
-    --enforce-eager \
-    --block_size 128 \
-    --served-model-name qwen \
-    --distributed-executor-backend mp \
-    --max-num-batched-tokens 20000 \
-    --max-num-seqs 128
 
 # -- Container port
 containerPort: 8888
@@ -68,9 +48,7 @@ resources:
 
 # -- Node selector configuration (for NPU support)
 nodeSelector:
-  kubernetes.io/hostname: arm-k8s-910c-worker32 # 限制在用这个节点上验证
-  node-role.kubernetes.io/worker: 910C-worker
-  accelerator-type: module-910c-16
+  hostname: arm-k8s-910c-worker33 # 限制在用这个节点上验证
 
 # -- Tolerations (if needed)
 tolerations: []
@@ -135,9 +113,6 @@ extraInit:
    # -- Storage size of the s3
   pvcStorage: "100Gi"
   awsEc2MetadataDisabled: true
-
-# -- Additional containers configuration
-extraContainers: []
 
 # -- Readiness probe configuration
 readinessProbe:

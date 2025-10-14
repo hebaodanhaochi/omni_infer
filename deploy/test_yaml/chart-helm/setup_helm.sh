@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Install the OmniInfer Helm chart
-helm install omniinfer . --namespace test-omniinfer-helm --create-namespace
+helm upgrade --install omniinfer .
 
 # Or with custom values
 # helm install omniinfer . -f values.yaml
