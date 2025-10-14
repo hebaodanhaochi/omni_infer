@@ -1,13 +1,13 @@
 #!/bin/bash
 
 # Install the OmniInfer Helm chart
-helm install omniinfer ./chart-helm
+helm install omniinfer . --namespace test-omniinfer-helm --create-namespace
 
 # Or with custom values
-# helm install omniinfer ./chart-helm -f values.yaml
+# helm install omniinfer . -f values.yaml
 
 # To upgrade the chart
-# helm upgrade omniinfer ./chart-helm
+# helm upgrade omniinfer .
 
 # To uninstall
 # helm uninstall omniinfer

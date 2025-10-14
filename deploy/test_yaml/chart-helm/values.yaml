@@ -7,28 +7,28 @@ hfToken: "aGZfVU5rbW9LSHZuTXFkWnB2TFR6dUx4YkRZU2RuWEhUeVJDag=="
 # -- Image configuration
 image:
   # -- Image repository
-  repository: \"registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a2-arm\"
+  repository: "registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm"
   # -- Image tag
-  tag: \"release_v0.5.0_20250924\"
+  tag: "release_v0.5.0_20250924"
   # -- Container launch command (custom for NPU support)
-  command: [\"/bin/sh\", \"-c\"]
+  command: ["/bin/sh", "-c"]
   args: |-
     source ~/.bashrc &&
-    python3 -m vllm.entrypoints.openai.api_server \\
-    --model /data/models/Qwen2.5-0.5B \\
-    --host 0.0.0.0 \\
-    --port 8888 \\
-    --data-parallel-size 1 \\
-    --tensor-parallel-size 1 \\
-    --dtype bfloat16 \\
-    --max-model-len 4096 \\
-    --trust_remote_code \\
-    --gpu_memory_utilization 0.9 \\
-    --enforce-eager \\
-    --block_size 128 \\
-    --served-model-name qwen \\
-    --distributed-executor-backend mp \\
-    --max-num-batched-tokens 20000 \\
+    python3 -m vllm.entrypoints.openai.api_server \
+    --model /data/models/Qwen2.5-0.5B \
+    --host 0.0.0.0 \
+    --port 8888 \
+    --data-parallel-size 1 \
+    --tensor-parallel-size 1 \
+    --dtype bfloat16 \
+    --max-model-len 4096 \
+    --trust_remote_code \
+    --gpu_memory_utilization 0.9 \
+    --enforce-eager \
+    --block_size 128 \
+    --served-model-name qwen \
+    --distributed-executor-backend mp \
+    --max-num-batched-tokens 20000 \
     --max-num-seqs 128
 
 # -- Container port
@@ -43,6 +43,9 @@ extraPorts: []
 # -- Number of replicas
 replicaCount: 1
 
+# -- Request number of npu
+requestNpuNum: "2"
+
 # -- Deployment strategy configuration
 deploymentStrategy: {}
 
@@ -50,24 +53,24 @@ deploymentStrategy: {}
 resources:
   requests:
     # -- Number of CPUs
-    cpu: \"6\"
+    cpu: "6"
     # -- CPU memory configuration
-    memory: \"6G\"
+    memory: "6G"
     # -- NPU resource
-    huawei.com/Ascend910: \"1\"
+    huawei.com/Ascend910: "2"
   limits:
     # -- Number of CPUs
-    cpu: \"10\"
+    cpu: "10"
     # -- CPU memory configuration
-    memory: \"20G\"
+    memory: "20G"
     # -- NPU resource
-    huawei.com/Ascend910: \"1\"
+    huawei.com/Ascend910: "2"
 
 # -- Node selector configuration (for NPU support)
 nodeSelector:
-  kubernetes.io/hostname: \"arm-k8s-910b-worker1\"  # Limit to this node for validation
-  node-role.kubernetes.io/worker: \"910B-worker\"
-  accelerator-type: \"module-910b-8\"
+  kubernetes.io/hostname: arm-k8s-910c-worker32 # 限制在用这个节点上验证
+  node-role.kubernetes.io/worker: 910C-worker
+  accelerator-type: module-910c-16
 
 # -- Tolerations (if needed)
 tolerations: []
@@ -77,7 +80,7 @@ securityContext:
   privileged: true
 
 # -- Scheduler name (volcano for advanced scheduling)
-schedulerName: \"volcano\"
+schedulerName: "volcano"
 
 # -- Environment variables
 env:
@@ -87,19 +90,19 @@ env:
         name: hf-token-secret
         key: token
   - name: GLOO_SOCKET_IFNAME
-    value: \"lo\"
+    value: "lo"
   - name: VLLM_USE_V1
-    value: \"1\"
+    value: "1"
   - name: VLLM_WORKER_MULTIPROC_METHOD
-    value: \"fork\"
+    value: "fork"
   - name: VLLM_ENABLE_MC2
-    value: \"0\"
+    value: "0"
   - name: USING_LCCL_COM
-    value: \"0\"
+    value: "0"
   - name: VLLM_LOGGING_LEVEL
-    value: \"DEBUG\"
+    value: "DEBUG"
   - name: ASCEND_RT_VISIBLE_DEVICES
-    value: \"0\"
+    value: "0"
 
 # -- Autoscaling configuration
 autoscaling:
@@ -122,18 +125,15 @@ secrets: {}
 # -- External configuration
 externalConfigs: []
 
-# -- Custom Objects configuration
-customObjects: []
-
 # -- Disruption Budget Configuration
-maxUnavailablePodDisruptionBudget: \"\"
+maxUnavailablePodDisruptionBudget: ""
 
 # -- Additional configuration for the init container
 extraInit:
    # -- Path of the model on the s3 which hosts model weights and config files
-  s3modelpath: \"relative_s3_model_path/Qwen2.5-0.5B\"
+  s3modelpath: "relative_s3_model_path/Qwen2.5-0.5B"
    # -- Storage size of the s3
-  pvcStorage: \"100Gi\"
+  pvcStorage: "100Gi"
   awsEc2MetadataDisabled: true
 
 # -- Additional containers configuration
@@ -170,6 +170,6 @@ livenessProbe:
     port: 8888
 
 labels:
-  environment: \"test\"
-  release: \"test\"
-  app: \"qwen2-5-0-5b\"
+  environment: "test"
+  release: "test"
+  app: "qwen2-5-0-5b"

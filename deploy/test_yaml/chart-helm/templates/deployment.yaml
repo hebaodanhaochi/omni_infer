@@ -5,6 +5,8 @@ metadata:
   namespace: {{ .Release.Namespace | default "default" }}
   labels:
     {{- include "omniinfer.labels" . | nindent 4 }}
+  annotations:
+    sp-block: {{ .Values.requestNpuNum | quote }}
 spec:
   replicas: {{ .Values.replicaCount }}
   {{- include "omniinfer.strategy" . | nindent 2 }}
@@ -69,7 +71,11 @@ spec:
           {{- end }}
           {{- if .Values.image.args }}
           args:
-            {{- toYaml .Values.image.args | nindent 10 }}
+            {{- range .Values.image.args | split "\n" }}
+            {{- if . }}
+            - {{ . | trim | quote }}
+            {{- end }}
+            {{- end }}
           {{- else if .Values.image.command }}
           # Using command with args defined in values
           {{- end }}
@@ -121,27 +127,6 @@ spec:
         {{ toYaml . | nindent 8 }}
         {{- end }}
 
-      {{-   if .Values.extraInit  }}
-      initContainers:
-      - name: wait-download-model
-        image: {{ include "omniinfer.extraInitImage" . }}
-        command: 
-          - /bin/bash
-        args:
-          - -eucx
-          - while aws --endpoint-url $S3_ENDPOINT_URL s3 sync --dryrun s3://$S3_BUCKET_NAME/$S3_PATH /data | grep -q download; do sleep 10; done
-        env: {{- include "omniinfer.extraInitEnv" . | nindent 10 }}
-        resources:
-          requests:
-            cpu: 200m
-            memory: 1Gi
-          limits:
-            cpu: 500m
-            memory: 2Gi
-        volumeMounts:
-        - name: {{ .Release.Name }}-storage
-          mountPath: /data
-      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

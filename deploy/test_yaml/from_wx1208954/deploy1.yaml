@@ -73,7 +73,7 @@ spec:
           path: /usr/local/dcmi
           type: Directory
       nodeSelector:
-        kubernetes.io/hostname: arm-k8s-910c-worker33 # a3-arm 指定该节点进行验证
+        kubernetes.io/hostname: arm-k8s-910c-worker32 # a3-arm 指定该节点进行验证
         node-role.kubernetes.io/worker: 910C-worker
         accelerator-type: module-910c-16
 ---
