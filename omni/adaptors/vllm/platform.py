@@ -14,7 +14,7 @@
 import logging
 import os
 from typing import Optional, Tuple, Type, Any
-from util import enable_input_tokenid_patch
+from utils import enable_input_tokenid_patch
 
 import torch
 from torch.library import Library
