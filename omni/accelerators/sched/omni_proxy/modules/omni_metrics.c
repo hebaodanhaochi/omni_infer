@@ -359,7 +359,6 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
     ngx_uint_t x = healthy_prefill_count;
     ngx_uint_t m = 1;
     ngx_uint_t y = healthy_decode_count / DECODE_INSTANCE_GROUP_SIZE;
-    // ngx_uint_t n = gs->num_prefill_endpoints;
     ngx_uint_t n = gs->num_decode_endpoints / DECODE_INSTANCE_GROUP_SIZE;
     
 
@@ -451,8 +450,7 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
     result.data = buf;
     result.len = p - buf;
 
-    FILE *f = fopen("/data/ldy/1010_omni_proxy_health/log/health.json", "w");
-    // FILE *f = fopen("/tmp/nginx_health.json", "w");
+    FILE *f = fopen("/tmp/omni_proxy_health.json", "w");
     if (f) {
         fwrite(result.data, 1, result.len, f);
         fclose(f);
