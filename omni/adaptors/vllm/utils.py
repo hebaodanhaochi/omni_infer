@@ -61,6 +61,7 @@ def try_register_lib(lib_name: str, lib_info: str = ""):
                 logger.info(lib_info)
     except Exception:
         pass
+        
 async def _read_ids_from_raw_request(raw_request) -> Tuple[Optional[list[int]], Optional[list[int]]]:
     if raw_request is None:
         return None, None
@@ -87,6 +88,7 @@ async def _read_ids_from_raw_request(raw_request) -> Tuple[Optional[list[int]], 
     logger.debug(f"get prompt_ids:{prompt_ids}")
     enc_ids = body.get("encoder_input_ids") or body.get("encoder_prompt_token_ids")
     return prompt_ids, enc_ids
+
 def enable_input_tokenid_patch() -> None:
     # Lazy import serving_chat to avoid early circular import
     try:

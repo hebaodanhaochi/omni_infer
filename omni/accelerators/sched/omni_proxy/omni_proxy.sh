@@ -285,11 +285,13 @@ EOF
             proxy_http_version 1.1;
             proxy_set_header Connection Keep-Alive;
         }
+
         location = /metrics {
             proxy_pass http://prefill_endpoints;
             proxy_http_version 1.1;
             proxy_set_header Connection Keep-Alive;
         }
+        
         location = /omni_proxy/metrics {
             omni_proxy_metrics on;
             default_type text/plain;

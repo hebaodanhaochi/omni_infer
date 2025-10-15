@@ -25,6 +25,7 @@ int find_jsmn_key(ngx_http_request_t *r, const char *json, jsmntok_t *tokens, in
     }
     return -1;
 }
+
 static void trim_trailing_right_brace(ngx_buf_t *b)
 {
     if (b == NULL || b->pos == NULL || b->last == NULL || b->last <= b->pos)
@@ -42,40 +43,75 @@ static void trim_trailing_right_brace(ngx_buf_t *b)
         p--;
     }
 }
-static void encode_input_ids_base64(ngx_http_request_t *r,
-                                    int64_t *input_ids,
-                                    size_t n,
-                                    ngx_buf_t **out_buf)
-{
-    if (!r || !out_buf) return;
-    *out_buf = NULL;
 
-    if (!input_ids || n == 0) {
-        return;
+static ngx_buf_t *omni_build_input_ids_b64_suffix(ngx_http_request_t *r,
+                                                  const int64_t *ids,
+                                                  size_t n)
+{
+    if (ids == NULL || n == 0) {
+        return NULL;
     }
 
-    size_t binary_len = n * sizeof(int64_t);
-    u_char *binary = ngx_palloc(r->pool, binary_len);
-    if (!binary) return;
+    size_t bin_len = n * sizeof(int64_t);
+    ngx_str_t src = { bin_len, (u_char *)ids };
+    ngx_str_t b64;
+    b64.len = ngx_base64_encoded_length(bin_len);
+    b64.data = ngx_palloc(r->pool, b64.len);
+    if (b64.data == NULL) {
+        return NULL;
+    }
+    ngx_encode_base64(&b64, &src);
 
-    ngx_memcpy(binary, input_ids, binary_len);
+    static const char prefix[] = ",\"input_ids\":\"";
+    const size_t prefix_len = (sizeof(prefix) - 1);
+    size_t need = prefix_len + b64.len + 2; // '"' + '}'
 
-    ngx_str_t src = {binary_len, binary};
-    ngx_str_t dst;
-    dst.len = ngx_base64_encoded_length(binary_len);
-    dst.data = ngx_palloc(r->pool, dst.len);
-    if (!dst.data) return;
+    ngx_buf_t *buf = ngx_create_temp_buf(r->pool, need);
+    if (buf == NULL) {
+        return NULL;
+    }
 
+    u_char *p = buf->pos;
+    p = ngx_cpymem(p, prefix, prefix_len);
+    p = ngx_cpymem(p, b64.data, b64.len);
+    *p++ = '"';
+    *p++ = '}';
+    buf->last = p;
+    buf->memory = 1;
+    buf->last_buf = 1;
+    buf->last_in_chain = 1;
+
+    return buf;
+}
+
+static ngx_buf_t *encode_input_ids_base64(ngx_http_request_t *r,
+                                         const int64_t *ids, size_t n)
+{
+    if (!ids || n == 0) return NULL;
+
+    size_t bin_len = n * sizeof(int64_t);
+    ngx_str_t src = { bin_len, (u_char *)ids };
+
+    size_t b64_len = ngx_base64_encoded_length(bin_len);
+    u_char *b64_data = ngx_palloc(r->pool, b64_len);
+    if (!b64_data) return NULL;
+
+    ngx_str_t dst = { b64_len, b64_data };
     ngx_encode_base64(&dst, &src);
 
-    size_t total = 20 + dst.len + 3;  
-    *out_buf = ngx_create_temp_buf(r->pool, total);
-    if (!(*out_buf)) return;
+    size_t json_cap = 24 + b64_len + 2;
+    ngx_buf_t *buf = ngx_create_temp_buf(r->pool, json_cap);
+    if (!buf) return NULL;
 
-    u_char *p = (*out_buf)->pos;
-    p = ngx_snprintf(p, total, ",\"input_ids\":\"%V\"}", &dst);
-    (*out_buf)->last = p;
+    u_char *p = buf->pos;
+    p = ngx_snprintf(p, json_cap, ",\"input_ids\":\"%V\"}", &dst);
+    buf->last = p;
+    buf->memory = 1;
+    buf->last_buf = 1;
+    buf->last_in_chain = 1;
+    return buf;
 }
+
 static ngx_int_t encode_input_ids_base64_2(ngx_http_request_t *r,
                                          const int64_t *ids, size_t n,
                                          ngx_str_t *out_b64)
@@ -96,6 +132,7 @@ static ngx_int_t encode_input_ids_base64_2(ngx_http_request_t *r,
     ngx_encode_base64(out_b64, &src);
     return NGX_OK;
 }
+
 void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_context_t *ctx)
 {
     // Parse prefill_response_body
@@ -246,23 +283,31 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
         ctx->req->tokenizer_req.input_ids &&
         ctx->req->tokenizer_req.input_ids_len > 0)
     {
-        trim_trailing_right_brace(b);
-        
-        ngx_buf_t *b64_buf;
-        encode_input_ids_base64(r, ctx->req->tokenizer_req.input_ids,
-                           ctx->req->tokenizer_req.input_ids_len, &b64_buf);
-        chain_new = ngx_alloc_chain_link(r->pool);
-        if (chain_new == NULL)
-        {
-            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "gen decode request: failed to allocate new chain link");
-            ngx_http_finalize_request(r, NGX_ERROR);
-            return;
-        }
-        chain_new->buf = b64_buf;
-        chain->next = chain_new;
+        ngx_buf_t *b64_buf = omni_build_input_ids_b64_suffix(
+            r,
+            ctx->req->tokenizer_req.input_ids,
+            ctx->req->tokenizer_req.input_ids_len);
 
-        chain = chain_new;
-        b = b64_buf;
+        if (b64_buf != NULL) {
+            trim_trailing_right_brace(b);
+
+            ngx_chain_t *chain_new = ngx_alloc_chain_link(r->pool);
+            if (chain_new == NULL) {
+                ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                              "gen decode request: failed to allocate new chain link");
+                ngx_http_finalize_request(r, NGX_ERROR);
+                return;
+            }
+            chain_new->buf = b64_buf;
+            chain_new->next = NULL;
+            chain->next = chain_new;
+
+            chain = chain_new;
+            b = b64_buf;
+        } else {
+            ngx_log_error(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                          "gen decode request: skip input_ids_b64 due to build failure");
+        }
     }
     b->last_buf = 1;
     b->last_in_chain = 1;

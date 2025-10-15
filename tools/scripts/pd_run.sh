@@ -346,6 +346,7 @@ export ENABLE_APC_EVENT=0
 
 #enable input token id for chat template
 export ENABLE_INPUT_ID=1
+
 # Print current configuration
 echo "==== Current Configuration ===="
 echo "GLOBAL_RANK_TABLE_FILE_PATH: $GLOBAL_RANK_TABLE_FILE_PATH"
