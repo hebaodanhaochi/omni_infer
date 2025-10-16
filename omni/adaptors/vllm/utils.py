@@ -61,7 +61,7 @@ def try_register_lib(lib_name: str, lib_info: str = ""):
                 logger.info(lib_info)
     except Exception:
         pass
-        
+
 async def _read_ids_from_raw_request(raw_request) -> Tuple[Optional[list[int]], Optional[list[int]]]:
     if raw_request is None:
         return None, None
@@ -75,14 +75,6 @@ async def _read_ids_from_raw_request(raw_request) -> Tuple[Optional[list[int]], 
             body = json.loads(b)
         except Exception:
             return None, None
-    if "input_ids" in body and not isinstance(body["input_ids"], list):
-        import base64, struct
-        b64_str = body["input_ids"]
-        raw_bytes = base64.b64decode(b64_str)
-        num_ids = len(raw_bytes) // 8
-        input_ids = struct.unpack(f"{num_ids}q", raw_bytes)  # 'q' = int64
-        logger.info(f"get prompt_ids:{input_ids}")
-        return list(input_ids), None  # (prompt_ids, encoder_ids)
     # Accept aliases
     prompt_ids = body.get("input_ids") or body.get("prompt_token_ids")
     logger.debug(f"get prompt_ids:{prompt_ids}")
@@ -90,6 +82,8 @@ async def _read_ids_from_raw_request(raw_request) -> Tuple[Optional[list[int]], 
     return prompt_ids, enc_ids
 
 def enable_input_tokenid_patch() -> None:
+    from omni.tools.profiler.utils import safe_print, ip_str, trace_output_directory
+    import os, time
     # Lazy import serving_chat to avoid early circular import
     try:
         mod = sys.modules.get("vllm.entrypoints.openai.serving_chat")
@@ -186,6 +180,10 @@ def enable_input_tokenid_patch() -> None:
             return self.create_error_response(f"{e} {getattr(e, '__cause__', None)}")
 
         # IMPORTANT: request_id and metadata before scheduling (to match original)
+        if os.getenv('ROLE') == "prefill":
+            safe_print(trace_output_directory, f"<<<Action: PD api server get request; Timestamp:{time.time()}; RequestID:{raw_request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
+        else:
+            safe_print(trace_output_directory, f"<<<Action: Enter decode to generate; Timestamp:{time.time()}; RequestID:{raw_request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
         request_id = "chatcmpl-" f"{self._base_request_id(raw_request, request.request_id)}"
         RequestResponseMetadata = getattr(mod, "RequestResponseMetadata", None)
         if RequestResponseMetadata is not None:
