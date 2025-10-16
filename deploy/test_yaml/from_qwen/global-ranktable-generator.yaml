@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: global-ranktable-generator
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: generator
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # 等待所有decode pods生成local ranktable
+          DECODE_REPLICAS=$(cat /config/decode-replicas)
+          SHARED_DIR="/shared"
+          
+          echo "Waiting for $DECODE_REPLICAS local ranktables..."
+          
+          while true; do
+            LOCAL_COUNT=$(ls ${SHARED_DIR}/local-ranktable-*.json 2>/dev/null | wc -l)
+            if [ "$LOCAL_COUNT" -ge "$DECODE_REPLICAS" ]; then
+              echo "Found $LOCAL_COUNT local ranktables, generating global..."
+              break
+            fi
+            echo "Found $LOCAL_COUNT local ranktables, waiting..."
+            sleep 10
+          done
+          
+          # 收集所有local ranktable并生成global ranktable
+          echo "[" > ${SHARED_DIR}/global-ranktable.json.tmp
+          first=true
+          for file in ${SHARED_DIR}/local-ranktable-*.json; do
+            if [ "$first" = true ]; then
+              first=false
+            else
+              echo "," >> ${SHARED_DIR}/global-ranktable.json.tmp
+            fi
+            cat "$file" >> ${SHARED_DIR}/global-ranktable.json.tmp
+          done
+          echo "]" >> ${SHARED_DIR}/global-ranktable.json.tmp
+          
+          # 原子性地移动文件
+          mv ${SHARED_DIR}/global-ranktable.json.tmp ${SHARED_DIR}/global-ranktable.json
+          
+          echo "Global ranktable generated successfully!"
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+        - name: config-volume
+          mountPath: /config
+      volumes:
+      - name: shared-storage
+        persistentVolumeClaim:
+          claimName: ranktable-pvc
+      - name: config-volume
+        configMap:
+          name: coordination-config

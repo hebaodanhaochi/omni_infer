@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prefill-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prefill
+  template:
+    meta
+      labels:
+        app: prefill
+    spec:
+      initContainers:
+      - name: wait-for-global-ranktable
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # 等待global ranktable文件存在
+          while [ ! -f /shared/global-ranktable.json ]; do
+            echo "Waiting for global ranktable from decode pods..."
+            sleep 5
+          done
+          echo "Global ranktable is ready!"
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+      
+      containers:
+      - name: prefill-main
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # 读取global ranktable并启动prefill服务
+          echo "Starting prefill service with global ranktable"
+          cat /shared/global-ranktable.json
+          # your actual prefill command here
+          sleep infinity
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+      
+      volumes:
+      - name: shared-storage
+        persistentVolumeClaim:
+          claimName: ranktable-pvc

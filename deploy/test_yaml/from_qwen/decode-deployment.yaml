@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decode-deployment
+spec:
+  replicas: 3  # 与ConfigMap中的decode-replicas保持一致
+  selector:
+    matchLabels:
+      app: decode
+  template:
+    metadata:
+      labels:
+        app: decode
+    spec:
+      initContainers:
+      - name: generate-local-ranktable
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # 生成local ranktable文件
+          POD_NAME=$(hostname)
+          POD_IP=$(hostname -i)
+          RANK=$(echo $POD_NAME | grep -o '[0-9]*$')
+          
+          # 创建local ranktable内容（根据你的实际格式调整）
+          cat > /shared/local-ranktable-${POD_NAME}.json << EOF
+          {
+            "pod_name": "${POD_NAME}",
+            "pod_ip": "${POD_IP}",
+            "local_rank": ${RANK},
+            "timestamp": $(date +%s)
+          }
+          EOF
+          
+          echo "Generated local ranktable for ${POD_NAME}"
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+      
+      containers:
+      - name: decode-main
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # 等待global ranktable生成
+          while [ ! -f /shared/global-ranktable.json ]; do
+            echo "Waiting for global ranktable..."
+            sleep 5
+          done
+          
+          # 启动实际的decode服务
+          echo "Starting decode service with global ranktable"
+          # your actual decode command here
+          sleep infinity
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+      
+      volumes:
+      - name: shared-storage
+        nfs:
+          server: 7.150.8.27        # NFS 服务器 IP
+          path: /data/shared        # NFS 共享路径
+          readOnly: false
+      # 可选：确保 Pod 能调度到任意节点（NFS 客户端已全局挂载）
+      tolerations:
+      - operator: "Exists"
