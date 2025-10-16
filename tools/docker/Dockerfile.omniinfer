@@ -54,7 +54,10 @@ COPY --from=whl_builder /workspace/omniinfer/build/dist /workspace/dist
 COPY --from=whl_builder /workspace/omniinfer/build/lib /workspace/dist/lib
 COPY --from=whl_builder /workspace/omniinfer/tools/scripts /workspace/omniinfer/tools/scripts/
 COPY --from=whl_builder /workspace/omniinfer/omni/accelerators/sched /workspace/omniinfer/omni/accelerators/sched/
-COPY --from=whl_builder /workspace/omniinfer/omni/tools /workspace/omniinfer/omni/tools/
+COPY --from=whl_builder /workspace/omniinfer/omni/tools /workspace/omniinfer/omni/tools
+COPY --from=whl_builder /workspace/omniinfer/omni/adaptors /workspace/omniinfer/omni/adaptors/
+COPY --from=whl_builder /workspace/omniinfer/infer_engines /workspace/omniinfer/infer_engines/
+COPY --from=whl_builder /workspace/omniinfer/tests/test_config /workspace/omniinfer/tests/test_config/
 #TODO: Temporarily added source code
 #COPY --from=whl_builder /workspace/omniinfer /workspace/omniinfer/
 ARG HTTP_PROXY
