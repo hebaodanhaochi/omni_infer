@@ -277,6 +277,12 @@ class DeepseekMoE(nn.Module):
                 prefix=f"{prefix}.shared_experts",
             )
 
+        self.n_redundant_experts = 0
+        if model_extra_config.operator_opt_config.use_omni_placement:
+            self.n_redundant_experts = self.planner.get_num_of_redundant_experts(moe_layer_idx=self.moe_layer_idx,
+                                                                                 num_expert_per_device_origin=int(self.n_routed_experts / (self.ep_size - model_extra_config.parall_config.redundancy_shared_expert_num)),
+                                                                                 rank_device=get_ep_group().rank_in_group - model_extra_config.parall_config.redundancy_shared_expert_num) * self.ep_size
+
         if self.experts is not None:
             self.w13_prefetch_size = model_extra_config.operator_opt_config.expert_gate_up_prefetch * 1024 * 1024
             self.w2_prefetch_size = 0
@@ -801,7 +807,7 @@ class DeepseekMoE(nn.Module):
                     actual_batch_mask = attn_metadata.decode.mc2_mask \
                                                             .to(torch.int32).view(-1, 1) \
                                                             .repeat(1, self.experts.top_k)
-                    topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * self.n_routed_experts
+                    topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * (self.n_routed_experts + self.n_redundant_experts)
 
                 topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float), pertoken_scale.unsqueeze(-1)), dim=-1)
 
