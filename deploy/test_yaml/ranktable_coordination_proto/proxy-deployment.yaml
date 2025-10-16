@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: global-proxy-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: global-proxy
+  template:
+    metadata:
+      labels:
+        app: global-proxy
+    spec:
+      initContainers:
+      - name: wait-for-prefill-decode
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # 等待global ranktable生成和prefill实例和decode实例启动完成
+          while [ ! -f /shared/global-ranktable.json ]; do
+            echo "Waiting for global ranktable from decode pods..."
+            sleep 1
+          done
+          echo "Global ranktable is ready!"
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+
+      containers:
+      - name: global-proxy-main
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # 读取global ranktable并启动global proxy服务
+          echo "Starting prefill service with global ranktable"
+          cat /shared/global-ranktable.json
+          # your actual global proxy command here
+          sleep infinity
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+      
+      volumes:
+      - name: shared-storage
+        nfs:
+          server: 7.150.8.27        # NFS 服务器 IP
+          path: /data/shared        # NFS 共享路径
+          readOnly: false
