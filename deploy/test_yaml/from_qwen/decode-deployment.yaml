@@ -19,11 +19,6 @@ spec:
         args:
         - |
           # 生成local ranktable文件
-          POD_NAME=$(hostname)
-          POD_IP=$(hostname -i)
-          RANK=$(echo $POD_NAME | grep -o '[0-9]*$')
-          
-          # 创建local ranktable内容（根据你的实际格式调整）
           cat > /shared/local-ranktable-${POD_NAME}.json << EOF
           {
             "pod_name": "${POD_NAME}",
@@ -56,7 +51,7 @@ spec:
           # 等待global ranktable生成
           while [ ! -f /shared/global-ranktable.json ]; do
             echo "Waiting for global ranktable..."
-            sleep 5
+            sleep 1
           done
           
           # 启动实际的decode服务

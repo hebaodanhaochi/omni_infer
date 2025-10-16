@@ -8,7 +8,7 @@ spec:
     matchLabels:
       app: prefill
   template:
-    meta
+    metadata:
       labels:
         app: prefill
     spec:
@@ -21,7 +21,7 @@ spec:
           # 等待global ranktable文件存在
           while [ ! -f /shared/global-ranktable.json ]; do
             echo "Waiting for global ranktable from decode pods..."
-            sleep 5
+            sleep 1
           done
           echo "Global ranktable is ready!"
         volumeMounts:
@@ -45,5 +45,7 @@ spec:
       
       volumes:
       - name: shared-storage
-        persistentVolumeClaim:
-          claimName: ranktable-pvc
+        nfs:
+          server: 7.150.8.27        # NFS 服务器 IP
+          path: /data/shared        # NFS 共享路径
+          readOnly: false

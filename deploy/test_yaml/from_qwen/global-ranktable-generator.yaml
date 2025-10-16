@@ -25,7 +25,7 @@ spec:
               break
             fi
             echo "Found $LOCAL_COUNT local ranktables, waiting..."
-            sleep 10
+            sleep 1
           done
           
           # 收集所有local ranktable并生成global ranktable
@@ -52,8 +52,10 @@ spec:
           mountPath: /config
       volumes:
       - name: shared-storage
-        persistentVolumeClaim:
-          claimName: ranktable-pvc
+        nfs:
+          server: 7.150.8.27        # NFS 服务器 IP
+          path: /data/shared        # NFS 共享路径
+          readOnly: false
       - name: config-volume
         configMap:
           name: coordination-config
