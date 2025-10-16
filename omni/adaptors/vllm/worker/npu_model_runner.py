@@ -27,7 +27,7 @@ from contextlib import nullcontext
 import numpy as np
 import torch
 import torch.distributed as dist
-from vllm.config import CompilationLevel, VllmConfig
+from vllm.config import CompilationLevel, VllmConfig, get_layers_from_vllm_config
 from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group
 from vllm.logger import logger
 from vllm.model_executor.model_loader import get_model
@@ -43,6 +43,12 @@ from vllm.distributed.kv_transfer import get_kv_transfer_group, has_kv_transfer_
 from vllm.v1.worker.block_table import BlockTable
 from vllm.v1.worker.gpu_model_runner import GPUModelRunner
 
+from vllm.attention import AttentionType, get_attn_backend
+from vllm.v1.kv_cache_interface import (AttentionSpec, FullAttentionSpec,
+                                        KVCacheConfig, KVCacheSpec,
+                                        SlidingWindowSpec)
+
+from vllm.attention.layer import Attention
 from omni.adaptors.vllm.forward_context import set_forward_context
 from omni.models.common.layers.attention.backend.attention import AttentionMaskBuilder, AscendAttentionState
 from omni.models.common.layers.attention.backend.attention_dummy_builder import DummyAttentionMetadataBuilder
@@ -1071,7 +1077,47 @@ class NPUModelRunner(GPUModelRunner):
                 use_mla=use_mla
             )
             return kv_cache_spec
-        return super().get_kv_cache_spec()
+        return self._get_kv_cache_spec_dsa()
+
+    def _get_kv_cache_spec_dsa(self):
+        layers = get_layers_from_vllm_config(self.vllm_config, Attention)
+        block_size = self.vllm_config.cache_config.block_size
+        use_mla = self.vllm_config.model_config.use_mla
+        kv_cache_spec: dict[str, KVCacheSpec] = {}
+        for layer_name, attn_module in layers.items():
+            # if use omni_cache, set head_size being k_indexer size, to get more blocks
+            if model_extra_config.operator_opt_config.enable_dsa:
+                if model_extra_config.operator_opt_config.use_omni_cache:
+                    if self.vllm_config.kv_transfer_config.kv_role == "kv_consumer":
+                        attn_module.head_size = 128 + 2 # indexer and scale
+            # TODO: Support other attention modules, e.g., cross-attention
+            if attn_module.attn_type == AttentionType.DECODER:
+                if attn_module.sliding_window is not None:
+                    kv_cache_spec[layer_name] = SlidingWindowSpec(
+                        block_size=block_size,
+                        num_kv_heads=attn_module.num_kv_heads,
+                        head_size=attn_module.head_size,
+                        dtype=self.kv_cache_dtype,
+                        sliding_window=attn_module.sliding_window,
+                        use_mla=use_mla)
+                else:
+                    kv_cache_spec[layer_name] = FullAttentionSpec(
+                        block_size=block_size,
+                        num_kv_heads=attn_module.num_kv_heads,
+                        head_size=attn_module.head_size,
+                        dtype=self.kv_cache_dtype,
+                        use_mla=use_mla)
+            elif attn_module.attn_type in (AttentionType.ENCODER,
+                                           AttentionType.ENCODER_ONLY):
+                # encoder-only attention does not need KV cache.
+                continue
+            elif attn_module.attn_type == AttentionType.ENCODER_DECODER:
+                raise NotImplementedError
+            else:
+                raise ValueError(
+                    f"Unknown attention type: {attn_module.attn_type}")
+
+        return kv_cache_spec
 
     def _get_max_token_num(self, is_enable_dp, num_tokens):
         if is_enable_dp:

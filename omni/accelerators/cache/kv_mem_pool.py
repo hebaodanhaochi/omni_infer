@@ -2,7 +2,7 @@ import torch
 import torch_npu
 import mmap
 import os
-from typing import List, Tuple
+from typing import List, Tuple, Union
 import ctypes
 import time
 from omni.accelerators.cache.ascend_acl import *
@@ -20,7 +20,11 @@ class KVCacheMemoryPool:
     Uses mmap for shared memory access between processes.
     """
     
-    def __init__(self, hugepage_path: str, mmap_size: int, shape, rank: int = 0):
+    def __init__(self,
+                hugepage_path: str,
+                mmap_size: int,
+                shape, rank: int = 0,
+                device: Union[str, torch.device] = None):
         """
         Initialize KV cache memory pool with mmap'd hugepage shared memory.
         
@@ -28,10 +32,14 @@ class KVCacheMemoryPool:
             hugepage_path: Path to hugepage shared memory file (e.g., '/dev/hugepages/huge_shm')
             mmap_size: Size of memory mapping in bytes
         """
+        self.device = device
+        self.shared_tensor_npu = None
         self.mmap_size = mmap_size
         self.dtype = torch.bfloat16
         self.element_size = 2  # bfloat16 = 2 bytes
         self.tp_world_size = get_tp_group().world_size
+
+        self.is_prefill = (len(shape) == 4)
 
         if model_extra_config.operator_opt_config.enable_dsa:
             self.head_size_ratio = [512, 64, 128]
@@ -47,6 +55,10 @@ class KVCacheMemoryPool:
             num_blocks = shape[1]
             self.num_layers = shape[0]
             shape = shape[1:] # (block_num, block_size, head_dim)
+            num_blocks = shape[0]
+            num_layers = shape[1]
+            block_size = shape[2]
+            shape = shape[1:]
         # for decode side
         elif len(shape) == 5:
             # (die_num, layer_num, block_num, block_size, head_dim)
@@ -54,6 +66,10 @@ class KVCacheMemoryPool:
             num_blocks = shape[2]
             self.num_layer = shape[1]
             shape = shape[2:] # # (block_num, block_size, head_dim)
+            num_blocks = shape[1]
+            num_layers = shape[2]
+            block_size = shape[3]
+            shape = shape[2:]
         else:
             raise ValueError("Unsupported shape for ram cache")
 
@@ -100,6 +116,8 @@ class KVCacheMemoryPool:
         self.size_total = self.num_layer * self.layer_size_bytes
         
         self.num_ranks = num_ranks
+        self.num_layers = num_layers
+        self.block_size = block_size
 
         if self.num_blocks == 0:
             raise ValueError(f"mmap_size {mmap_size} too small for block size {self.block_size_bytes}")
@@ -141,17 +159,40 @@ class KVCacheMemoryPool:
             )
 
         if model_extra_config.operator_opt_config.enable_dsa:
+            if not self.is_prefill:
+                self.shared_tensor_swap = self.host_swap_device(self.shared_tensor)
             cnt = self.size_total // self.element_size
-            if cnt % 11 != 0:
-                raise ValueError(f"Expected total elements divisible by 11, got {cnt}.")
-            split_ratios = [8, 1, 2]
-            split_sizes = [cnt * r // sum(split_ratios) for r in split_ratios]
+            if cnt % self.head_total_slices != 0:
+                raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
+            split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
             self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
             for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
                 self.kvi_tensors[i] = tensor.view([self.num_layer] + list(shape))
+            if not self.is_prefill:
+                shared_tensor_list = []
+                for kvi_tensor in self.kvi_tensors:
+                    tensor_list_swap = list(kvi_tensor.unbind(dim=0))
+                    shared_tensor_list.append(tensor_list_swap)
+                # self.shared_tensor_npu : [ (kv_a, k_pe, k_indexer) ] * layer_num
+                self.shared_tensor_npu = [tuple(l[i] for l in shared_tensor_list) for i in range(self.num_layers)]
+
         else:
             logger.warning("Other models are under development.")
             raise NotImplementedError
+
+    def host_swap_device(self, strided_tensor):
+        device_id = self.device.index
+        metadata = {
+            "data_ptr": strided_tensor.untyped_storage().data_ptr(),
+            "device_id": device_id,
+            "nbytes": strided_tensor.untyped_storage().nbytes(),
+            "dtype": torch.bfloat16,
+            "size": strided_tensor.shape,
+            "stride": strided_tensor.stride(),
+            "storage_offset": strided_tensor.storage_offset(),
+        }
+        tensor_swap = torch_npu._C._construct_npu_tensor_from_meta_data(metadata)
+        return tensor_swap
         
     def get_block(self, block_idx: int) -> List[torch.Tensor]:
         """Return all-layer tensors for the specified block index."""
@@ -160,12 +201,14 @@ class KVCacheMemoryPool:
 
         block_tensors = []
         for i, kvi_tensor in enumerate(self.kvi_tensors):
+            if i < 2 and not self.is_prefill:
+                continue
             # Each tensor shape: [num_layer, num_blocks, block_size, dim]
             block_view = kvi_tensor[:, block_idx, ...].contiguous()
             block_tensors.append(block_view)
 
         return block_tensors
-    
+
     def batch_layer_copy_to_npu(self, block_ids: List[int], npu_blocks, layer_num: int, device_id: int):
         """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
         start_time = time.time()
@@ -173,7 +216,7 @@ class KVCacheMemoryPool:
 
         num_blocks = len(cpu_blocks)
         num_heads = len(self.head_size_ratio)
-        batch_count = num_blocks * num_heads * layer_num
+        batch_count = num_blocks * layer_num
 
         device_mem = (ctypes.c_void_p * batch_count)()
         device_max = (ctypes.c_size_t * batch_count)()
@@ -190,17 +233,16 @@ class KVCacheMemoryPool:
         offset = 0
         for block_idx, (cpu_block, npu_block) in enumerate(zip(cpu_blocks, npu_blocks)):
             for layer_idx in range(layers):
-                for head_idx in range(num_heads):
-                    cpu_tensor = cpu_block[head_idx][layer_idx]
-                    npu_tensor = npu_block[layer_idx][head_idx]
+                cpu_tensor = cpu_block[0][layer_idx]
+                npu_tensor = npu_block[layer_idx][0]
 
-                    device_mem[offset] = ctypes.c_void_p(npu_tensor.data_ptr())
-                    device_max[offset] = self.layer_sizes[head_idx] * self.element_size
+                device_mem[offset] = ctypes.c_void_p(npu_tensor.data_ptr())
+                device_max[offset] = self.layer_sizes[2] * self.element_size
 
-                    host_mem[offset] = ctypes.c_void_p(cpu_tensor.data_ptr())
-                    host_sizes[offset] = self.layer_sizes[head_idx] * self.element_size
+                host_mem[offset] = ctypes.c_void_p(cpu_tensor.data_ptr())
+                host_sizes[offset] = self.layer_sizes[2] * self.element_size
 
-                    offset += 1
+                offset += 1
 
         fails[0] = ctypes.c_size_t(-1).value
 
@@ -227,9 +269,11 @@ class KVCacheMemoryPool:
 
         duration = time.time() - start_time
         mb_copied = (self.block_size_bytes * num_blocks) >> 20
-        print(f"Batch {batch_count} copy {mb_copied} MB took {duration * 1000:.2f} ms")
+        logger.warning(f"Batch {batch_count} copy {mb_copied} MB took {duration * 1000:.2f} ms")
 
     
+        duration = time.time() - start_time
+        logger.warning(f"Batch {batch_count} copy {(self.block_size_bytes * len(block_ids)) >> 20} MB takes {duration * 1000}ms")
     
     def set_block(self, block_idx: int, tensors: List[torch.Tensor]) -> None:
         """Set key, value, metadata tensors for the specified block index."""

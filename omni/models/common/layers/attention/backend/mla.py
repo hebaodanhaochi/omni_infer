@@ -93,7 +93,13 @@ class AscendMLABackend(AttentionBackend):
         return AscendMLAImpl
 
     @staticmethod
-    def init_kv_cache_each_layer(kv_cache_shape, dtype, device, model_config: "ModelConfig", enable_graph_mode) -> tuple[torch.Tensor, ...]:
+    def init_kv_cache_each_layer(
+                            kv_cache_shape,
+                            dtype,
+                            device,
+                            model_config: "ModelConfig",
+                            enable_graph_mode,
+                            is_prefill: bool = True) -> tuple[torch.Tensor, ...]:
         # KVCache needs to store the shape of the reduced dimension as [num_blocks, block_size, 1, kv_lora_rank] [num_blocks, block_size, 1, rope_dim]
         # The shape of the augmented dimension is [num_blocks, block_size, head_num, head_dim]
         kv_lora_dim_names = ['attention_kv_lora_dim', 'kv_lora_rank']
@@ -130,6 +136,9 @@ class AscendMLABackend(AttentionBackend):
                             dtype=torch.float32,
                             pin_memory=True,
                             device=device)
+            # if use omni_cache, only keep k_indexer in decoder side
+            if model_extra_config.operator_opt_config.use_omni_cache and not is_prefill:
+                return (layer_indexer_k_nope, layer_indexer_k_nope_scale)
             return (layer_kv_cache_nope, layer_kv_cache_pe, layer_indexer_k_nope, layer_indexer_k_nope_scale)
         else:
             return (layer_kv_cache_nope, layer_kv_cache_pe)

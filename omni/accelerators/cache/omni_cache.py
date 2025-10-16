@@ -6,6 +6,7 @@ from typing import Tuple, Dict, Optional, List
 import threading
 import numpy as np
 import torch
+import torch_npu
 from vllm.distributed.parallel_state import get_tp_group, get_dp_group, get_world_group
 from vllm.config import VllmConfig
 from vllm.logger import init_logger
@@ -18,6 +19,7 @@ from omni.models.common.layers.attention.backend.attention import AscendAttentio
 from omni.models.common.config.model_config import model_extra_config
 import time
 import ctypes
+from ctypes import pythonapi, py_object
 from omni.accelerators.cache.kv_mem_pool import KVCacheMemoryPool
 
 logger = init_logger("vllm.v1.omni")
@@ -92,7 +94,9 @@ class BaseOmniCache(ABC):
         self.num_kv_heads = attn_spec.num_kv_heads
         if model_extra_config.operator_opt_config.enable_dsa:
             self.head_size_ratio = [512, 64, 128]
-            self.head_size = attn_spec.head_size - 1
+            # attn_spec.head_size = 705
+            # self.head_size = attn_spec.head_size - 1
+            self.head_size = sum(self.head_size_ratio)
             if self.head_size != 512 + 64 + 128:
                 raise ValueError(f"When enabling fgsa, head_size should be 704, but got {attn_spec.head_size}.")
         else:
@@ -110,6 +114,7 @@ class BaseOmniCache(ABC):
         logger.warning(f"**BaseOmniCache**: {self.shape=}, {self.tp_world_size=}")
         self.host_cache = self.initialize_shared_memory()
 
+        self.host_swap_tensor = self.host_cache.shared_tensor_npu
         # block_len_dtype: how many elements of `dtype` in one block
         # dp_offset: how many blocks to start from for current rank.
         self.block_len_dtype, self.dp_offset = self.calculate_kv_xsfer_params()
@@ -135,7 +140,7 @@ class BaseOmniCache(ABC):
         total_numel = math.prod(self.shape)
         itemsize = self.dtype.itemsize
 
-        return KVCacheMemoryPool(BaseOmniCache.MEMMAP_PATH, total_numel * itemsize, self.shape, self.dp_local_rank)
+        return KVCacheMemoryPool(BaseOmniCache.MEMMAP_PATH, total_numel * itemsize, self.shape, self.dp_local_rank, self.device)
 
     def __getitem__(self, index: int):
         return self.host_cache
@@ -585,7 +590,8 @@ class DecodeOmniCache(BaseOmniCache):
                         runner.dtype,
                         runner.device,
                         runner.model_config,
-                        runner.enable_torchair_graph_mode
+                        runner.enable_torchair_graph_mode,
+                        is_prefill = False
                     )
                 else:
                     raise ValueError("Unknown KV cache spec type.")
@@ -603,9 +609,8 @@ class DecodeOmniCache(BaseOmniCache):
                 if model_extra_config.operator_opt_config.enable_dsa:
                     layers.append(
                         (
+                            # only keep k_indexer cache on device
                             self.device_cache[layer_name][0][block_id],
-                            self.device_cache[layer_name][1][block_id],
-                            self.device_cache[layer_name][2][block_id],
                         ) 
                     )
                 else:
@@ -668,6 +673,13 @@ def create_omni_cache(
             vllm_config.compilation_config.static_forward_context,
             runner.kv_caches,
         )
+        # replace kv_a and k_pe in self.kv_caches by host swap caches
+        num_layers = len(runner.kv_caches)
+        if not is_prefill:
+            for i in range(num_layers):
+                rest = runner.kv_caches[i]
+                t0, t1 = omni_cache.host_swap_tensor[i][0], omni_cache.host_swap_tensor[i][1]
+                runner.kv_caches[i] = (t0, t1, *rest)
     return omni_cache
 
 
