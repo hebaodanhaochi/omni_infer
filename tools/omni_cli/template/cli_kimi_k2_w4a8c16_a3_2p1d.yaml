@@ -106,6 +106,7 @@ all:
             HCCL_BUFFSIZE: 1300
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HOST_IP: 127.0.0.3
@@ -226,6 +227,7 @@ all:
             HCCL_BUFFSIZE: 1300
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HOST_IP: 127.0.0.3
@@ -345,6 +347,7 @@ all:
             HCCL_BUFFSIZE: 500
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HOST_IP: 127.0.0.1
@@ -465,6 +468,7 @@ all:
             HCCL_BUFFSIZE: 500
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HOST_IP: 127.0.0.2
