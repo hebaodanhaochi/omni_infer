@@ -106,6 +106,7 @@ all:
             HCCL_BUFFSIZE: 1000
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -231,6 +232,7 @@ all:
             HCCL_BUFFSIZE: 1000
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -356,6 +358,7 @@ all:
             HCCL_BUFFSIZE: 1000
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -481,6 +484,7 @@ all:
             HCCL_BUFFSIZE: 1000
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -606,6 +610,7 @@ all:
             GLOO_SOCKET_IFNAME: enp23s0f3
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -732,6 +737,7 @@ all:
             GLOO_SOCKET_IFNAME: enp23s0f3
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -858,6 +864,7 @@ all:
             GLOO_SOCKET_IFNAME: enp23s0f3
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -984,6 +991,7 @@ all:
             GLOO_SOCKET_IFNAME: enp23s0f3
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
@@ -1110,6 +1118,7 @@ all:
             GLOO_SOCKET_IFNAME: enp23s0f3
             HCCL_CONNECT_TIMEOUT: 1800
             HCCL_EXEC_TIMEOUT: 1800
+            HCCL_RDMA_TIMEOUT: 20
             HCCL_INTRA_PCIE_ENABLE: 0
             HCCL_INTRA_ROCE_ENABLE: 1
             HCCL_OP_EXPANSION_MODE: AIV
