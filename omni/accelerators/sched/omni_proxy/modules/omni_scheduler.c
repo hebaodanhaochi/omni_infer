@@ -125,8 +125,7 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
 
         assert(omni_req_is_in_phase(req, PHASE_PREFILL_WAITING_SCHEDULE));
 
-        // uint32_t least_load = UINT32_MAX;
-        uint32_t selected = UINT32_MAX;
+        uint32_t selected = rand() % gs->num_decode_endpoints;
         uint32_t best_match = 0;
         uint32_t best_load_tokens = UINT32_MAX;
         uint32_t best_running = UINT32_MAX;
@@ -140,7 +139,7 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
 
             uint32_t load_tokens = gs->prefill_states[j].num_tokens;
             uint32_t running = gs->prefill_states[j].num_running;
-            if (load_tokens > olcf->max_batch_num_token || running > olcf->prefill_max_num_req) //overload
+            if (load_tokens > olcf->max_batch_num_token || running > olcf->prefill_max_num_seqs) //overload
                 continue;
             if (m > best_match ||
                 (m == best_match && load_tokens < best_load_tokens) ||
@@ -201,6 +200,11 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
 
         req->metrics.time_prefill_scheduled = ngx_current_msec;
 
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
+                            "<<<Action: Enter state P scheduled; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
+
         ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0, "[Prefill-%d] Schedule to: %d",
                       req->slot_index, req->prefill_upstream_endpoint_idx);
     }
@@ -208,7 +212,7 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
     // TODO: estimated expected next schedule time
 }
 
-void omni_proxy_schedule_decode(omni_global_state_t *gs)
+void omni_proxy_schedule_decode(omni_global_state_t *gs, ngx_http_omni_loc_conf_t *olcf)
 {
     omni_req_group_t *group = &gs->groups[PHASE_DECODE_WAITING_SCHEDULE];
     // TODO: Check should schedule or wait based on upstream expected come back time
@@ -228,11 +232,11 @@ void omni_proxy_schedule_decode(omni_global_state_t *gs)
         assert(omni_req_is_in_phase(req, PHASE_DECODE_WAITING_SCHEDULE));
 
         uint32_t least_load = UINT32_MAX;
-        uint32_t selected = UINT32_MAX;
+        uint32_t selected = rand() % gs->num_decode_endpoints;
         for (int m = gs->last_selected_decode; m < gs->num_decode_endpoints + gs->last_selected_decode; m++)
         {
             int j = m % gs->num_decode_endpoints;
-            if (gs->decode_states[j].num_tokens < least_load)
+            if (gs->decode_states[j].num_tokens < least_load && gs->decode_states[j].num_running < olcf->decode_max_num_seqs)
             {
                 least_load = gs->decode_states[j].num_tokens;
                 selected = j;
@@ -253,6 +257,11 @@ void omni_proxy_schedule_decode(omni_global_state_t *gs)
         omni_req_enter_phase(req, PHASE_DECODE_SCHEDULED);
 
         req->metrics.time_decode_scheduled = ngx_current_msec;
+
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
+                            "<<<Action: Enter state D scheduled; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
         ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
                       "[Decode-%d] Schedule to: %d (load=%ui)",

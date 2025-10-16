@@ -15,6 +15,7 @@ ngx_module_t ngx_http_omni_proxy_module;
 #define DECODE_ENDPOINTS "decode_endpoints"
 
 #define TIMER_INTERVAL 1
+#define UUID_STR_LEN 37
 
 static const char *PREFILL_URI = "/prefill_sub";
 static const size_t PREFILL_URI_LEN = sizeof("/prefill_sub") - 1;
@@ -53,6 +54,26 @@ static omni_req_t *omni_req_init(ngx_http_request_t *r)
 
     ngx_log_error(NGX_LOG_INFO, r->connection->log, 0, "Allocate Req:%d",
                   req->slot_index);
+    
+    ngx_list_part_t *part = &r->headers_in.headers.part;
+    ngx_table_elt_t *header = part->elts;
+    ngx_uint_t i;
+    for (i = 0; /* void */; i++) {
+        if (i >= part->nelts) {
+            if (part->next == NULL) break;
+            part = part->next;
+            header = part->elts;
+            i = 0;
+        }
+        if (header[i].key.len == sizeof("X-Request-Id") - 1 &&
+            ngx_strncasecmp(header[i].key.data, (u_char*)"X-Request-Id", sizeof("X-Request-Id") - 1) == 0) {
+            size_t len = header[i].value.len;
+            if (len >= UUID_STR_LEN) len = UUID_STR_LEN - 1;
+            ngx_memcpy(req->request_id, header[i].value.data, len);
+            req->request_id[len] = '\0';
+            break;
+        }
+    }
 
     return req;
 }
@@ -118,7 +139,8 @@ static void omni_proxy_post_tokenized(omni_req_t *req)
         ngx_log_error(NGX_LOG_INFO,
                       omni_get_http_request(req)->connection->log,
                       0,
-                      "[Tokenization] prefill[%ui] match_depth=%ui",
+                      "[APC_MATCHING-%d] prefill[%ui] match_depth=%ui",
+                      req->slot_index,
                       i,
                       local_match_depths[i]);
 
@@ -129,7 +151,8 @@ static void omni_proxy_post_tokenized(omni_req_t *req)
     ngx_log_error(NGX_LOG_INFO,
                   omni_get_http_request(req)->connection->log,
                   0,
-                  "[Tokenization] computed num_prefill=%ui, max_match_depth=%ui",
+                  "[APC_MATCHING-%d] computed num_prefill=%ui, max_match_depth=%ui",
+                  req->slot_index,
                   num_prefill,
                   computed_max);
     
@@ -145,6 +168,13 @@ static void omni_proxy_post_tokenized(omni_req_t *req)
     omni_phase_transition_all(req, 0, PHASE_PREFILL_WAITING_SCHEDULE);
     req->metrics.time_enter_wait_prefill = ngx_current_msec;
 
+    ngx_http_request_t *r = omni_get_http_request(req);
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                    "<<<Action: Enter state P waiting; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
+
+
     if (g_state->pd_policy == PD_PARALLEL)
     {
         omni_add_req_to_group(req->slot_index, &local_state.groups[PHASE_DECODE_WAITING_SCHEDULE]);
@@ -158,6 +188,11 @@ static void omni_proxy_req_body_handler(ngx_http_request_t *r)
     omni_req_context_t *ctx = omni_get_req_ctx(r);
     req->metrics.time_contents_received = ngx_current_msec;
     ngx_log_error(NGX_LOG_INFO, r->connection->log, 0, "[Prefill-%d]: request body received", req->slot_index);
+
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                    "<<<Action: Enter state tokenization; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
     omni_proxy_save_origin_body(r, ctx);
 
@@ -193,6 +228,12 @@ static void omni_proxy_req_body_handler(ngx_http_request_t *r)
 }
 static inline void omni_proxy_cleanup_req(omni_req_t *req)
 {
+    ngx_http_request_t *r = omni_get_http_request(req);
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                "<<<Action: Received all tokens; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
+
     omni_proxy_request_phase_t phases[PHASE_MAX];
     size_t count = 0;
     omni_req_get_phases(req, phases, &count);
@@ -304,6 +345,11 @@ static ngx_int_t omni_proxy_handler(ngx_http_request_t *r)
 
     req->metrics.time_received = ngx_current_msec;
 
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                    "<<<Action: Time received; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
+
     ngx_http_cleanup_t *cleanup = ngx_http_cleanup_add(r, 0);
     cleanup->handler = omni_proxy_main_req_cleanup;
     cleanup->data = req;
@@ -330,6 +376,11 @@ static ngx_int_t ngx_http_prefill_post_subrequest(ngx_http_request_t *subr, void
     ngx_http_request_t *r = omni_get_http_request(req);
     omni_req_context_t *ctx = omni_get_req_ctx(subr);
     req->metrics.time_prefilled = ngx_current_msec;
+
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                    "<<<Action: Finish P running; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
     ngx_connection_t *c = r->connection;
 
@@ -444,6 +495,10 @@ static ngx_int_t ngx_http_prefill_post_subrequest(ngx_http_request_t *subr, void
     {
         omni_phase_transition_all(req, PHASE_PREFILLING, PHASE_DECODE_WAITING_SCHEDULE);
         req->metrics.time_enter_wait_decode = ngx_current_msec;
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                    "<<<Action: Enter state D waiting; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
     }
 
     return NGX_DONE;
@@ -506,6 +561,11 @@ static ngx_int_t ngx_http_prefill_wakeup(omni_req_t *req)
     omni_phase_transition_all(req, PHASE_PREFILL_SCHEDULED, PHASE_PREFILLING);
 
     req->metrics.time_to_prefill = ngx_current_msec;
+
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                    "<<<Action: Enter state P running; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
     ngx_log_error(NGX_LOG_INFO, r->connection->log, 0, "[Prefill-%d] Submit to:%d",
                   req->slot_index, req->prefill_upstream_endpoint_idx);
@@ -583,9 +643,25 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
         if (req->metrics.decoded_tokens != 0)
         {
             req->metrics.tpot =
-                ((req->metrics.tpot * req->metrics.decoded_tokens - 1) +
+                ((req->metrics.tpot * (req->metrics.decoded_tokens - 1)) +
                  ngx_current_msec - req->metrics.time_last_reponse) /
                 req->metrics.decoded_tokens;
+        }
+        if (req->metrics.decoded_tokens == 2){
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                        "<<<Action: Proxy got first token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
+        }else if (req->metrics.decoded_tokens == 3){
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                        "<<<Action: Proxy got second token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
+        }else if (req->metrics.decoded_tokens == 4){
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                        "<<<Action: Proxy got third token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
         }
         ngx_log_error(NGX_LOG_DEBUG, r->connection->log, 0,
                       "[Decode Update Stats]  req %d prompt_tokens= %ui decoded_tokens= %ui; decode upstream %d num_tokens=%ui",
@@ -629,11 +705,7 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
             us->his.count++;
         }
 
-        us->his.head++;
-        if (us->his.head == NUM_PREFILL_BATCH_METRICS_HIS)
-        {
-            us->his.head = 0;
-        }
+        us->his.head = (us->his.head + 1) % NUM_PREFILL_BATCH_METRICS_HIS;
 
         batch = &us->his.his[us->his.head];
         ngx_memzero(batch, sizeof(omni_batch_metrics_t));
@@ -927,7 +999,7 @@ static ngx_int_t ngx_http_omni_start_decode_upstream(ngx_http_request_t *r)
     ngx_http_upstream_t *u = r->upstream;
 
     u->conf = olcf->upstream->srv_conf[ngx_http_upstream_module.ctx_index];
-    u->conf->buffer_size = 8192;
+    u->conf->buffer_size = 1024;
     u->conf->send_lowat = 0;
 
     u->create_request = ngx_http_omni_create_request;
@@ -984,6 +1056,11 @@ static ngx_int_t ngx_http_decode_wakeup(omni_req_t *req)
 
     omni_phase_transition_all(req, PHASE_DECODE_SCHEDULED, PHASE_DECODING);
     req->metrics.time_to_decode = ngx_current_msec;
+
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                "<<<Action: Enter state D running; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
     if (rc == NGX_OK)
     {
@@ -1079,7 +1156,9 @@ static void omni_proxy_schedule(omni_global_state_t *gs)
         if (local_state.loc_conf) {
             omni_proxy_schedule_prefill(gs, local_state.loc_conf);
         }
-        omni_proxy_schedule_decode(gs);
+        if (local_state.loc_conf) {
+            omni_proxy_schedule_decode(gs, local_state.loc_conf);
+        }
         ngx_shmtx_unlock(&gs->shmtx);
     }
 }
@@ -1183,8 +1262,8 @@ static void *ngx_http_omni_create_loc_conf(ngx_conf_t *cf)
 
     conf->vllm_kv_port_offset = NGX_CONF_UNSET;
     conf->max_batch_num_token = NGX_CONF_UNSET_UINT;
-    conf->prefill_max_num_req = NGX_CONF_UNSET_UINT;
-    conf->decode_max_num_req = NGX_CONF_UNSET_UINT;
+    conf->prefill_max_num_seqs = NGX_CONF_UNSET_UINT;
+    conf->decode_max_num_seqs = NGX_CONF_UNSET_UINT;
     conf->prefill_starvation_timeout = NGX_CONF_UNSET_UINT;
 
     return conf;
@@ -1210,8 +1289,8 @@ static char *ngx_http_omni_merge_loc_conf(ngx_conf_t *cf, void *parent, void *ch
     }
 
     ngx_conf_merge_uint_value(conf->max_batch_num_token, prev->max_batch_num_token, 32000);
-    ngx_conf_merge_uint_value(conf->prefill_max_num_req, prev->prefill_max_num_req, 32);
-    ngx_conf_merge_uint_value(conf->decode_max_num_req, prev->decode_max_num_req, 32);
+    ngx_conf_merge_uint_value(conf->prefill_max_num_seqs, prev->prefill_max_num_seqs, 32);
+    ngx_conf_merge_uint_value(conf->decode_max_num_seqs, prev->decode_max_num_seqs, 32);
     ngx_conf_merge_uint_value(conf->prefill_starvation_timeout, prev->prefill_starvation_timeout, 400);
 
     if (conf->metrics_enabled == NGX_CONF_UNSET)
@@ -1515,6 +1594,19 @@ static void ngx_omni_tokenizer_pipe_handler(ngx_event_t *ev)
             req->metrics.time_tokenized = ngx_current_msec;
             printf("Tokenize %ld, time taken:%lu\n", req->tokenizer_req.input_len, ngx_current_msec - req->metrics.time_contents_received);
             print_tokenize_result(&req->tokenizer_req);
+            req->metrics.prompt_num_tokens = req->tokenizer_req.input_ids_len;
+            ngx_log_error(NGX_LOG_INFO,
+                  ev->log,
+                  0,
+                  "[Tokenize-%d] get prompt_tokens %d",
+                  slot_id,
+                  req->tokenizer_req.input_ids_len);
+
+            ngx_http_request_t *r = omni_get_http_request(req);
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                        "<<<Action: Enter state APC matching; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
             omni_proxy_post_tokenized(req);
         }
@@ -1738,12 +1830,12 @@ static ngx_int_t omni_proxy_init_process(ngx_cycle_t *cycle)
 
     if (local_state.loc_conf) {
         ngx_log_error(NGX_LOG_WARN, cycle->log, 0,
-                      "[OMNI SCHED] Worker %P Initialized: max_batch_num_token=%ui, prefill_max_num_req=%ui, prefill_starvation_timeout=%ui, decode_max_num_req=%ui.",
+                      "[OMNI SCHED] Worker %P Initialized: max_batch_num_token=%ui, prefill_max_num_seqs=%ui, prefill_starvation_timeout=%ui, decode_max_num_seqs=%ui.",
                       ngx_pid,
                       local_state.loc_conf->max_batch_num_token,
-                      local_state.loc_conf->prefill_max_num_req,
+                      local_state.loc_conf->prefill_max_num_seqs,
                       local_state.loc_conf->prefill_starvation_timeout,
-                      local_state.loc_conf->decode_max_num_req);
+                      local_state.loc_conf->decode_max_num_seqs);
     }
 
     local_state.omni_proxy_timer_event.handler = omni_proxy_timer_handler;
@@ -1924,18 +2016,18 @@ static ngx_command_t omni_proxy_commands[] = {
      offsetof(ngx_http_omni_loc_conf_t, max_batch_num_token),
      NULL},
 
-    {ngx_string("omni_proxy_prefill_max_num_req"),
+    {ngx_string("omni_proxy_prefill_max_num_seqs"),
      NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
      ngx_conf_set_num_slot,
      NGX_HTTP_LOC_CONF_OFFSET,
-     offsetof(ngx_http_omni_loc_conf_t, prefill_max_num_req),
+     offsetof(ngx_http_omni_loc_conf_t, prefill_max_num_seqs),
      NULL},
     
-    {ngx_string("omni_proxy_decode_max_num_req"),
+    {ngx_string("omni_proxy_decode_max_num_seqs"),
      NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
      ngx_conf_set_num_slot,
      NGX_HTTP_LOC_CONF_OFFSET,
-     offsetof(ngx_http_omni_loc_conf_t, decode_max_num_req),
+     offsetof(ngx_http_omni_loc_conf_t, decode_max_num_seqs),
      NULL},
 
     {ngx_string("omni_proxy_prefill_starvation_timeout"),

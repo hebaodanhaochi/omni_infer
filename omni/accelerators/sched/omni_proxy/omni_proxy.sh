@@ -15,8 +15,8 @@ log_level="notice"
 omni_proxy_pd_policy="sequential"
 omni_proxy_model_path=""
 omni_proxy_max_batch_num_token="32000"
-omni_proxy_prefill_max_num_req="32"
-omni_proxy_decode_max_num_req="32"
+omni_proxy_prefill_max_num_seqs="32"
+omni_proxy_decode_max_num_seqs="32"
 omni_proxy_prefill_starvation_timeout="400"
 
 dry_run=false
@@ -39,8 +39,8 @@ print_help() {
     echo "  --omni-proxy-pd-policy <policy> sequential or parallel (default: sequential)"
     echo "  --omni-proxy-model-path <path>  Path to model directory (default: unset)"
     echo "  --omni-proxy-max-batch-num-token <N>      max_batch_num_token (default: 32000)"
-    echo "  --omni-proxy-prefill-max-num-req <N>      prefill_max_num_req (default: 32)"
-    echo "  --omni-proxy-decode-max-num-req <N>       decode_max_num_req (default: 32)"
+    echo "  --omni-proxy-prefill-max-num-seqs <N>      prefill_max_num_seqs (default: 32)"
+    echo "  --omni-proxy-decode-max-num-seqs <N>       decode_max_num_seqs (default: 32)"
     echo "  --omni-proxy-prefill-starvation-timeout <N> prefill_starvation_timeout (default: 400)"
     echo "  --dry-run                       Only generate nginx config, do not start nginx"
     echo "  --stop                          Stop nginx"
@@ -50,8 +50,9 @@ print_help() {
     echo "EXAMPLE:"
     echo "  bash $0 \\"
     echo "      --nginx-conf-file /usr/local/nginx/conf/nginx.conf \\"
-    echo "      --listen-port 7000 \\"
     echo "      --core-num 4 \\"
+    echo "      --start-core-index 0 \\"
+    echo "      --listen-port 7000 \\"
     echo "      --prefill-endpoints 127.0.0.1:9000,127.0.0.2:9001 \\"
     echo "      --decode-endpoints 127.0.0.3:9100,127.0.0.3:9101 \\"
     echo "      --omni-proxy-pd-policy  sequential \\"
@@ -109,12 +110,12 @@ while [[ $# -gt 0 ]]; do
             omni_proxy_max_batch_num_token="$2"
             shift 2
             ;;
-        --omni-proxy-prefill-max-num-req)
-            omni_proxy_prefill_max_num_req="$2"
+        --omni-proxy-prefill-max-num-seqs)
+            omni_proxy_prefill_max_num_seqs="$2"
             shift 2
             ;;
-        --omni-proxy-decode-max-num-req)
-            omni_proxy_decode_max_num_req="$2"
+        --omni-proxy-decode-max-num-seqs)
+            omni_proxy_decode_max_num_seqs="$2"
             shift 2
             ;;
         --omni-proxy-prefill-starvation-timeout)
@@ -175,20 +176,20 @@ function rollback_nginx_conf() {
 }
 
 function gen_affinity_masks() {
-    local count=$1
+    local start_core_index=$1
+    local core_num=$2
     local masks=()
-    for ((i=0; i<count; i++)); do
+    for ((i=0; i<core_num; i++)); do
         local mask=""
-        for ((j=0; j<count; j++)); do
-            if ((j == i)); then
-                mask="${mask}1"
+        local total_bits=$((start_core_index + core_num))
+        for ((j=0; j<total_bits; j++)); do
+            if (( j == start_core_index + i )); then
+                mask="1$mask"
             else
-                mask="${mask}0"
+                mask="0$mask"
             fi
         done
-        while ((${#mask} < 16)); do
-            mask="0${mask}"
-        done
+        mask=$(echo "$mask" | sed 's/^0*//')
         masks+=("$mask")
     done
     echo "${masks[@]}"
@@ -198,6 +199,9 @@ function gen_upstream_block() {
     local name="$1"
     local endpoints="$2"
     local block="    upstream $name {\n"
+    block+="        keepalive 2048;\n"
+    block+="        keepalive_timeout 110s;\n"
+    block+="        keepalive_requests 20000;\n"
     IFS=',' read -ra list <<< "$endpoints"
     for addr in "${list[@]}"; do
         block+="        server $addr max_fails=3 fail_timeout=10s;\n"
@@ -207,7 +211,7 @@ function gen_upstream_block() {
 }
 
 function generate_nginx_conf() {
-    affinity_masks=$(gen_affinity_masks "$core_num")
+    affinity_masks=$(gen_affinity_masks "$start_core_index" "$core_num")
     # backup config if exists
     if [[ -f "$nginx_conf_file" ]]; then
         \cp -n "$nginx_conf_file" "${nginx_conf_file}_bak"
@@ -233,15 +237,12 @@ events {
     use epoll;
     accept_mutex off;
     multi_accept on;
-    worker_connections 4096;
+    worker_connections 102400;
 }
 
 http {
     proxy_http_version 1.1;
     tcp_nodelay on;
-    keepalive 2048;
-    keepalive_requests 20000;
-    keepalive_timeout 110s;
     client_max_body_size 10M;
     client_body_buffer_size 1M;
 
@@ -262,8 +263,8 @@ $(gen_upstream_block "decode_endpoints" "$decode_endpoints")
             omni_proxy decode_endpoints;
             omni_proxy_pd_policy $omni_proxy_pd_policy;
             omni_proxy_max_batch_num_token $omni_proxy_max_batch_num_token;
-            omni_proxy_prefill_max_num_req $omni_proxy_prefill_max_num_req;
-            omni_proxy_decode_max_num_req $omni_proxy_decode_max_num_req;
+            omni_proxy_prefill_max_num_seqs $omni_proxy_prefill_max_num_seqs;
+            omni_proxy_decode_max_num_seqs $omni_proxy_decode_max_num_seqs;
             omni_proxy_prefill_starvation_timeout $omni_proxy_prefill_starvation_timeout;
 EOF
 
