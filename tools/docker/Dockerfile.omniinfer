@@ -16,7 +16,7 @@ RUN export http_proxy=${HTTP_PROXY} && \
     export https_proxy=${HTTP_PROXY} && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} --no-cache-dir \
         regex==2025.7.31 pybind11==3.0.0 pyproject_hooks==1.2.0 setuptools-scm==8.3.1 build==1.2.2.post1 pyyaml==6.0.2 Cython numpy && \
-    yum install -y git gcc g++ make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd libuuid-devel python3-devel gmock-devel
+    yum install -y git gcc g++ make cmake zlib-devel pcre-devel openssl-devel wget tar rpm-build etcd libuuid-devel python3-devel
 
 # Download source code and build whl
 COPY build_whl.sh /workspace/
@@ -41,7 +41,7 @@ RUN export http_proxy=${HTTP_PROXY} && \
     pip install -i ${PIP_INDEX_URL} --trusted-host ${PIP_TRUSTED_HOST} \
         -r /workspace/requirements/develop.txt && \
     pip cache purge && \
-    yum -y install vim wget iputils zeromq-devel && \
+    yum -y install vim wget iputils zeromq-devel gmock-devel && \
     yum clean all && \
     rm -rf /var/cache/yum
 
