@@ -94,7 +94,7 @@ class BaseOmniCache(ABC):
             self.head_size_ratio = [512, 64, 128]
             self.head_size = attn_spec.head_size - 1
             if self.head_size != 512 + 64 + 128:
-                raise ValueError(f"When enabling fgsa, head_size should be 705, but got {attn_spec.head_size}.")
+                raise ValueError(f"When enabling fgsa, head_size should be 704, but got {attn_spec.head_size}.")
         else:
             self.head_size_ratio = [512, 64]
             self.head_size = attn_spec.head_size
@@ -165,16 +165,7 @@ class PrefillOmniCache(BaseOmniCache):
         self.arange_cpu = torch.arange(max_model_len, device='cpu', dtype=torch.int64)
         self.arange = self.arange_cpu.to(device=self.device)
 
-        # buffer for offloading current batch's KV
-        # self.batch_buffer_cpu = torch.empty(
-        #     max_num_batched_tokens,
-        #     self.num_nz_heads,
-        #     NZ_DIM,
-        #     dtype=self.dtype,
-        #     device='cpu',
-        #     pin_memory=True,
-        # )
-        
+       
         total_slices = sum(self.head_size_ratio)
         self.batch_buffer_cpu = [
             torch.empty(
@@ -277,11 +268,9 @@ class PrefillOmniCache(BaseOmniCache):
         num_blocks_prefill = numel_per_layer // numel_per_block  # floor division
 
         p_shape = (
-            num_blocks_prefill,
             num_layers,
+            num_blocks_prefill,
             block_size,
-            # num_kv_heads * divide_or_raise(head_size, NZ_DIM),  # 36 (44) if TP16 for DSV3 (DSV3.2)
-            # NZ_DIM,
             head_size
         )
 
@@ -437,87 +426,12 @@ class PrefillOmniCache(BaseOmniCache):
                 copy_start += q_len
             self.h2d_event.record(self.h2d_stream)
 
-    # def synchronize_d2h(
-    #     self,
-    #     kv_states: List[torch.Tensor],
-    #     layer_idx: int,
-    #     kv_event: torch.npu.Event,
-    # ) -> None:
-    #     if self.copy_thread and self.copy_thread.is_alive():
-    #         # wait for the buffer->host operation called last time (i.e., in the last layer)
-    #         self.copy_thread.join()
-    #     if model_extra_config.operator_opt_config.enable_dsa:
-    #         kv_a, k_pe, k_indexer = kv_states
-    #     else:
-    #         kv_a, k_pe = kv_states
-    #     # if self.tp_local_rank == 0:
-    #     #     dump_root = "/data/yyx/d2h_dump"
-    #     #     os.makedirs(dump_root, exist_ok=True)      # 确保目录存在
-    #     #     for name, t in zip(("kv_a", "k_pe"), (kv_a, k_pe)):
-    #     #         torch.save(t.cpu(), f"{dump_root}/p_node_tensor_layer_{layer_idx}_{name}.pt")
-    #     num_tokens = kv_a.shape[0]
-
-    #     total_head_slices = sum(self.head_size_ratio)
-    #     if model_extra_config.operator_opt_config.enable_dsa:
-    #         self.local_head_size_kvi = [self.local_head_size * self.head_size_ratio[0] // total_head_slices,
-    #                                     self.local_head_size * self.head_size_ratio[1] // total_head_slices,
-    #                                     self.local_head_size * self.head_size_ratio[2] // total_head_slices]
-    #         slices = [list(range(self.tp_local_rank*self.head_size_ratio[0],(self.tp_local_rank+1)*self.head_size_ratio[0])),
-    #                   list(range(self.tp_local_rank*self.head_size_ratio[1],(self.tp_local_rank+1)*self.head_size_ratio[1])),
-    #                   list(range(self.tp_local_rank*self.head_size_ratio[2],(self.tp_local_rank+1)*self.head_size_ratio[2]))]
-    #     else:
-    #         self.local_head_size_kvi = [self.local_head_size * self.head_size_ratio[0] // total_head_slices,
-    #                                     self.local_head_size * self.head_size_ratio[1] // total_head_slices]
-    #         slices = [list(range(self.tp_local_rank*self.head_size_ratio[0],(self.tp_local_rank+1)*self.head_size_ratio[0])),
-    #                   list(range(self.tp_local_rank*self.head_size_ratio[1],(self.tp_local_rank+1)*self.head_size_ratio[1]))]
-
-    #     d2h_event = torch.npu.Event(blocking=False, enable_timing=False)
-    #     with torch.npu.stream(self.d2h_stream):
-    #         self.d2h_stream.wait_event(kv_event)  # wait for main stream to compute key_states and value_states
-    #         kv_a = (
-    #             kv_a[..., self.tp_node_id*self.local_head_size_kvi[0] : (self.tp_node_id+1)*self.local_head_size_kvi[0]] # (T, 36, 16) for DSV3 and (T, 44, 16) for DSV3.2
-    #         )
-    #         self.batch_buffer_cpu[0][:num_tokens,:,self.tp_local_rank].copy_(kv_a[..., slices[0]].squeeze(1), non_blocking=True)
-    #         k_pe = (
-    #             k_pe[..., self.tp_node_id*self.local_head_size_kvi[1] : (self.tp_node_id+1)*self.local_head_size_kvi[1]]
-    #              # (T, 36, 16) for DSV3 and (T, 44, 16) for DSV3.2
-    #         )
-    #         self.batch_buffer_cpu[1][:num_tokens,:,self.tp_local_rank].copy_(k_pe[..., slices[1]].squeeze(1), non_blocking=True)
-    #         if model_extra_config.operator_opt_config.enable_dsa:
-    #             k_indexer = (
-    #                 k_indexer[..., self.tp_node_id*self.local_head_size_kvi[2] : (self.tp_node_id+1)*self.local_head_size_kvi[2]]
-    #                 # (T, 36, 16) for DSV3 and (T, 44, 16) for DSV3.2
-    #             )
-    #             self.batch_buffer_cpu[2][:num_tokens,:,self.tp_local_rank].copy_(k_indexer[..., slices[2]].squeeze(1), non_blocking=True)
-    #         d2h_event.record(self.d2h_stream)
-    #     # need to keep it, but why?
-    #     kv_states[0].record_stream(self.d2h_stream)
-
-    #     # if self.tp_local_rank == 0:
-    #     #     dump_root = "/data/yyx/d2h_dump1"
-    #     #     os.makedirs(dump_root, exist_ok=True)      # 确保目录存在
-    #     #     for name, t in zip(("kv_a", "k_pe"), (kv_a, k_pe)):
-    #     #         torch.save(t.cpu(), f"{dump_root}/p_node_tensor_layer_{layer_idx}_{name}.pt")
-
-    #     self.copy_thread = threading.Thread(
-    #         target=self._update_host_cache_thread,
-    #         args=(num_tokens, layer_idx, slices, d2h_event),
-    #         daemon=False,
-    #     )
-    #     self.copy_thread.start()
-
-    # def _update_host_cache_thread(self, num_tokens, layer_idx, slices, event):
-    #     torch.npu.set_device(self.device)  # On Ascend, the device context is thread-local.
-    #     event.synchronize()  # block current thread until event finishes
-    #     with self.copy_lock:
-    #         block_ids = self.batch_slots_cpu[:num_tokens:self.block_size] // self.block_size
-    #         blocks = [self.host_cache.get_block(i) for i in block_ids]
-
-    #         for i, block in enumerate(blocks):
-    #             for j, kv_x in enumerate(block):
-    #                 end = ( i + 1 ) * self.block_size
-    #                 end = end if end < num_tokens else num_tokens
-    #                 kv_x[layer_idx, : end-i*self.block_size, slices[j]] = self.batch_buffer_cpu[j][i * self.block_size: end, : , self.tp_local_rank]
+    def _copy_tensor_to_buffer(self, src_tensor, buffer_idx):
+        offset = src_tensor.shape[0] // self.tp_world_size
+        start = self.tp_rank * offset
+        end = (self.tp_rank + 1) * offset
+        tensor_slice = src_tensor[start:end, ...]
+        self.batch_buffer_cpu[buffer_idx][0:offset, ...].copy_(tensor_slice.squeeze(1), non_blocking=True)
 
     # modified by gpt to improve efficiency
     def synchronize_d2h(
@@ -539,74 +453,33 @@ class PrefillOmniCache(BaseOmniCache):
 
         # 根据 head_size_ratio 计算各段的本地列数
         total_head_slices = sum(self.head_size_ratio)
-        if model_extra_config.operator_opt_config.enable_dsa:
-            self.local_head_size_kvi = [
-                self.local_head_size * self.head_size_ratio[0] // total_head_slices,
-                self.local_head_size * self.head_size_ratio[1] // total_head_slices,
-                self.local_head_size * self.head_size_ratio[2] // total_head_slices,
-            ]
-            # 用连续切片区间而不是 list 索引，避免高级索引导致的 gather 和碎片访问
-            slice_ranges = [
-                (self.tp_local_rank * self.head_size_ratio[0], (self.tp_local_rank + 1) * self.head_size_ratio[0]),
-                (self.tp_local_rank * self.head_size_ratio[1], (self.tp_local_rank + 1) * self.head_size_ratio[1]),
-                (self.tp_local_rank * self.head_size_ratio[2], (self.tp_local_rank + 1) * self.head_size_ratio[2]),
-            ]
-        else:
-            self.local_head_size_kvi = [
-                self.local_head_size * self.head_size_ratio[0] // total_head_slices,
-                self.local_head_size * self.head_size_ratio[1] // total_head_slices,
-            ]
-            slice_ranges = [
-                (self.tp_local_rank * self.head_size_ratio[0], (self.tp_local_rank + 1) * self.head_size_ratio[0]),
-                (self.tp_local_rank * self.head_size_ratio[1], (self.tp_local_rank + 1) * self.head_size_ratio[1]),
-            ]
+        ratios = self.head_size_ratio[:3] if model_extra_config.operator_opt_config.enable_dsa else self.head_size_ratio[:2]
+        self.local_head_size_kvi = [
+            self.local_head_size * r // total_head_slices for r in ratios
+        ]
 
         d2h_event = torch.npu.Event(blocking=False, enable_timing=False)
         with torch.npu.stream(self.d2h_stream):
-            # 等待计算流完成本层计算
             self.d2h_stream.wait_event(kv_event)
 
-            # 段0（kv_a）：先按 node 连续切片，再按 local_rank 连续切片，保证源是 contiguous，有利于 DMA
-            node0_s = self.tp_node_id * self.local_head_size_kvi[0]
-            node0_e = (self.tp_node_id + 1) * self.local_head_size_kvi[0]
-            col0_s, col0_e = slice_ranges[0]
-            kv_a_slice = kv_a[..., node0_s:node0_e][..., col0_s:col0_e].contiguous()
-            self.batch_buffer_cpu[0][:num_tokens, :, self.tp_local_rank].copy_(kv_a_slice.squeeze(1), non_blocking=True)
-
-            # 段1（k_pe）
-            node1_s = self.tp_node_id * self.local_head_size_kvi[1]
-            node1_e = (self.tp_node_id + 1) * self.local_head_size_kvi[1]
-            col1_s, col1_e = slice_ranges[1]
-            k_pe_slice = k_pe[..., node1_s:node1_e][..., col1_s:col1_e].contiguous()
-            self.batch_buffer_cpu[1][:num_tokens, :, self.tp_local_rank].copy_(k_pe_slice.squeeze(1), non_blocking=True)
-
-            # 段2（k_indexer）可选
+            self._copy_tensor_to_buffer(kv_a, 0)
+            self._copy_tensor_to_buffer(k_pe, 1)
             if model_extra_config.operator_opt_config.enable_dsa:
-                node2_s = self.tp_node_id * self.local_head_size_kvi[2]
-                node2_e = (self.tp_node_id + 1) * self.local_head_size_kvi[2]
-                col2_s, col2_e = slice_ranges[2]
-                k_indexer_slice = k_indexer[..., node2_s:node2_e][..., col2_s:col2_e].contiguous()
-                self.batch_buffer_cpu[2][:num_tokens, :, self.tp_local_rank].copy_(k_indexer_slice.squeeze(1), non_blocking=True)
+                self._copy_tensor_to_buffer(k_indexer, 2)
 
-            # 记录 D2H 结束事件（异步）
             d2h_event.record(self.d2h_stream)
 
-        # 需要保留，避免张量被提前释放
         kv_states[0].record_stream(self.d2h_stream)
 
-        # 启动落盘线程：仅把连续切片区间传过去，避免在子线程里再构造 list 索引
         self.copy_thread = threading.Thread(
             target=self._update_host_cache_thread,
-            args=(num_tokens, layer_idx, slice_ranges, d2h_event),
+            args=(num_tokens, layer_idx, d2h_event),
             daemon=False,
         )
         self.copy_thread.start()
 
-
-    def _update_host_cache_thread(self, num_tokens, layer_idx, slice_ranges, event):
-        # Ascend: 线程本地设备上下文
+    def _update_host_cache_thread(self, num_tokens, layer_idx, event):
         torch.npu.set_device(self.device)
-        # 等待 D2H 完成
         event.synchronize()
 
         with self.copy_lock:
@@ -614,17 +487,12 @@ class PrefillOmniCache(BaseOmniCache):
             blocks = [self.host_cache.get_block(i) for i in block_ids]
 
             for i, block in enumerate(blocks):
-                # 计算当前块的行范围 [row0, row1)
                 row0 = i * self.block_size
                 row1 = num_tokens if (i + 1) * self.block_size > num_tokens else (i + 1) * self.block_size
                 rows = row1 - row0
 
-                # 逐段写入, 目标也是连续列切片 [col_s:col_e]，避免 list 索引导致的 CPU 端散射
                 for j, kv_x in enumerate(block):
-                    col_s, col_e = slice_ranges[j]
-                    # 目标：kv_x[layer_idx, :rows, col_s:col_e]
-                    # 源：self.batch_buffer_cpu[j][row0:row1, :, self.tp_local_rank]（连续行块）
-                    kv_x[layer_idx, :rows, col_s:col_e] = self.batch_buffer_cpu[j][row0:row1, :, self.tp_local_rank]
+                    kv_x[layer_idx, :rows] = self.batch_buffer_cpu[j][row0:row1, :, self.tp_local_rank]
 
 class DecodeOmniCache(BaseOmniCache):
     def __init__(
@@ -647,12 +515,9 @@ class DecodeOmniCache(BaseOmniCache):
 
         dp_rank = self.dp_local_rank
 
-        # local_block_ids = [list(range(blocks_per_rank)), list(range(blocks_per_rank))]
-        # blocks_per_rank = self.host_cache.shape[1]
         blocks_per_rank = self.host_cache.num_blocks
 
         self.block_table = torch.arange(blocks_per_rank, dtype=torch.long, device=self.device)
-        # self.buffer = self.host_cache[dp_rank, :blocks_per_rank].to(self.device, non_blocking=True)
         self._copy_stream = getattr(self, "_copy_stream", torch.npu.Stream())
 
     def calc_cache_shape(self) -> Tuple[Tuple[int, ...], int]:
@@ -682,11 +547,9 @@ class DecodeOmniCache(BaseOmniCache):
         # Here we 'reshape' the cache to (num_dies, num_blocks_per_die, ...) for efficient addressing.
         d_shape = (
             NUM_DIE_PER_MACH,
-            num_blocks_decode,
             num_layers,
+            num_blocks_decode,
             block_size,
-            # num_kv_heads * divide_or_raise(head_size, NZ_DIM),
-            # NZ_DIM,
             head_size
         )
 
@@ -727,31 +590,6 @@ class DecodeOmniCache(BaseOmniCache):
                 else:
                     raise ValueError("Unknown KV cache spec type.")
         return kv_caches
-
-    # @staticmethod
-    def combine_after_pull(self, tensor: torch.Tensor, tp_nnodes: int):
-        if tp_nnodes == 1:
-            if not self.enable_dsa:
-                tensor = tensor.transpose(-2, -3).contiguous()
-            return tensor
-
-        num_block, num_layer, block_size, nz_heads, nz_dim = tensor.shape
-        tensor = tensor.view(num_block,
-                             tp_nnodes,
-                             num_layer,
-                             block_size,
-                             divide_or_raise(nz_heads, tp_nnodes),
-                             nz_dim)
-        if self.enable_dsa:
-            tensor = tensor.permute(0, 2, 3, 1, 4, 5).reshape(
-                num_block, num_layer, block_size, nz_heads, nz_dim,
-            )
-        else:
-            tensor = tensor.permute(0, 2, 1, 4, 3, 5).reshape(
-                num_block, num_layer, nz_heads, block_size, nz_dim,
-            )
-        return tensor
-
 
     def synchronize_h2d(self, local_block_ids: List[List[int]], tp_nnodes: int = 1) -> None:
         layer_indices = self.device_cache.keys()

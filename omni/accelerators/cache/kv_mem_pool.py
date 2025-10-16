@@ -43,50 +43,61 @@ class KVCacheMemoryPool:
         num_ranks = 1
         # for prefill side
         if len(shape) == 4:
-            num_blocks = shape[0]
-            shape = shape[1:]
+            # (layer_num, block_num, block_size, head_dim)
+            num_blocks = shape[1]
+            self.num_layers = shape[0]
+            shape = shape[1:] # (block_num, block_size, head_dim)
         # for decode side
         elif len(shape) == 5:
+            # (die_num, layer_num, block_num, block_size, head_dim)
             num_ranks = shape[0]
-            num_blocks = shape[1]
-            shape = shape[2:]
+            num_blocks = shape[2]
+            self.num_layer = shape[1]
+            shape = shape[2:] # # (block_num, block_size, head_dim)
         else:
             raise ValueError("Unsupported shape for ram cache")
 
         if len(shape) != 3:
             raise ValueError("Unsupported shape for ram cache")
         
-        # KV cache tensor shapes per block: [layers, block_size, dimension]
+        # KV cache tensor shapes per layer: [block_num, block_size, dimension]
         if model_extra_config.operator_opt_config.enable_dsa:
             self.shapes = [
-                (*shape[:-1], shape[-1] * self.head_size_ratio[0] // self.head_total_slices),  # Nope tensor: [layers, block_size, nope_dim]
-                (*shape[:-1], shape[-1] * self.head_size_ratio[1] // self.head_total_slices),  # PE tensor: [layers, block_size, pe_dim]  
-                (*shape[:-1], shape[-1] * self.head_size_ratio[2] // self.head_total_slices)   # Indexer tensor: [layers, block_size, indexer_dim]
+                (*shape[:-1], shape[-1] * self.head_size_ratio[0] // self.head_total_slices),  # Nope tensor: [block, block_size, nope_dim]
+                (*shape[:-1], shape[-1] * self.head_size_ratio[1] // self.head_total_slices),  # PE tensor: [block, block_size, pe_dim]  
+                (*shape[:-1], shape[-1] * self.head_size_ratio[2] // self.head_total_slices)   # Indexer tensor: [block, block_size, indexer_dim]
             ]
         else:
             self.shapes = [
-                (*shape[:-1], shape[-1] * self.head_size_ratio[0] // self.head_total_slices),  # Nope tensor: [layers, block_size, nope_dim]
-                (*shape[:-1], shape[-1] * self.head_size_ratio[1] // self.head_total_slices)  # PE tensor: [layers, block_size, pe_dim]  
+                (*shape[:-1], shape[-1] * self.head_size_ratio[0] // self.head_total_slices),  # Nope tensor: [block, block_size, nope_dim]
+                (*shape[:-1], shape[-1] * self.head_size_ratio[1] // self.head_total_slices)  # PE tensor: [block, block_size, pe_dim]  
             ]
         
         # Calculate sizes and offsets
         self.sizes = []  # Number of elements per tensor
         self.offsets = []  # Byte offsets within block
         self.layer_sizes = []
+        self.block_size_byte_list = []
         current_offset = 0
         
+        # (nope shape, pe shape, indexer shape)
         for shape in self.shapes:
-            layer_elements = shape[1] * shape[2]
-            num_elements = shape[0] * layer_elements
+            # (block, block_size, dim)
+            # layer_elements = shape[1] * shape[2]
+            block_elements = shape[1] * shape[2] # block_size * dim
+            num_elements = shape[0] * block_elements # block * block_size * dim, one layer
+            layer_elements = num_elements
             
+            self.block_size_byte_list.append(num_elements)
             self.layer_sizes.append(layer_elements)
-            self.sizes.append(num_elements)
+            self.sizes.append(num_elements) # Note: same as layer_sizes
             self.offsets.append(current_offset)
             current_offset += num_elements * self.element_size
         
-        self.block_size_bytes = current_offset
-        self.num_blocks = mmap_size // self.block_size_bytes // num_ranks
-        self.size_total = self.num_blocks * self.block_size_bytes
+        # self.block_size_bytes = current_offset
+        self.layer_size_bytes = current_offset
+        # self.num_blocks = mmap_size // self.layer_size_bytes // num_ranks
+        self.size_total = self.num_layer * self.layer_size_bytes
         
         self.num_ranks = num_ranks
 
@@ -128,92 +139,77 @@ class KVCacheMemoryPool:
                 dtype=self.dtype, 
                 count=self.size_total // self.element_size
             )
+
+        if model_extra_config.operator_opt_config.enable_dsa:
+            cnt = self.size_total // self.element_size
+            if cnt % 11 != 0:
+                raise ValueError(f"Expected total elements divisible by 11, got {cnt}.")
+            split_ratios = [8, 1, 2]
+            split_sizes = [cnt * r // sum(split_ratios) for r in split_ratios]
+            self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
+            for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
+                self.kvi_tensors[i] = tensor.view([self.num_layer] + list(shape))
+        else:
+            logger.warning("Other models are under development.")
+            raise NotImplementedError
         
     def get_block(self, block_idx: int) -> List[torch.Tensor]:
-        """Get key, value, metadata tensors for specified block"""
+        """Return all-layer tensors for the specified block index."""
         if block_idx >= self.num_blocks:
-            raise IndexError(f"Block {block_idx} >= {self.num_blocks}")
-        
-        start_elem = block_idx * (self.block_size_bytes // self.element_size)
-        block_memory = self.shared_tensor[start_elem:start_elem + self.block_size_bytes // self.element_size]
+            raise IndexError(f"Block index {block_idx} out of range (max {self.num_blocks - 1})")
 
-        tensors = []
-        for i, shape in enumerate(self.shapes):
-            offset_elems = self.offsets[i] // self.element_size
-            tensor_memory = block_memory[offset_elems:offset_elems + self.sizes[i]]
-            
-            tensors.append(tensor_memory.view(shape).contiguous())
-        
-        return tensors
-    
-    ## under development -- not used currently
-    # def obtain_host_cache_metadata(self, block_ids: List[int], npu_blocks, layer_num, device_id):
-    #     cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
-    #     batch_count = len(cpu_blocks) * len(self.head_size_ratio) * layer_num
-    #     host_mem = (ctypes.c_void_p * batch_count)()
-    #     host_sizes = (ctypes.c_size_t * batch_count)()
+        block_tensors = []
+        for i, kvi_tensor in enumerate(self.kvi_tensors):
+            # Each tensor shape: [num_layer, num_blocks, block_size, dim]
+            block_view = kvi_tensor[:, block_idx, ...].contiguous()
+            block_tensors.append(block_view)
 
-    #     for i in range(len(cpu_blocks)):
-    #         for l in range(layer_num):
-    #             for j in range(len(self.head_size_ratio)):
-    #                 offset = i * layer_num * len(self.head_size_ratio) + l * len(self.head_size_ratio) + j
-    #                 host_mem[offset] = ctypes.c_void_p(cpu_blocks[i][j][l].data_ptr())
-    #                 host_sizes[offset] = self.layer_sizes[j] * 2
-    #                 metadata = {
-    #                     "data_ptr": host_mem[offset],
-    #                     "device_id": device_id,
-    #                     "nbytes": host_sizes[offset] // 2,
-    #                     "dtype": 'torch.bf16',
-    #                     "size": torch.Size([62, 128, 512]),
-    #                     "stride": 1,
-    #                     "storage_offset": 0,
-    #                 }
-    #                 res2 = torch_npu._C._construct_npu_tensor_from_meta_data(metadata)
+        return block_tensors
     
-    def batch_layer_copy_to_npu(self, block_ids: List[int], npu_blocks, layer_num, device_id):
+    def batch_layer_copy_to_npu(self, block_ids: List[int], npu_blocks, layer_num: int, device_id: int):
+        """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
         start_time = time.time()
         cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
 
-        batch_count = len(cpu_blocks) * len(self.head_size_ratio) * layer_num
+        num_blocks = len(cpu_blocks)
+        num_heads = len(self.head_size_ratio)
+        batch_count = num_blocks * num_heads * layer_num
+
         device_mem = (ctypes.c_void_p * batch_count)()
         device_max = (ctypes.c_size_t * batch_count)()
         host_mem = (ctypes.c_void_p * batch_count)()
         host_sizes = (ctypes.c_size_t * batch_count)()
         fails = (ctypes.c_size_t * 1)()
-        
+
         attrs = (aclrtMemcpyBatchAttr * 1)()
         attrsIndex = (ctypes.c_size_t * 1)()
 
         layers = len(npu_blocks[0])
         print(f"Layers count: {layers}")
 
-        for i in range(len(cpu_blocks)):
-            for l in range(layers):
-                for j in range(len(self.head_size_ratio)):
-                    offset = i * layer_num * len(self.head_size_ratio) + l * len(self.head_size_ratio) + j
-                    device_mem[offset] = ctypes.c_void_p(npu_blocks[i][l][j].data_ptr())
-                    device_max[offset] = self.layer_sizes[j] * 2
-                    
-                    host_mem[offset] = ctypes.c_void_p(cpu_blocks[i][j][l].data_ptr())
-                    host_sizes[offset] = self.layer_sizes[j] * 2
-                # dump_root = "/data/yyx/h2d_dump"
-                # os.makedirs(dump_root, exist_ok=True)      # 确保目录存在
-                # kv_a, k_pe = (
-                #     cpu_blocks[i][0][l].clone(),
-                #     cpu_blocks[i][1][l].clone(),
-                # )
-                # for name, t in zip(("kv_a", "k_pe"), (kv_a, k_pe)):
-                #     torch.save(t.cpu(), f"{dump_root}/d_node_tensor_layer_{l}_{name}.pt")
+        offset = 0
+        for block_idx, (cpu_block, npu_block) in enumerate(zip(cpu_blocks, npu_blocks)):
+            for layer_idx in range(layers):
+                for head_idx in range(num_heads):
+                    cpu_tensor = cpu_block[head_idx][layer_idx]
+                    npu_tensor = npu_block[layer_idx][head_idx]
+
+                    device_mem[offset] = ctypes.c_void_p(npu_tensor.data_ptr())
+                    device_max[offset] = self.layer_sizes[head_idx] * self.element_size
+
+                    host_mem[offset] = ctypes.c_void_p(cpu_tensor.data_ptr())
+                    host_sizes[offset] = self.layer_sizes[head_idx] * self.element_size
+
+                    offset += 1
 
         fails[0] = ctypes.c_size_t(-1).value
-        
+
         attrs[0].dstLoc.id = device_id
         attrs[0].dstLoc.type = ACL_MEM_LOCATION_TYPE_DEVICE
         attrs[0].srcLoc.id = 0
         attrs[0].srcLoc.type = ACL_MEM_LOCATION_TYPE_HOST
-        
         attrsIndex[0] = 0
-        
+
         rc = aclrtMemcpyBatch(
             device_mem,
             device_max,
@@ -227,91 +223,35 @@ class KVCacheMemoryPool:
         )
 
         if rc != 0:
-            raise ValueError("Batch copy failed")
+            raise ValueError(f"Batch copy failed with return code {rc}")
 
         duration = time.time() - start_time
-        print(f"Batch {batch_count} copy {(self.block_size_bytes * len(block_ids)) >> 20} MB takes {duration * 1000}ms")
-    
-    def batch_copy_to_npu(self, block_ids: List[int], npu_blocks: List[List[torch.Tensor]]):   
-        start_time = time.time()
-        
-        cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
-        
-        batch_count = len(cpu_blocks) * len(self.head_size_ratio)
-        device_mem = (ctypes.c_void_p * batch_count)()
-        device_max = (ctypes.c_size_t * batch_count)()
-        host_mem = (ctypes.c_void_p * batch_count)()
-        host_sizes = (ctypes.c_size_t * batch_count)()
-        fails = (ctypes.c_size_t * 1)()
-        
-        attrs = (aclrtMemcpyBatchAttr * 1)()
-        attrsIndex = (ctypes.c_size_t * 1)()
-    
-        for i in range(len(cpu_blocks)):
-            for j in range(len(self.head_size_ratio)):
-                device_mem[i * len(self.head_size_ratio) + j] = ctypes.c_void_p(npu_blocks[i][j].data_ptr())
-                device_max[i * len(self.head_size_ratio) + j] = self.sizes[j] * 2
-                
-                host_mem[i * len(self.head_size_ratio) + j] = ctypes.c_void_p(cpu_blocks[i][j].data_ptr())
-                host_sizes[i * len(self.head_size_ratio) + j] = self.sizes[j] * 2
-                
-        fails[0] = ctypes.c_size_t(-1).value
-        
-        attrs[0].dstLoc.id = 0
-        attrs[0].dstLoc.type = ACL_MEM_LOCATION_TYPE_DEVICE
-        attrs[0].srcLoc.id = 0
-        attrs[0].srcLoc.type = ACL_MEM_LOCATION_TYPE_HOST
-        
-        attrsIndex[0] = 0
-        
-        rc = aclrtMemcpyBatch(
-            device_mem,
-            device_max,
-            host_mem,
-            host_sizes,
-            batch_count,
-            attrs,
-            attrsIndex,
-            1,
-            fails
-        )
+        mb_copied = (self.block_size_bytes * num_blocks) >> 20
+        print(f"Batch {batch_count} copy {mb_copied} MB took {duration * 1000:.2f} ms")
 
-        if rc != 0:
-            raise("Batch copy failed")
-
-        duration = time.time() - start_time
-        print(f"Batch copy {(self.block_size_bytes * len(block_ids)) >> 20}MB takes {duration * 1000}ms")
+    
     
     def set_block(self, block_idx: int, tensors: List[torch.Tensor]) -> None:
-        """Set key, value, metadata tensors for specified block"""
-        if model_extra_config.operator_opt_config.enable_dsa:
-            if len(tensors) != 3:
-                raise ValueError("Expected 3 tensors: key, value, metadata")
-        else:
-            if len(tensors) != 2:
-                raise ValueError("Expected 2 tensors: key, value")
-        
-        for i, tensor in enumerate(tensors):
-            if tensor.shape != self.shapes[i]:
-                raise ValueError(f"Tensor {i} shape mismatch: {tensor.shape} vs {self.shapes[i]}")
+        """Set key, value, metadata tensors for the specified block index."""
+        expected_len = 3 if model_extra_config.operator_opt_config.enable_dsa else 2
+        if len(tensors) != expected_len:
+            raise ValueError(f"Expected {expected_len} tensors, got {len(tensors)}")
+
+        for i, (tensor, expected_shape) in enumerate(zip(tensors, self.shapes)):
+            # Expect full-layer tensor: [num_layer, block_size, dim]
+            if tensor.shape != (self.num_layer, *expected_shape[1:]):
+                raise ValueError(
+                    f"Tensor {i} shape mismatch: got {tensor.shape}, "
+                    f"expected {(self.num_layer, *expected_shape[1:])}"
+                )
             if tensor.dtype != self.dtype:
                 raise ValueError(f"Tensor {i} dtype mismatch: {tensor.dtype} vs {self.dtype}")
-        
-        start_elem = block_idx * (self.block_size_bytes // self.element_size)
-        block_memory = self.shared_tensor[start_elem:start_elem + self.block_size_bytes // self.element_size]
-        
-        for i, tensor in enumerate(tensors):
-            offset_elems = self.offsets[i] // self.element_size
-            # Copy tensor data directly to shared memory
-            block_memory[offset_elems:offset_elems + self.sizes[i]] = tensor.flatten()
-    
-    def get_tensor(self, block_idx: int, tensor_idx: int) -> torch.Tensor:
-        """Directly access a specific tensor from a block"""
-        if block_idx >= self.num_blocks or tensor_idx >= 3:
-            raise IndexError(f"Invalid block={block_idx}, tensor={tensor_idx}")
-        
-        start_elem = block_idx * (self.block_size_bytes // self.element_size) + self.offsets[tensor_idx] // self.element_size
-        return self.shared_tensor[start_elem:start_elem + self.sizes[tensor_idx]].view(self.shapes[tensor_idx])
+
+        for i, (kvi_tensor, tensor) in enumerate(zip(self.kvi_tensors, tensors)):
+            # Each kvi_tensor: [num_layer, num_blocks, block_size, dim]
+            if block_idx >= kvi_tensor.shape[1]:
+                raise IndexError(f"Block {block_idx} out of range for tensor {i}")
+            kvi_tensor[:, block_idx, ...].copy_(tensor, non_blocking=True)
     
     def __getitem__(self, block_idx: int) -> List[torch.Tensor]:
         """pool[block_idx] returns [key, value, metadata] tensors"""
