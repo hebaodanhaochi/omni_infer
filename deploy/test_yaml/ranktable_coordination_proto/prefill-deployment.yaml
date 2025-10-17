@@ -121,25 +121,7 @@ spec:
           # 为了与 Ansible 逻辑一致，我们还需要为 API 服务器生成一个特殊的 local ranktable
           # 这个文件在 Ansible 中被放在 collect_files_p/api 下
           API_SERVER_FILE="$PREFILL_RANKTABLE_SAVE_PATH/local_ranktable_${POD_IP}_host.json"
-          cat > "$API_SERVER_FILE" << EOF
-{
-  "version": "1.0",
-  "status": "completed",
-  "server_list": [
-    {
-      "server_id": "${POD_IP}",
-      "server_ip": "${POD_IP}",
-      "device": [
-        {
-          "device_id": "host",
-          "device_ip": "127.0.0.1", // placeholder
-          "rank_id": "0"
-        }
-      ]
-    }
-  ]
-}
-EOF
+          # 删除了一些不适合写在yaml里的逻辑
           echo "Mock API server ranktable generated: $API_SERVER_FILE"
 
         env:

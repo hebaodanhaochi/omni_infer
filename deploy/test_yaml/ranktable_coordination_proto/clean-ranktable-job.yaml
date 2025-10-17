@@ -8,14 +8,12 @@ spec:
       restartPolicy: Never # 清理任务不重试
       containers:
       - name: clean-ranktable-container
-        image: busybox:1.35 # 使用一个包含 rm 命令的基础镜像
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
         command: ["/bin/sh", "-c"]
         args:
         - |
           echo "Cleaning old ranktable files from shared storage at /shared..."
-          # 删除 /shared 目录及其子目录下所有以 ranktable 结尾的 json 文件
           find /shared -type f -name '*ranktable*.json' -delete
-          # 可选：删除可能的临时文件
           find /shared -type f -name '*.tmp' -delete
           echo "Clean up completed."
         volumeMounts:

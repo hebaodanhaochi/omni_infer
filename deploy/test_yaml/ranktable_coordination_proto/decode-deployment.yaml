@@ -13,75 +13,6 @@ spec:
         app: decode
     spec:
       initContainers:
-      # 1.1. 环境准备和代码拷贝 (类似 Prefill)
-      - name: prepare-code
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
-        command: ["/bin/bash", "-c"]
-        args:
-        - |
-          set -ex
-          echo "Starting decode init container steps..."
-
-          # 确保日志目录存在
-          mkdir -p $LOG_PATH/${HOSTNAME}
-          export LOG_PATH_IN_EXECUTOR=$LOG_PATH_IN_EXECUTOR/${HOSTNAME}
-          mkdir -p $LOG_PATH_IN_EXECUTOR
-
-          # 检查代码路径
-          if [ ! -d "/workspace/omniinfer" ]; then
-            echo "Error: /workspace/omniinfer not found in container."
-            exit 1
-          fi
-          echo "Code found in /workspace/omniinfer"
-
-          # 执行代码更新/安装命令 (对应 Ansible tasks 中的 pip_install 部分)
-          if [[ -e /usr/local/Ascend ]]; then export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; else export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; fi
-          . ~/.bashrc
-          pip config set global.index https://mirrors.tools.huawei.com/pypi
-          pip config set global.index-url https://mirrors.tools.huawei.com/pypi/simple
-          pip config set global.trusted-host mirrors.tools.huawei.com
-          pip install pybind11
-          cd /workspace/omniinfer/infer_engines
-          git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm
-          cd vllm
-          git checkout -f
-          cd ..
-          bash bash_install_code.sh
-          pip uninstall vllm -y
-          pip uninstall omni_infer -y
-          cd vllm
-          SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --verbose
-          cd ../../
-          pip install -e . --no-build-isolation --verbose
-          pip uninstall numpy -y
-          pip install numpy==1.26
-          pip install blobfile
-          echo "Code update/installation completed in init container."
-
-          # 为 ranktable 文件准备目录结构
-          mkdir -p $RANKTABLE_SAVE_PATH/decode_config
-          echo "Initialization and code setup complete."
-        env:
-        - name: LOG_PATH
-          value: "/data/log_path"
-        - name: LOG_PATH_IN_EXECUTOR
-          value: "/data/log_path_in_executor"
-        - name: MODEL_PATH
-          value: "/data/models/QwQ-32B"
-        - name: RANKTABLE_SAVE_PATH
-          value: "/tmp/ranktable_save_path"
-        - name: HOSTNAME
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
-        volumeMounts:
-        - name: shared-storage
-          mountPath: /shared
-        - name: decode-workspace
-          mountPath: /tmp/ranktable_save_path
-        - name: code-storage
-          mountPath: /workspace/omniinfer
-          readOnly: true
       # 1.2. 生成 decode 本地 ranktable (对应 Ansible 中的 docker_generate_decode_ranktable_cmd)
       - name: generate-local-ranktable
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
@@ -117,7 +48,7 @@ spec:
         - name: RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path" # 对应 Ansible 的 ranktable_save_path
         - name: DECODE_SERVER_LIST
-          value: "4,5,6,7" # 占位符，需要根据实际部署的 GPU 设置
+          value: "1,2,3,4,5,6,7" # 占位符，需要根据实际部署的 GPU 设置
         - name: POD_IP
           valueFrom:
             fieldRef:
@@ -147,8 +78,7 @@ spec:
 
           # 选择本地 ranktable
           # 对于单 decode pod (DECODE_POD_NUM=1)，直接从 decode_config 目录选择
-          LOCAL_RANKTABLE_FILE=($(ls /tmp/ranktable_save_path/decode_config/local_*.json | tr '
-' ' ')) # 获取所有 decode local ranktable
+          LOCAL_RANKTABLE_FILE=($(ls /tmp/ranktable_save_path/decode_config/local_*.json | tr '' ' ')) # 获取所有 decode local ranktable
 
           # 使用 Ansible 中的 GLOBAL_RANK_TABLE_FILE_PATH 和 RANK_TABLE_FILE_PATH
           export GLOBAL_RANK_TABLE_FILE_PATH="/tmp/ranktable_save_path/global/global_ranktable_merge.json"
@@ -232,6 +162,7 @@ spec:
               "kv_parallel_size": '"${KV_PARALLEL_SIZE}"'
             }' \
             --log-dir "${LOG_PATH}" >> ${LOG_PATH}/run_decode.log 2>&1
+
         env:
         - name: LOG_PATH
           value: "/data/log_path"
@@ -286,6 +217,18 @@ spec:
         - name: data-volume # 模型和日志
           mountPath: /data
         # ... 其他必要驱动和配置文件的挂载 ...
+        - name: device-davinci-manager
+          mountPath: /dev/davinci_manager
+          readOnly: false
+        - name: npu-driver
+          mountPath: /usr/local/Ascend/driver
+          readOnly: true
+        - name: npu-smi
+          mountPath: /usr/local/sbin/npu-smi
+          readOnly: true
+        - name: dcmi
+          mountPath: /usr/local/dcmi
+          readOnly: true
         securityContext:
           privileged: true # 与 Ansible 中 docker run 的 --privileged=true 一致
           capabilities:
@@ -313,11 +256,22 @@ spec:
           path: /data
           type: DirectoryOrCreate
       # 挂载必要的系统路径
-      # - name: ascend-driver
-      #   hostPath:
-      #     path: /usr/local/Ascend/driver
-      #     type: Directory
-      # ... 其他驱动挂载 ...
+      - name: device-davinci-manager
+        hostPath:
+          path: /dev/davinci_manager
+          type: CharDevice
+      - name: npu-driver
+        hostPath:
+          path: /usr/local/Ascend/driver
+          type: Directory
+      - name: npu-smi
+        hostPath:
+          path: /usr/local/sbin/npu-smi
+          type: File
+      - name: dcmi
+        hostPath:
+          path: /usr/local/dcmi
+          type: Directory
 ---
 # Service for Decode Pods
 apiVersion: v1
