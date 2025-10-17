@@ -348,6 +348,10 @@ class NPUWorker(WorkerBase):
         # the model initialization and profiling.
         set_random_seed(self.model_config.seed)
 
+        if int(os.getenv("ENABLE_MS_MODELS", '0')):
+            # MindSpore models need to compile the decode graph
+            self.model_runner._dummy_run(num_tokens=1)
+
     def get_model(self) -> nn.Module:
         return self.model_runner.get_model()
 
