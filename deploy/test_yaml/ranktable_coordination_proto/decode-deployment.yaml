@@ -13,61 +13,322 @@ spec:
         app: decode
     spec:
       initContainers:
-      - name: generate-local-ranktable
+      # 1.1. 环境准备和代码拷贝 (类似 Prefill)
+      - name: prepare-code
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
-        command: ["/bin/sh", "-c"]
+        command: ["/bin/bash", "-c"]
         args:
         - |
-          # 生成local ranktable文件
-          cat > /shared/local-ranktable-${POD_NAME}.json << EOF
-          {
-            "pod_name": "${POD_NAME}",
-            "pod_ip": "${POD_IP}",
-            "local_rank": ${RANK},
-            "timestamp": $(date +%s)
-          }
-          EOF
-          
-          echo "Generated local ranktable for ${POD_NAME}"
-        volumeMounts:
-        - name: shared-storage
-          mountPath: /shared
+          set -ex
+          echo "Starting decode init container steps..."
+
+          # 确保日志目录存在
+          mkdir -p $LOG_PATH/${HOSTNAME}
+          export LOG_PATH_IN_EXECUTOR=$LOG_PATH_IN_EXECUTOR/${HOSTNAME}
+          mkdir -p $LOG_PATH_IN_EXECUTOR
+
+          # 检查代码路径
+          if [ ! -d "/workspace/omniinfer" ]; then
+            echo "Error: /workspace/omniinfer not found in container."
+            exit 1
+          fi
+          echo "Code found in /workspace/omniinfer"
+
+          # 执行代码更新/安装命令 (对应 Ansible tasks 中的 pip_install 部分)
+          if [[ -e /usr/local/Ascend ]]; then export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; else export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; fi
+          . ~/.bashrc
+          pip config set global.index https://mirrors.tools.huawei.com/pypi
+          pip config set global.index-url https://mirrors.tools.huawei.com/pypi/simple
+          pip config set global.trusted-host mirrors.tools.huawei.com
+          pip install pybind11
+          cd /workspace/omniinfer/infer_engines
+          git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm
+          cd vllm
+          git checkout -f
+          cd ..
+          bash bash_install_code.sh
+          pip uninstall vllm -y
+          pip uninstall omni_infer -y
+          cd vllm
+          SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --verbose
+          cd ../../
+          pip install -e . --no-build-isolation --verbose
+          pip uninstall numpy -y
+          pip install numpy==1.26
+          pip install blobfile
+          echo "Code update/installation completed in init container."
+
+          # 为 ranktable 文件准备目录结构
+          mkdir -p $RANKTABLE_SAVE_PATH/decode_config
+          echo "Initialization and code setup complete."
         env:
-        - name: POD_NAME
+        - name: LOG_PATH
+          value: "/data/log_path"
+        - name: LOG_PATH_IN_EXECUTOR
+          value: "/data/log_path_in_executor"
+        - name: MODEL_PATH
+          value: "/data/models/QwQ-32B"
+        - name: RANKTABLE_SAVE_PATH
+          value: "/tmp/ranktable_save_path"
+        - name: HOSTNAME
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared
+        - name: decode-workspace
+          mountPath: /tmp/ranktable_save_path
+        - name: code-storage
+          mountPath: /workspace/omniinfer
+          readOnly: true
+      # 1.2. 生成 decode 本地 ranktable (对应 Ansible 中的 docker_generate_decode_ranktable_cmd)
+      - name: generate-local-ranktable
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -ex
+          echo "Generating decode local ranktable..."
+
+          # 设置环境变量
+          if [ -z "$DECODE_SERVER_LIST" ]; then
+              echo "Error: DECODE_SERVER_LIST (ASCEND_RT_VISIBLE_DEVICES equivalent) is not set."
+              exit 1
+          fi
+
+          # 准备目录
+          mkdir -p $DECODE_RANKTABLE_SAVE_PATH
+          # 清空旧文件
+          rm -rf $DECODE_RANKTABLE_SAVE_PATH/*
+
+          # 运行 Ansible 中的 generate_decode_ranktable_cmd 逻辑
+          python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+            --mode gen \
+            --decode-server-list $DECODE_SERVER_LIST \
+            --save-dir $DECODE_RANKTABLE_SAVE_PATH \
+            --ip $POD_IP # 使用 Pod IP 作为 'host ip'
+
+          echo "Decode local ranktable generated in $DECODE_RANKTABLE_SAVE_PATH"
+          ls -la $DECODE_RANKTABLE_SAVE_PATH
+        env:
+        - name: DECODE_RANKTABLE_SAVE_PATH
+          value: "/tmp/ranktable_save_path/decode_config" # 对应 Ansible 的 DECODE_RANKTABLE_SAVE_PATH
+        - name: RANKTABLE_SAVE_PATH
+          value: "/tmp/ranktable_save_path" # 对应 Ansible 的 ranktable_save_path
+        - name: DECODE_SERVER_LIST
+          value: "4,5,6,7" # 占位符，需要根据实际部署的 GPU 设置
         - name: POD_IP
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
-      
+        volumeMounts:
+        - name: decode-workspace
+          mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
+
       containers:
+      # 2. 主容器启动 vLLM decode 服务 (对应 Ansible 中的 docker_start_vllm_cmd_d)
       - name: decode-main
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
-        command: ["/bin/sh", "-c"]
+        command: ["/bin/bash", "-c"]
         args:
         - |
-          # 等待global ranktable生成
-          while [ ! -f /shared/global-ranktable.json ]; do
-            echo "Waiting for global ranktable..."
-            sleep 1
+          set -ex
+          echo "Starting Decode vLLM Server..."
+
+          # 设置环境变量 (来自 K8s 环境变量)
+          export LOG_PATH=${LOG_PATH}/${HOST}
+          mkdir -p ${LOG_PATH}
+          export ASCEND_GLOBAL_LOG_LEVEL=3
+          export ENABLE_PREFILL_TND=1
+          KV_PARALLEL_SIZE=$((PREFILL_POD_NUM + 1))
+          EXTRA_ARGS="--max-num-batched-tokens 61440 --disable-log-requests --max-num-seqs 64"
+          ADDITIONAL_CONFIG='{"graph_model_compile_config": {"level":1, "use_ge_graph_cached":true}, "decode_gear_list": [ 64 ]}'
+
+          # 选择本地 ranktable
+          # 对于单 decode pod (DECODE_POD_NUM=1)，直接从 decode_config 目录选择
+          LOCAL_RANKTABLE_FILE=($(ls /tmp/ranktable_save_path/decode_config/local_*.json | tr '
+' ' ')) # 获取所有 decode local ranktable
+
+          # 使用 Ansible 中的 GLOBAL_RANK_TABLE_FILE_PATH 和 RANK_TABLE_FILE_PATH
+          export GLOBAL_RANK_TABLE_FILE_PATH="/tmp/ranktable_save_path/global/global_ranktable_merge.json"
+          export RANK_TABLE_FILE_PATH=${LOCAL_RANKTABLE_FILE[0]} # 选择第一个文件
+
+          # 等待全局 ranktable 文件存在
+          echo "Waiting for global ranktable at $GLOBAL_RANK_TABLE_FILE_PATH..."
+          while [ ! -f "$GLOBAL_RANK_TABLE_FILE_PATH" ]; do
+            echo "Global ranktable $GLOBAL_RANK_TABLE_FILE_PATH not found, sleeping..."
+            sleep 5
           done
-          
-          # 启动实际的decode服务
-          echo "Starting decode service with global ranktable"
-          # your actual decode command here
-          sleep infinity
+          echo "Global ranktable found at $GLOBAL_RANK_TABLE_FILE_PATH."
+
+          export HCCL_CONNECT_TIMEOUT=1800
+          export HCCL_EXEC_TIMEOUT=1800
+          export VLLM_LLMDATADIST_ZMQ_PORT=${ZMQ_PORT}
+          export ASCEND_RT_VISIBLE_DEVICES=${DECODE_SERVER_LIST}
+          source /usr/local/Ascend/nnal/atb/set_env.sh
+
+          export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+          unset https_proxy
+          unset http_proxy
+          unset proxy
+
+          if [ ${KV_CONNECTOR} == "LMCacheConnectorV1" ]; then
+            export MOONCAKE_CONFIG_PATH=$MOONCAKE_CONFIG_PATH
+            export LMCACHE_CONFIG_FILE=$LMCACHE_MOONCAKE_CONFIG_PATH
+          fi
+
+          # install omni_placement (from Ansible script)
+          pip uninstall omni_placement -y
+
+          export LOCAL_DECODE_SERVER_IP_LIST="$SERVER_IP_LIST"
+          export GLOBAL_DECODE_SERVER_IP_LIST="$SERVER_IP_LIST"
+          export ROLE="decode"
+          export HCCL_INTRA_ROCE_ENABLE=1
+          export HCCL_INTRA_PCIE_ENABLE=0
+          export ASCEND_LAUNCH_BLOCKING=0
+          export PREFILL_POD_NUM=${PREFILL_POD_NUM}
+          export DECODE_POD_NUM=1 # 对于单个 decode deployment
+
+          export OMNI_USE_NPU_TOP_K_TOP_P_SAMPLE=true
+          export GLOO_SOCKET_IFNAME=${SOCKET_IFNAME}
+          export TP_SOCKET_IFNAME=${SOCKET_IFNAME}
+          export VLLM_USE_V1=1
+          export VLLM_WORKER_MULTIPROC_METHOD=fork
+          export VLLM_LOGGING_LEVEL=INFO
+          export OMNI_USE_QWEN=1
+          export OMNI_REUSE_PREFILLED_TOKENS=1
+          export OMNI_SKIP_DECODE_TOKENIZE=1
+
+          # decode enable
+          export VLLM_ENABLE_MC2=1
+          export HCCL_OP_EXPANSION_MODE="AIV"
+          export HCCL_BUFFSIZE=1000
+          export MOE_DISPATCH_COMBINE=1
+
+          echo "Starting decode service with GLOBAL_RANK_TABLE_FILE_PATH=$GLOBAL_RANK_TABLE_FILE_PATH and RANK_TABLE_FILE_PATH=$RANK_TABLE_FILE_PATH"
+          cd /workspace/omniinfer/tools/scripts
+          python start_api_servers.py \
+            --num-servers 1 \
+            --server-offset ${SERVER_OFFSET} \
+            --num-dp ${DP} \
+            --model-path ${MODEL_PATH} \
+            --master-ip ${HOST_IP} \
+            --master-port ${MASTER_PORT} \
+            --base-api-port ${API_PORT} \
+            --tp ${DECODE_TENSOR_PARALLEL_SIZE} \
+            --served-model-name qwen \
+            --max-model-len ${MODEL_LEN_MAX_DECODE} \
+            --no-enable-prefix-caching \
+            --gpu-util $GPU_UTIL \
+            --extra-args "${EXTRA_ARGS}" \
+            --additional-config "$ADDITIONAL_CONFIG" \
+            --kv-transfer-config '{
+              "kv_connector": "AscendHcclConnectorV1",
+              "kv_buffer_device": "npu",
+              "kv_role": "kv_consumer",
+              "kv_rank": '"${PREFILL_POD_NUM}"',
+              "engine_id": 0,
+              "kv_parallel_size": '"${KV_PARALLEL_SIZE}"'
+            }' \
+            --log-dir "${LOG_PATH}" >> ${LOG_PATH}/run_decode.log 2>&1
+        env:
+        - name: LOG_PATH
+          value: "/data/log_path"
+        - name: MODEL_PATH
+          value: "/data/models/QwQ-32B"
+        - name: MODEL_LEN_MAX_DECODE
+          value: "62144"
+        # --- 需要根据实际部署情况设置的环境变量 ---
+        - name: DECODE_SERVER_LIST
+          value: "4,5,6,7" # 占位符
+        - name: DECODE_TENSOR_PARALLEL_SIZE
+          value: "4" # 基于 DECODE_SERVER_LIST 的长度计算
+        - name: HOST_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP # 使用 Pod IP 作为 HOST_IP
+        - name: MASTER_PORT
+          value: "8888" # 占位符
+        - name: API_PORT
+          value: "9100" # 占位符，每个 Pod 可能不同
+        - name: ZMQ_PORT
+          value: "9001" # 占位符
+        - name: SERVER_IP_LIST
+          value: "POD_IP_OF_DECODE_0,POD_IP_OF_DECODE_1" # 占位符，需要实际的 decode pod IPs
+        - name: PREFILL_POD_NUM
+          value: "1" # 占位符
+        - name: SOCKET_IFNAME
+          value: "eth0" # 占位符
+        - name: NUM_SERVERS
+          value: "1" # 占位符，基于 DECODE_SERVER_LIST 计算
+        - name: HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name # Pod name as HOST
+        - name: DP # Decode Data Parallelism
+          value: "1" # 占位符
+        - name: SERVER_OFFSET # 用于区分不同 decode pod 的计算起点
+          value: "0" # 占位符，需要根据 Pod 序号动态设置，例如通过 downward API 或 initContainer 计算
+        - name: KV_CONNECTOR
+          value: "AscendHcclConnectorV1" # 默认值
+        - name: GPU_UTIL
+          value: "0.88"
         volumeMounts:
         - name: shared-storage
           mountPath: /shared
-      
+        - name: decode-workspace # 挂载以访问全局 ranktable
+          mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
+        - name: code-storage # 挂载代码
+          mountPath: /workspace/omniinfer
+          readOnly: true
+        # --- 设备和驱动挂载 ---
+        - name: data-volume # 模型和日志
+          mountPath: /data
+        # ... 其他必要驱动和配置文件的挂载 ...
+        securityContext:
+          privileged: true # 与 Ansible 中 docker run 的 --privileged=true 一致
+          capabilities:
+            add: ["SYS_PTRACE"] # 可能需要额外权限
+          runAsUser: 0 # 以 root 运行
+        resources:
+          requests:
+            # kubernetes.io/npu: 4 # 占位符
+          limits:
+            # kubernetes.io/npu: 4 # 占位符
+
       volumes:
       - name: shared-storage
-        nfs:
-          server: 7.150.8.27        # NFS 服务器 IP
-          path: /data/shared        # NFS 共享路径
-          readOnly: false
-      # 可选：确保 Pod 能调度到任意节点（NFS 客户端已全局挂载）
-      tolerations:
-      - operator: "Exists"
+        persistentVolumeClaim:
+          claimName: ranktable-pvc # 确保与 shared-storage.yaml 中定义的名称一致
+      - name: decode-workspace # 用于在 initContainer 和 main container 之间共享 decode-specific ranktables 和全局 ranktables
+        emptyDir: {}
+      - name: code-storage
+        emptyDir: {}
+        # hostPath: # 示例
+        #   path: /path/to/host/code
+        #   type: Directory
+      - name: data-volume
+        hostPath: # 或者使用 PVC
+          path: /data
+          type: DirectoryOrCreate
+      # 挂载必要的系统路径
+      # - name: ascend-driver
+      #   hostPath:
+      #     path: /usr/local/Ascend/driver
+      #     type: Directory
+      # ... 其他驱动挂载 ...
+---
+# Service for Decode Pods
+apiVersion: v1
+kind: Service
+metadata:
+  name: decode-service
+spec:
+  selector:
+    app: decode
+  ports:
+    - protocol: TCP
+      port: 9100 # 或通过环境变量设置，可能需要区分不同 Pod
+      targetPort: 9100 # API 服务端口
+  clusterIP: None # Headless service

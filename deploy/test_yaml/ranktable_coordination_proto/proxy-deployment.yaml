@@ -12,40 +12,212 @@ spec:
       labels:
         app: global-proxy
     spec:
+      # 根据 Ansible 脚本，C 节点需要准备环境、复制代码、安装依赖 (如果需要 LMCache 等)，然后等待全局 ranktable，最后启动 global_proxy.sh
       initContainers:
-      - name: wait-for-prefill-decode
+      # 1.1. 环境准备和代码拷贝
+      - name: prepare-code
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
-        command: ["/bin/sh", "-c"]
+        command: ["/bin/bash", "-c"]
         args:
         - |
-          # 等待global ranktable生成和prefill实例和decode实例启动完成
-          while [ ! -f /shared/global-ranktable.json ]; do
-            echo "Waiting for global ranktable from decode pods..."
-            sleep 1
-          done
-          echo "Global ranktable is ready!"
+          set -ex
+          echo "Starting proxy init container steps..."
+
+          # 确保日志目录存在
+          mkdir -p $LOG_PATH/${HOSTNAME}
+          export LOG_PATH_IN_EXECUTOR=$LOG_PATH_IN_EXECUTOR/${HOSTNAME}
+          mkdir -p $LOG_PATH_IN_EXECUTOR
+
+          # 检查代码路径
+          if [ ! -d "/workspace/omniinfer" ]; then
+            echo "Error: /workspace/omniinfer not found in container."
+            exit 1
+          fi
+          echo "Code found in /workspace/omniinfer"
+
+          # 执行代码更新/安装命令 (对应 Ansible 中的 docker_update_proxy_code_cmd 逻辑)
+          # 这里主要是处理 KV_CONNECTOR 相关的安装，例如 LMCache，如果 KV_CONNECTOR 不是 LMCache，则跳过
+          KV_CONNECTOR=${KV_CONNECTOR:-AscendHcclConnectorV1}
+          if [ "$KV_CONNECTOR" == "LMCacheConnectorV1" ]; then
+            echo "KV_CONNECTOR is LMCacheConnectorV1. Installing LMCache dependencies."
+            source ~/.bashrc
+            cd /workspace/omniinfer/omni/adaptors/lmcache/script
+            bash install.sh &> ${LOG_PATH}/install.log
+          else
+            echo "KV_CONNECTOR is not LMCache, skipping LMCache installation."
+          fi
+          echo "Code update/installation completed in init container."
+
+          # 为 ranktable 文件准备目录结构 (虽然 proxy 主要读取，但确保路径存在)
+          mkdir -p $RANKTABLE_SAVE_PATH/global
+          echo "Initialization and code setup complete."
+        env:
+        - name: LOG_PATH
+          value: "/data/log_path"
+        - name: LOG_PATH_IN_EXECUTOR
+          value: "/data/log_path_in_executor"
+        - name: KV_CONNECTOR
+          value: "AscendHcclConnectorV1" # 与 Ansible 环境变量一致
+        - name: RANKTABLE_SAVE_PATH
+          value: "/tmp/ranktable_save_path"
+        - name: HOSTNAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
         volumeMounts:
         - name: shared-storage
           mountPath: /shared
+        - name: proxy-workspace
+          mountPath: /tmp/ranktable_save_path # 挂载以访问全局 ranktable
+        - name: code-storage
+          mountPath: /workspace/omniinfer
+          readOnly: true
+      # 1.2. 等待全局 ranktable (虽然 main container 也会等，但 init container 也可以等，确保在启动前已就绪)
+      - name: wait-for-global-ranktable
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -ex
+          echo "Waiting for global ranktable in proxy init container..."
+          # 等待 Ansible 风格的 global ranktable 文件存在
+          GLOBAL_RANKTABLE_PATH="/tmp/ranktable_save_path/global/global_ranktable_merge.json"
+          echo "Waiting for global ranktable at $GLOBAL_RANKTABLE_PATH..."
+          while [ ! -f "$GLOBAL_RANKTABLE_PATH" ]; do
+            echo "Global ranktable $GLOBAL_RANKTABLE_PATH not found, sleeping..."
+            sleep 5
+          done
+          echo "Global ranktable is ready at $GLOBAL_RANKTABLE_PATH in init container!"
+        volumeMounts:
+        - name: proxy-workspace
+          mountPath: /tmp/ranktable_save_path # 挂载以访问全局 ranktable
 
       containers:
+      # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)
       - name: global-proxy-main
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
-        command: ["/bin/sh", "-c"]
+        command: ["/bin/bash", "-c"]
         args:
         - |
-          # 读取global ranktable并启动global proxy服务
-          echo "Starting prefill service with global ranktable"
-          cat /shared/global-ranktable.json
-          # your actual global proxy command here
-          sleep infinity
+          set -ex
+          echo "Starting global proxy setup..."
+
+          # 1. Prepare environment (similar to Ansible)
+          export LOG_PATH=${LOG_PATH}/${HOST}
+          mkdir -p ${LOG_PATH}
+
+          # 等待 Ansible 风格的 global ranktable 文件存在 (main container 再次确认)
+          GLOBAL_RANKTABLE_PATH="/tmp/ranktable_save_path/global/global_ranktable_merge.json"
+          echo "Waiting for global ranktable at $GLOBAL_RANKTABLE_PATH in main container..."
+          while [ ! -f "$GLOBAL_RANKTABLE_PATH" ]; do
+            echo "Global ranktable $GLOBAL_RANKTABLE_PATH not found, sleeping..."
+            sleep 5
+          done
+          echo "Global ranktable found at $GLOBAL_RANKTABLE_PATH in main container."
+
+          # 2. Build nginx binary (对应 Ansible 中的 cd omni/accelerators/sched/global_proxy && bash build.sh)
+          cd /workspace/omniinfer/omni/accelerators/sched/global_proxy
+          bash build.sh
+          cd - # Go back to previous directory
+
+          # 3. Run the global proxy script (对应 Ansible 中的 run_proxy_cmd)
+          # 设置 Prefill 和 Decode API 服务器列表 (需要通过 K8s Service 或其他方式发现)
+          # 这里使用占位符，实际部署时需要通过环境变量或配置注入
+          if [ -z "$PREFILL_API_SERVER_LIST" ] || [ -z "$DECODE_API_SERVER_LIST" ]; then
+             echo "Error: PREFILL_API_SERVER_LIST and DECODE_API_SERVER_LIST must be set via environment variables."
+             exit 1
+          fi
+
+          cd /workspace/omniinfer/tools/scripts
+          bash global_proxy.sh \
+            --listen-port "$PROXY_NODE_PORT" \
+            --prefill-servers-list "$PREFILL_API_SERVER_LIST" \
+            --decode-servers-list "$DECODE_API_SERVER_LIST" \
+            --log-file $LOG_PATH/${HOSTNAME}/nginx_error.log \
+            --log-level ${PROXY_LOG_LEVEL:-notice} \
+            --core-num ${PROXY_CORE_NUM:-4} \
+            --start-core-index ${PROXY_START_CORE_INDEX:-16} \
+            --prefill-lb-sdk ${PREFILL_LB_SDK} \
+            --decode-lb-sdk ${DECODE_LB_SDK}
+
+          echo "Global proxy service script finished."
+        env:
+        # --- Environment variables required by the script (与 Ansible 环境变量一致) ---
+        # Code and paths
+        - name: LOG_PATH
+          value: "/data/log_path"
+        # Proxy configuration
+        - name: PROXY_NODE_PORT
+          value: "8888" # Example port
+        - name: PREFILL_API_SERVER_LIST
+          value: "prefill-service:9000" # K8s Service name:port # 占位符
+        - name: DECODE_API_SERVER_LIST
+          value: "decode-service:9100" # K8s Service name:port # 占位符
+        - name: PREFILL_LB_SDK
+          value: "pd_score_balance"
+        - name: DECODE_LB_SDK
+          value: "pd_score_balance"
+        # Proxy runtime configuration
+        - name: PROXY_LOG_LEVEL
+          value: "notice"
+        - name: PROXY_CORE_NUM
+          value: "4"
+        - name: PROXY_START_CORE_INDEX
+          value: "16"
+        - name: HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name # Pod name
         volumeMounts:
-        - name: shared-storage
-          mountPath: /shared
-      
+        # Mount workspace for ranktable and logs
+        - name: proxy-workspace
+          mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
+        - name: log-storage # 挂载日志路径
+          mountPath: /data/log_path
+        - name: code-storage # 挂载代码
+          mountPath: /workspace/omniinfer
+          readOnly: true
+        # Mount other system paths if required by global_proxy.sh (e.g., Ascend tools)
+        # This part requires careful review of global_proxy.sh to see what paths it needs access to.
+        # For simplicity, we'll assume the image is self-contained or necessary paths are mounted.
+        # Mount for code if not included in image
+        # - name: code-storage # Example volume name
+        #   mountPath: /workspace/omniinfer
+        #   readOnly: true
       volumes:
       - name: shared-storage
-        nfs:
-          server: 7.150.8.27        # NFS 服务器 IP
-          path: /data/shared        # NFS 共享路径
-          readOnly: false
+        persistentVolumeClaim:
+          claimName: ranktable-pvc # 确保与 shared-storage.yaml 中定义的名称一致
+      # Mount for logs (example using hostPath; adapt as needed)
+      - name: log-storage
+        hostPath: # Or use PVC
+          path: /data/log_path # Path on the host
+          type: DirectoryOrCreate
+      # Mount for models (example using hostPath; adapt as needed)
+      # - name: model-storage
+      #   hostPath: # Or use PVC
+      #     path: /data/models # Path on the host
+      #     type: DirectoryOrCreate
+      # Mount for code if needed
+      - name: code-storage
+        emptyDir: {}
+        # hostPath:
+        #   path: /path/to/omniinfer/code # Path on the host where code resides
+        #   type: Directory
+      # Mount workspace for ranktable and logs
+      - name: proxy-workspace
+        emptyDir: {} # 或者使用 PVC 以持久化 ranktable
+---
+# Service for Proxy Pod
+apiVersion: v1
+kind: Service
+metadata:
+  name: global-proxy-service
+spec:
+  selector:
+    app: global-proxy
+  ports:
+    - protocol: TCP
+      port: 8888 # 对应 PROXY_NODE_PORT
+      targetPort: 8888 # 服务端口
+  type: LoadBalancer # 或 ClusterIP/NodePort 根据需要
