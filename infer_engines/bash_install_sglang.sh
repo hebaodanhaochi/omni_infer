@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-PATCH_ROOT="../../omni/adaptors/sglang/patches/"
+PATCH_ROOT="/usr/local/lib/python3.11/site-packages/omni/adaptors/sglang/patches/"
 
 cd ./sglang
 git reset --hard
