@@ -571,6 +571,20 @@ class DecodeOmniCache(BaseOmniCache):
         runner: NPUModelRunner
     ) -> Optional[Dict[str, Tuple[torch.Tensor]]]:
         kv_caches = {}
+        self.selection_k_rope = {}
+        self.selection_kv_cache = {}
+        self.selection_kv_block_table = {}
+        self.selection_kv_block_status = {}
+
+        bsz_seq = runner.graph_block_tables.shape[0]  # batch_size * seq_len
+        headnum = 1
+        s_block_size = self.block_size
+        k_rope_sz = 64
+        kvcache_sz = 512
+        topk = 2048
+        selection_max_seq_len = 2048
+        s_max_block_num = (selection_max_seq_len + s_block_size - 1) // s_block_size
+
         for i, kv_cache_group in enumerate(kv_cache_config.kv_cache_groups):
             kv_cache_spec = kv_cache_group.kv_cache_spec
             for layer_name in kv_cache_group.layer_names:
@@ -593,6 +607,21 @@ class DecodeOmniCache(BaseOmniCache):
                         runner.enable_torchair_graph_mode,
                         is_prefill = False
                     )
+                    self.selection_k_rope[layer_name] = torch.zeros(
+                                [s_max_block_num * bsz_seq * headnum, s_block_size, k_rope_sz],
+                                dtype=torch.bfloat16, device=self.device)
+
+                    self.selection_kv_cache[layer_name] = torch.zeros(
+                                [s_max_block_num * bsz_seq * headnum, s_block_size, kvcache_sz],
+                                dtype=torch.bfloat16, device=self.device)
+
+                    self.selection_kv_block_table[layer_name] = -1 * torch.ones(
+                                [bsz_seq * headnum, s_max_block_num],
+                                dtype=torch.int32, device=self.device)
+
+                    self.selection_kv_block_status[layer_name] = -1 * torch.ones(
+                                [bsz_seq, headnum, (topk + 1)],
+                                dtype=torch.int32, device=self.device)
                 else:
                     raise ValueError("Unknown KV cache spec type.")
         return kv_caches
