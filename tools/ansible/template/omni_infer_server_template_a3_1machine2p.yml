@@ -15,7 +15,7 @@
     LOG_PATH_IN_EXECUTOR: "/data/log_path_in_executor"
     CODE_PATH: "/data/local_code_path"
     KV_CONNECTOR: "AscendHcclConnectorV1"
-    OMNI_DIR: "/usr/local/lib/python3.11/site-packages"
+    OMNI_DIR: "/usr/local/lib/python3.11/site-packages/omni"
 
     # Configuration for containers
     DOCKER_IMAGE_ID: "REPOSITORY:TAG"

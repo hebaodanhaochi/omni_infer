@@ -48,7 +48,7 @@ EXTRA_ARGS_P="--max-num-batched-tokens 30000 --enforce-eager --enable-expert-par
 EXTRA_ARGS_D="--enforce-eager --enable-expert-parallel --disable-log-requests --max-num-seqs 32"
 SCRIPT_PATH=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" &>/dev/null && pwd)
 CODE_PATH=$(cd "$(dirname "$(dirname "$SCRIPT_PATH")")" && pwd)
-OMNI_DIR="/usr/local/lib/python3.11/site-packages"
+OMNI_DIR="/usr/local/lib/python3.11/site-packages/omni"
 # 1. tmp var
 IP_LIST=""
 LOCAL_IP=""
