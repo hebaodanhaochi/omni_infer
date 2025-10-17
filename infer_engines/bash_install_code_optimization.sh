@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-PATCH_ROOT=/usr/local/lib/python3.11/site-packages/omni/adaptors/vllm/patches/
+PATCH_ROOT=/usr/local/lib/python3.11/site-packages/omni/adaptors/vllm/patches
 
 cd ./vllm
 git checkout tags/v0.9.0
