@@ -15,3 +15,6 @@ kubectl apply -f ${BASE_DIR}/global-ranktable-generator.yaml
 
 # 4. 部署Prefill pods（它们会等待global ranktable）
 kubectl apply -f ${BASE_DIR}/prefill-deployment.yaml
+
+# 5. 部署global proxy
+kubectl apply -f ${BASE_DIR}/proxy-deployment.yaml
