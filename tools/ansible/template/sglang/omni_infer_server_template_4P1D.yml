@@ -43,7 +43,7 @@
       docker run -it --shm-size=500g \
         -e CODE_PATH=$CODE_PATH \
         -e LOG_PATH=$LOG_PATH \
-        -e OMNI_DIR=$OMNI_DIR \  # 传递动态变量到容器
+        -e OMNI_DIR=$OMNI_DIR \
         --net=host \
         --privileged=true \
         -u root \
@@ -173,7 +173,7 @@
         done
       done
 
-      bash $OMNI_DIR/accelerators/sched/global_proxy/global_proxy.sh \  # 替换omni路径
+      bash $OMNI_DIR/accelerators/sched/global_proxy/global_proxy.sh
         --listen-port "$PROXY_NODE_PORT" \
         --prefill-servers-list "$prefill_result" \
         --decode-servers-list "$decode_result" \
@@ -215,7 +215,7 @@
       -e API_PORT=$API_PORT
       -e NODE_RANK=$NODE_RANK
       -e HOST_IP=$HOST_IP
-      -e OMNI_DIR=$OMNI_DIR \  # 传递变量
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_P 
       /bin/bash -c {{ansible_env.SCRIPTS_PATH}}/sglang_run_for_p.sh
 
@@ -228,7 +228,7 @@
       -e NODE_RANK=$NODE_RANK
       -e IP=$IP
       -e NNODES=$NNODES
-      -e OMNI_DIR=$OMNI_DIR \  # 传递变量
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_D 
       /bin/bash -c {{ansible_env.SCRIPTS_PATH}}/sglang_run_for_d.sh
 
@@ -236,7 +236,7 @@
       {{ docker_exec_cmd }}
       -e PREFILL_LB_SDK=$PREFILL_LB_SDK
       -e DECODE_LB_SDK=$DECODE_LB_SDK
-      -e OMNI_DIR=$OMNI_DIR \  # 传递变量
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_C
       /bin/bash -c $SCRIPTS_PATH/run_proxy_server.sh
 

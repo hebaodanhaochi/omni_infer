@@ -27,8 +27,7 @@
     MODEL_LEN_MAX_DECODE: "65600"
     LOG_PATH_IN_EXECUTOR: "/data/log_path_in_executor"
     CODE_PATH: "/data/local_code_path"
-    # 添加OMNI_DIR环境变量
-    OMNI_DIR: "/workspace/omniinfer/omni"
+    OMNI_DIR: "/usr/local/lib/python3.11/site-packages"
 
     # Configuration for containers
     DOCKER_IMAGE_ID: "REPOSITORY:TAG"
@@ -214,7 +213,6 @@
       pip uninstall omni_placement -y
 
       cd /workspace/omniinfer/tools/scripts
-      # 将硬编码路径替换为环境变量
       PROFILING_NAMELIST=${OMNI_DIR}/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \
@@ -289,7 +287,6 @@
       fi
 
       cd /workspace/omniinfer/tools/scripts
-      # 将硬编码路径替换为环境变量
       PROFILING_NAMELIST=${OMNI_DIR}/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \

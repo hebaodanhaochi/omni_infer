@@ -19,7 +19,7 @@ all:
             LOG_PATH: /tmp/log_path
             ROLE: proxy
             MODEL_PATH: /data/models/DeepSeek-R1-w8a8-fusion
-            OMNI_DIR: /workspace/omniinfer/omni
+            OMNI_DIR: /usr/local/lib/python3.11/site-packages
     D:
       hosts:
         d0:
@@ -100,7 +100,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
             CODE_PATH: /workspace/omniinfer
-            OMNI_DIR: /workspace/omniinfer/omni
+            OMNI_DIR: /usr/local/lib/python3.11/site-packages
             CPU_AFFINITY_CONF: 2
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
@@ -228,7 +228,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
             CODE_PATH: /workspace/omniinfer
-            OMNI_DIR: /workspace/omniinfer/omni
+            OMNI_DIR: /usr/local/lib/python3.11/site-packages
             CPU_AFFINITY_CONF: 2
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
@@ -358,7 +358,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
             CODE_PATH: /workspace/omniinfer
-            OMNI_DIR: /workspace/omniinfer/omni
+            OMNI_DIR: /usr/local/lib/python3.11/site-packages
             CPU_AFFINITY_CONF: 2
             DECODE_POD_NUM: 1
             FORCE_ENABLE_CHUNK_PREFILL: 1
@@ -487,7 +487,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
             CODE_PATH: /workspace/omniinfer
-            OMNI_DIR: /workspace/omniinfer/omni
+            OMNI_DIR: /usr/local/lib/python3.11/site-packages
             CPU_AFFINITY_CONF: 2
             DECODE_POD_NUM: 1
             FORCE_ENABLE_CHUNK_PREFILL: 1
@@ -536,7 +536,6 @@ all:
             VLLM_LOGGING_LEVEL: INFO
             VLLM_USE_V1: 1
             VLLM_WORKER_MULTIPROC_METHOD: fork
-            OMNI_DIR: /workspace/omniinfer/omni
           host_ip: 127.0.0.1
           master_node: p0
 

@@ -28,8 +28,7 @@
     LOG_PATH_IN_EXECUTOR: "/data/log_path_in_executor"
     CODE_PATH: "/data/local_code_path"
     KV_CONNECTOR: "LMCacheConnectorV1"
-    # 动态参数：omni目录路径（可通过外部变量覆盖）
-    OMNI_DIR: "/workspace/omniinfer/omni"
+    OMNI_DIR: "/usr/local/lib/python3.11/site-packages"
 
     # Configuration for containers
     DOCKER_IMAGE_ID: "REPOSITORY:TAG"
