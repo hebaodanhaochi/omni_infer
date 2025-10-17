@@ -42,6 +42,7 @@ from vllm.config import (get_current_vllm_config, CompilationLevel)
 from omni.layers.rotary_embedding import QwenMRotaryEmbedding
 from omni.layers.attention.backend.attention_dummy_builder import DummyAttentionMetadataBuilder
 from omni.models.config_loader.loader import model_extra_config
+import omni.adaptors.vllm.envs as omni_envs
 
 NZ_DIM = 16
 
@@ -787,6 +788,9 @@ class AscendAttentionBackend(AttentionBackend):
         if model_extra_config.operator_opt_config.use_tnd_pa:
             return (2, num_blocks, num_kv_heads * head_size // NZ_DIM, block_size, NZ_DIM)
         else:
+            if omni_envs.ENABLE_MS_MODELS:
+                # kv-cache is 4-dimensional for MindSpore models PA.
+                return (2, num_blocks, block_size, num_kv_heads, head_size) 
             return (2, num_blocks, block_size, num_kv_heads * head_size)
 
     @staticmethod
