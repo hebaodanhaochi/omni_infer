@@ -48,28 +48,22 @@ class KVCacheMemoryPool:
         self.head_size_ratio = [head_size_tmp // self.tp_world_size for head_size_tmp in self.head_size_ratio]
         self.head_total_slices = sum(self.head_size_ratio)
 
-        num_ranks = 1
+        self.num_ranks = 1
         # for prefill side
         if len(shape) == 4:
             # (layer_num, block_num, block_size, head_dim)
-            num_blocks = shape[1]
             self.num_layers = shape[0]
+            self.num_blocks = shape[1]
+            self.block_size = shape[2]
             shape = shape[1:] # (block_num, block_size, head_dim)
-            num_blocks = shape[0]
-            num_layers = shape[1]
-            block_size = shape[2]
-            shape = shape[1:]
         # for decode side
         elif len(shape) == 5:
             # (die_num, layer_num, block_num, block_size, head_dim)
-            num_ranks = shape[0]
-            num_blocks = shape[2]
-            self.num_layer = shape[1]
+            self.num_ranks = shape[0]
+            self.num_layers = shape[1]
+            self.num_blocks = shape[2]
+            self.block_size = shape[3]
             shape = shape[2:] # # (block_num, block_size, head_dim)
-            num_blocks = shape[1]
-            num_layers = shape[2]
-            block_size = shape[3]
-            shape = shape[2:]
         else:
             raise ValueError("Unsupported shape for ram cache")
 
@@ -112,12 +106,8 @@ class KVCacheMemoryPool:
         
         # self.block_size_bytes = current_offset
         self.layer_size_bytes = current_offset
-        # self.num_blocks = mmap_size // self.layer_size_bytes // num_ranks
-        self.size_total = self.num_layer * self.layer_size_bytes
-        
-        self.num_ranks = num_ranks
-        self.num_layers = num_layers
-        self.block_size = block_size
+        self.num_blocks = self.layer_size_bytes // self.num_blocks * self.num_layers
+        self.size_total = self.num_layers * self.layer_size_bytes
 
         if self.num_blocks == 0:
             raise ValueError(f"mmap_size {mmap_size} too small for block size {self.block_size_bytes}")
@@ -159,23 +149,29 @@ class KVCacheMemoryPool:
             )
 
         if model_extra_config.operator_opt_config.enable_dsa:
-            if not self.is_prefill:
+            if self.is_prefill:
+                cnt = self.size_total // self.element_size
+                if cnt % self.head_total_slices != 0:
+                    raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
+                split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
+                self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
+                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
+                    self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
+            else:
                 self.shared_tensor_swap = self.host_swap_device(self.shared_tensor)
-            cnt = self.size_total // self.element_size
-            if cnt % self.head_total_slices != 0:
-                raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
-            split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
-            self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
-            for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
-                self.kvi_tensors[i] = tensor.view([self.num_layer] + list(shape))
-            if not self.is_prefill:
+                cnt = self.size_total // self.element_size
+                if cnt % self.head_total_slices != 0:
+                    raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
+                split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
+                self.kvi_tensors = list(torch.split(self.shared_tensor_swap, split_sizes))
+                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
+                    self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
                 shared_tensor_list = []
                 for kvi_tensor in self.kvi_tensors:
-                    tensor_list_swap = list(kvi_tensor.unbind(dim=0))
+                    tensor_list_swap = list(kvi_tensor.unsqueeze(-2).unbind(dim=0))
                     shared_tensor_list.append(tensor_list_swap)
                 # self.shared_tensor_npu : [ (kv_a, k_pe, k_indexer) ] * layer_num
                 self.shared_tensor_npu = [tuple(l[i] for l in shared_tensor_list) for i in range(self.num_layers)]
-
         else:
             logger.warning("Other models are under development.")
             raise NotImplementedError
@@ -283,10 +279,10 @@ class KVCacheMemoryPool:
 
         for i, (tensor, expected_shape) in enumerate(zip(tensors, self.shapes)):
             # Expect full-layer tensor: [num_layer, block_size, dim]
-            if tensor.shape != (self.num_layer, *expected_shape[1:]):
+            if tensor.shape != (self.num_layers, *expected_shape[1:]):
                 raise ValueError(
                     f"Tensor {i} shape mismatch: got {tensor.shape}, "
-                    f"expected {(self.num_layer, *expected_shape[1:])}"
+                    f"expected {(self.num_layers, *expected_shape[1:])}"
                 )
             if tensor.dtype != self.dtype:
                 raise ValueError(f"Tensor {i} dtype mismatch: {tensor.dtype} vs {self.dtype}")
