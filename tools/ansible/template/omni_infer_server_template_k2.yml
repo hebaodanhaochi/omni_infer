@@ -27,7 +27,7 @@
     MODEL_LEN_MAX_DECODE: "65600"
     LOG_PATH_IN_EXECUTOR: "/data/log_path_in_executor"
     CODE_PATH: "/data/local_code_path"
-    OMNI_DIR: "/usr/local/lib/python3.11/site-packages/omni"
+    OMNI_DIR: "/usr/local/lib/python3.11/site-packages"
 
     # Configuration for containers
     DOCKER_IMAGE_ID: "REPOSITORY:TAG"

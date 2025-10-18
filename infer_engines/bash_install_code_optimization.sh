@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-PATCH_ROOT=../../omni/adaptors/vllm/patches
+PATCH_ROOT=../../omni/adaptors/vllm/patches/
 
 cd ./vllm
 git checkout tags/v0.9.0

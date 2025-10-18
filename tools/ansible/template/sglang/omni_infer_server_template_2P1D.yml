@@ -26,7 +26,7 @@
     LOG_PATH_IN_EXECUTOR: "/data/log_path_in_executor"
     CODE_PATH: "/data/local_code_path"
     # 新增动态参数：omni子目录路径（默认保留原路径，可外部覆盖）
-    OMNI_DIR: "/usr/local/lib/python3.11/site-packages/omni"
+    OMNI_DIR: "/usr/local/lib/python3.11/site-packages"
 
     # Configuration for containers 
     DOCKER_IMAGE_ID: "REPOSITORY:TAG"
