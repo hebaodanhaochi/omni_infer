@@ -839,7 +839,7 @@ class DeepseekMoE(nn.Module):
                     actual_batch_mask = attn_metadata.decode.mc2_mask \
                                                             .to(torch.int32).view(-1, 1) \
                                                             .repeat(1, self.experts.top_k)
-                    topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * self.n_routed_experts
+                    topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * (self.n_routed_experts + self.n_redundant_experts)
 
                 topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float), pertoken_scale.unsqueeze(-1)), dim=-1)
 
