@@ -276,6 +276,7 @@ class DeepseekMoE(nn.Module):
                 reduce_results=False,
                 prefix=f"{prefix}.shared_experts",
             )
+
         self.n_redundant_experts = 0
         if model_extra_config.operator_opt_config.use_omni_placement:
             self.n_redundant_experts = self.planner.get_num_of_redundant_experts(moe_layer_idx=self.moe_layer_idx,
