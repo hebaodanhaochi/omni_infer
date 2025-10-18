@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-PATCH_ROOT=${1:-/usr/local/lib/python3.11/site-packages/omni/adaptors/vllm/patches}
+PATCH_ROOT=${1:-../../omni/adaptors/vllm/patches}
 VLLM_PATH=${2:-./vllm}
 
 cd ${VLLM_PATH}
