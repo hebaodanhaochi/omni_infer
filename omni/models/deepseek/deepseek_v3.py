@@ -758,7 +758,8 @@ class DeepseekV3ForCausalLM(nn.Module):
         self.lm_head = ParallelLMHead(self.config.vocab_size,
                                       self.config.hidden_size,
                                       quant_config=self.quant_config,
-									  parallel_lmhead=(model_extra_config.parall_config.dp_size > 1))
+									  parallel_lmhead=(model_extra_config.parall_config.dp_size > 1 \
+                                        and not model_extra_config.parall_config.enable_attn_ffn_disaggregation))
         self.logits_processor = LogitsProcessor(self.config.vocab_size,
                                                 logits_as_input=True)
         self.sampler = Sampler()
