@@ -17,10 +17,11 @@ from omni.adaptors.vllm.worker.npu_model_runner import NPUModelRunner
 from vllm.model_executor.models.utils import extract_layer_index
 from omni.models.common.layers.attention.backend.attention import AscendAttentionState
 from omni.models.common.config.model_config import model_extra_config
-import time
 import ctypes
 from ctypes import pythonapi, py_object
 from omni.accelerators.cache.kv_mem_pool import KVCacheMemoryPool
+from concurrent.futures import ThreadPoolExecutor, Future
+
 
 logger = init_logger("vllm.v1.omni")
 
@@ -34,7 +35,7 @@ dump_data = False
 # Load ACL library and define structures (should be done at module level)
 try:
     libascendcl = ctypes.CDLL('/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux/lib64/libascendcl.so')
-    
+
     # Define enums and structures
     ACL_MEM_LOCATION_TYPE_HOST = 0
     ACL_MEM_LOCATION_TYPE_DEVICE = 1
@@ -66,7 +67,7 @@ try:
         ctypes.POINTER(ctypes.c_size_t)
     ]
     aclrtMemcpyBatch.restype = ctypes.c_int
-    
+
     ACL_BATCH_COPY_AVAILABLE = True
     logger.info("ACL batch copy library loaded successfully")
 except Exception as e:
@@ -95,16 +96,14 @@ class BaseOmniCache(ABC):
         self.block_size = attn_spec.block_size
         self.num_kv_heads = attn_spec.num_kv_heads
         if model_extra_config.operator_opt_config.enable_dsa:
-            self.head_size_ratio = [512, 64, 128]
-            # attn_spec.head_size = 705
-            # self.head_size = attn_spec.head_size - 1
-            self.head_size = sum(self.head_size_ratio)
-            if self.head_size != 512 + 64 + 128:
-                raise ValueError(f"When enabling fgsa, head_size should be 704, but got {attn_spec.head_size}.")
+            head_sizes = [512, 64, 128]
+            self.head_size = sum(head_sizes)
         else:
-            self.head_size_ratio = [512, 64]
+            head_sizes = [512, 64]
             self.head_size = attn_spec.head_size
-        self.head_size_ratio = [head_size_tmp // self.tp_world_size for head_size_tmp in self.head_size_ratio]
+        if self.head_size != sum(head_sizes):
+            raise ValueError(f"head_size should be sum of {head_sizes}, but got {self.head_size}.")
+        self.rank_head_sizes = [divide_or_raise(hs, self.tp_world_size) for hs in head_sizes]
         self.dtype = attn_spec.dtype
 
         if self.num_kv_heads != 1:
@@ -172,45 +171,18 @@ class PrefillOmniCache(BaseOmniCache):
         self.arange_cpu = torch.arange(max_model_len, device='cpu', dtype=torch.int64)
         self.arange = self.arange_cpu.to(device=self.device)
 
-       
-        total_slices = sum(self.head_size_ratio)
         self.batch_buffer_cpu = [
             torch.empty(
-                max_num_batched_tokens * 2 // self.tp_world_size,
-                self.num_nz_heads * self.head_size_ratio[0] // total_slices, # 44 *
-                NZ_DIM, #16
+                NUM_DIE_PER_MACH,
+                max_num_batched_tokens * 2,
+                rank_head_size,
                 dtype=self.dtype,
                 device='cpu',
                 pin_memory=True,
-            ).view(max_num_batched_tokens * 2 // self.tp_world_size, -1),
-            torch.empty(
-                max_num_batched_tokens * 2 // self.tp_world_size,
-                self.num_nz_heads * self.head_size_ratio[1] // total_slices,
-                NZ_DIM,
-                dtype=self.dtype,
-                device='cpu',
-                pin_memory=True,
-            ).view(max_num_batched_tokens * 2 // self.tp_world_size, -1),
+            ) for rank_head_size in self.rank_head_sizes
         ]
-        if model_extra_config.operator_opt_config.enable_dsa:
-            self.batch_buffer_cpu.append(torch.empty(
-                        max_num_batched_tokens * 2 // self.tp_world_size,
-                        self.num_nz_heads* self.head_size_ratio[2] // total_slices,
-                        NZ_DIM,
-                        dtype=self.dtype,
-                        device='cpu',
-                        pin_memory=True,
-                    ).view(max_num_batched_tokens * 2 // self.tp_world_size, -1))
-            logger.warning(f"**PrefillOmniCache**: CPU buffer shape is {self.batch_buffer_cpu[0].shape}, " \
-                        f"{self.batch_buffer_cpu[1].shape}, {self.batch_buffer_cpu[2].shape}")
-        else:
-            logger.warning(f"**PrefillOmniCache**: CPU buffer shape is {self.batch_buffer_cpu[0].shape}, " \
-                        f"{self.batch_buffer_cpu[1].shape}")
-        for i, item in enumerate(self.batch_buffer_cpu): 
-            logger.warning(f"<<<self.batch_buffer_cpu[{i}].shape={item.shape}")
-            # <<<self.batch_buffer_cpu[0].shape=torch.Size([1000, 1, 512])
-            # <<<self.batch_buffer_cpu[1].shape=torch.Size([1000, 1, 64])
-            # <<<self.batch_buffer_cpu[2].shape=torch.Size([1000, 1, 128])
+        shape_msg = ", ".join(map(str, [tensor.shape for tensor in self.batch_buffer_cpu]))
+        logger.warning(f"**PrefillOmniCache**: CPU buffer shape is {shape_msg}.")
 
         self.batch_slots_cpu = torch.zeros(
             max_num_batched_tokens * 2,
@@ -219,8 +191,8 @@ class PrefillOmniCache(BaseOmniCache):
             pin_memory=True,
         )
         self.d2h_stream = torch.npu.Stream(device=self.device)
-        self.copy_thread = None
-        self.copy_lock = threading.Lock()
+        self.d2h_thrp = ThreadPoolExecutor(max_workers=1, thread_name_prefix="D2H_Worker")
+        self.copy_future: Future = None
 
         # buffer for prefix/chunk
         # layout: TND, where T is max possible total KV tokens for a batch
@@ -275,14 +247,11 @@ class PrefillOmniCache(BaseOmniCache):
 
         shape, num_blocks = PrefillOmniCache.calc_cache_shape_for_prefill(
             num_layers=self.num_layers,
-            block_size=self.block_size_cpu,  
+            block_size=self.block_size_cpu,
             num_kv_heads=self.num_kv_heads,
-            head_size=self.head_size,          
+            head_size=self.head_size,
             dtype=self.dtype,
         )
-
-        # TODO: verify the computation of self.num_nz_heads
-        self.num_nz_heads = shape[-1] // NZ_DIM
 
         return shape, num_blocks
 
@@ -298,8 +267,8 @@ class PrefillOmniCache(BaseOmniCache):
         for name, value in locals().items():
             logger.warning(f"<<<  {name} = {value}")
         itemize = dtype.itemsize # 2
-        numel_per_layer = divide_or_raise(SIZE_BYTES_PER_LAYER, itemize)  # 8GB 
-        num_blocks_prefill = numel_per_layer // (block_size )  // head_size 
+        numel_per_layer = divide_or_raise(SIZE_BYTES_PER_LAYER, itemize)  # 8GB
+        num_blocks_prefill = numel_per_layer // (block_size )  // head_size
 
         p_shape = (
             num_layers,
@@ -462,8 +431,8 @@ class PrefillOmniCache(BaseOmniCache):
 
     def _copy_tensor_to_buffer(self, src_tensor, buffer_idx):
         for idx_block in range((src_tensor.shape[0] + self.block_size - 1) // self.block_size):
-            offset = self.block_size // self.tp_world_size 
-            start = self.tp_rank * offset + idx_block * self.block_size 
+            offset = self.block_size // self.tp_world_size
+            start = self.tp_rank * offset + idx_block * self.block_size
             end = min((self.tp_rank + 1) * offset + idx_block * self.block_size, src_tensor.shape[0])
             if start < src_tensor.shape[0]:
                 tensor_slice = src_tensor[start:end, ...] # [2, 1,]
@@ -477,75 +446,33 @@ class PrefillOmniCache(BaseOmniCache):
         layer_idx: int,
         kv_event: torch.npu.Event,
     ) -> None:
-        if self.copy_thread and self.copy_thread.is_alive():
-            self.copy_thread.join()
-
-        if model_extra_config.operator_opt_config.enable_dsa:
-            kv_a, k_pe, k_indexer = kv_states
-            logger.warning(f"<<<{kv_a.shape=}, {k_pe.shape=}, {k_indexer.shape=}")
-            # kv_a.shape        =torch.Size([64, 1, 512])
-            # k_pe.shape        =torch.Size([64, 1, 64])
-            # k_indexer.shape   =torch.Size([64, 1, 128])
-
-            if dump_data: 
-                kv_event.synchronize()
-                dump_dir = f"/data/szh/debug_omni_cache/dump_kv_states"
-                os.makedirs(dump_dir, exist_ok=True)
-
-                torch.save(kv_a.cpu(), os.path.join(dump_dir, f"kv_a_{layer_idx}.pt"))
-                torch.save(k_pe.cpu(), os.path.join(dump_dir, f"k_pe_{layer_idx}.pt"))
-                torch.save(k_indexer.cpu(), os.path.join(dump_dir, f"k_indexer_{layer_idx}.pt"))
-
-                logger.info(f"Dumped kv_a, k_pe, and k_indexer to {dump_dir}")
-        else:
-            kv_a, k_pe = kv_states
-
-        num_tokens = kv_a.shape[0]
-
+        if self.copy_future is not None and not self.copy_future.done():
+            self.copy_future.result()
+        num_tokens = kv_states[0].shape[0]
         d2h_event = torch.npu.Event(blocking=False, enable_timing=False)
         with torch.npu.stream(self.d2h_stream):
             self.d2h_stream.wait_event(kv_event)
-
-            self._copy_tensor_to_buffer(kv_a, 0)
-            # RuntimeError: The expanded size of the tensor (16) must match the existing size (512) at non-singleton dimension 2.  
-            # Target sizes: [2, 16, 16].  Tensor sizes: [2, 512]
-            self._copy_tensor_to_buffer(k_pe, 1)
-            if model_extra_config.operator_opt_config.enable_dsa:
-                self._copy_tensor_to_buffer(k_indexer, 2)
-
+            for i in range(len(kv_states)):
+                self.batch_buffer_cpu[i][self.tp_local_rank, :num_tokens].copy_(
+                    kv_states[i].squeeze(1)[..., self.tp_rank*self.rank_head_sizes[i] : (self.tp_rank+1)*self.rank_head_sizes[i]], non_blocking=True)
             d2h_event.record(self.d2h_stream)
 
-        kv_states[0].record_stream(self.d2h_stream)
-
-        self.copy_thread = threading.Thread(
-            target=self._update_host_cache_thread,
-            args=(num_tokens, layer_idx, d2h_event),
-            daemon=False,
+        for i in range(len(kv_states)):
+            kv_states[i].record_stream(self.d2h_stream)
+        self.copy_future = self.d2h_thrp.submit(
+            self._update_host_cache_thread,
+            num_tokens, layer_idx, d2h_event,
         )
-        self.copy_thread.start()
 
     def _update_host_cache_thread(self, num_tokens, layer_idx, event):
         torch.npu.set_device(self.device)
         event.synchronize()
 
-        with self.copy_lock:
-            block_ids = self.batch_slots_cpu[:num_tokens:self.block_size] // self.block_size
-            blocks = [self.host_cache.get_block(i) for i in block_ids]
+        slots = self.batch_slots_cpu[:num_tokens]
+        for i, tensor in enumerate(self.host_cache.kv_tensors):
+            col_s, col_e = self.tp_local_rank * self.rank_head_sizes[i], (self.tp_local_rank+1) * self.rank_head_sizes[i]
+            tensor[layer_idx, slots, col_s:col_e] = self.batch_buffer_cpu[i][self.tp_local_rank, :num_tokens]
 
-            blc_sz_tp = self.block_size // self.tp_world_size
-
-            for i, block in enumerate(blocks):
-                for j, kv_x in enumerate(block):
-                    row_st_kvx = self.tp_local_rank * blc_sz_tp
-                    row_end_kvx = (self.tp_local_rank+1) * blc_sz_tp
-                    row_st_buf = i * blc_sz_tp
-                    row_end_buf = (i+1) * blc_sz_tp
-                    kv_x[layer_idx, row_st_kvx : row_end_kvx] = self.batch_buffer_cpu[j][row_st_buf : row_end_buf, ...]
-                    if dump_data:
-                        dump_dir = f"/data/szh/debug_omni_cache/dump_kv_x"
-                        os.makedirs(dump_dir, exist_ok=True)
-
-                        torch.save(kv_x[layer_idx, row_st_kvx : row_end_kvx], os.path.join(dump_dir, f"kv_x-{j}_layer-{layer_idx}_block-{i}.pt"))
 
 class DecodeOmniCache(BaseOmniCache):
     def __init__(
@@ -695,14 +622,14 @@ class DecodeOmniCache(BaseOmniCache):
                         (
                             # only keep k_indexer cache on device
                             self.device_cache[layer_name][0][block_id],
-                        ) 
+                        )
                     )
                 else:
                     layers.append(
                         (
                             self.device_cache[layer_name][0][block_id],
                             self.device_cache[layer_name][1][block_id]
-                        ) 
+                        )
                     )
             npu_blocks.append(layers)
         for idx_blc in range((len(local_block_ids[1]) + 10 - 1) // 10):
@@ -710,7 +637,7 @@ class DecodeOmniCache(BaseOmniCache):
                 end_idx = len(local_block_ids[1])
             else:
                 end_idx = (idx_blc + 1) * 10
-            self.host_cache.batch_layer_copy_to_npu(local_block_ids[1][idx_blc*10:end_idx], 
+            self.host_cache.batch_layer_copy_to_npu(local_block_ids[1][idx_blc*10:end_idx],
                                                     npu_blocks[idx_blc*10:end_idx], len(layers), device_id)
 
 
