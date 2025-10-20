@@ -206,9 +206,6 @@ class PrefillOmniCache(BaseOmniCache):
                         f"{self.batch_buffer_cpu[1].shape}")
         for i, item in enumerate(self.batch_buffer_cpu): 
             logger.warning(f"<<<self.batch_buffer_cpu[{i}].shape={item.shape}")
-            # <<<self.batch_buffer_cpu[0].shape=torch.Size([1000, 1, 512])
-            # <<<self.batch_buffer_cpu[1].shape=torch.Size([1000, 1, 64])
-            # <<<self.batch_buffer_cpu[2].shape=torch.Size([1000, 1, 128])
 
         self.batch_slots_cpu = torch.zeros(
             max_num_batched_tokens * 2,
@@ -457,51 +454,31 @@ class PrefillOmniCache(BaseOmniCache):
             self.h2d_event.record(self.h2d_stream)
 
     def _copy_tensor_to_buffer(self, src_tensor, buffer_idx):
-        # offset = src_tensor.shape[0] // self.tp_world_size # e.g. 64 // 32 
         for idx_block in range((src_tensor.shape[0] + self.block_size - 1) // self.block_size):
             offset = self.block_size // self.tp_world_size 
-            start = self.tp_rank * offset + idx_block * self.block_size       # 0, 4, 8,  12, 16, ..., 60, ..., 124; 128, 132, ..., ...
-            end = min((self.tp_rank + 1) * offset + idx_block * self.block_size, src_tensor.shape[0])   # 4, 8, 12, 16, 20, ..., 64, 128; 
+            start = self.tp_rank * offset + idx_block * self.block_size 
+            end = min((self.tp_rank + 1) * offset + idx_block * self.block_size, src_tensor.shape[0])
             if start < src_tensor.shape[0]:
                 tensor_slice = src_tensor[start:end, ...] # [2, 1,]
                 logger.warning(f"<<<{self.batch_buffer_cpu[buffer_idx].shape=}, {self.batch_buffer_cpu[buffer_idx][0:offset, ...].shape=}, {src_tensor.shape=}, {tensor_slice.shape=}")
-                self.batch_buffer_cpu[buffer_idx][idx_block*offset : (idx_block+1) * offset, ...].copy_(tensor_slice.squeeze(1), non_blocking=True)  # self.batch_buffer_cpu.shape[1] = 32
-                # ()
-                # tp0 : 0:4 <-- 0:4; 4:8 <-- 128:132
-                # tp1 : 0-4 <-- 4:8
-                #...
-                # tp16: 0:4 <-- 60:64
-                #...
-                # tp32: 0:4 <-- 124:128
+                self.batch_buffer_cpu[buffer_idx][idx_block*offset : (idx_block+1) * offset, ...].copy_(tensor_slice.squeeze(1), non_blocking=True)
 
-    # modified by gpt to improve efficiency
     def synchronize_d2h(
         self,
         kv_states: List[torch.Tensor],
         layer_idx: int,
         kv_event: torch.npu.Event,
     ) -> None:
-        # 保持与原逻辑一致：上一层的落盘线程若未结束，先等待，避免复用缓冲时数据竞争
         if self.copy_thread and self.copy_thread.is_alive():
             self.copy_thread.join()
 
         if model_extra_config.operator_opt_config.enable_dsa:
             kv_a, k_pe, k_indexer = kv_states
             logger.warning(f"<<<{kv_a.shape=}, {k_pe.shape=}, {k_indexer.shape=}")
-            # kv_a.shape        =torch.Size([64, 1, 512])
-            # k_pe.shape        =torch.Size([64, 1, 64])
-            # k_indexer.shape   =torch.Size([64, 1, 128])
         else:
             kv_a, k_pe = kv_states
 
         num_tokens = kv_a.shape[0]
-
-        # # 根据 head_size_ratio 计算各段的本地列数
-        # total_head_slices = sum(self.head_size_ratio)
-        # ratios = self.head_size_ratio[:3] if model_extra_config.operator_opt_config.enable_dsa else self.head_size_ratio[:2]
-        # self.local_head_size_kvi = [
-        #     self.head_size * r // total_head_slices for r in ratios
-        # ]
 
         d2h_event = torch.npu.Event(blocking=False, enable_timing=False)
         with torch.npu.stream(self.d2h_stream):
@@ -536,22 +513,12 @@ class PrefillOmniCache(BaseOmniCache):
             blc_sz_tp = self.block_size // self.tp_world_size
 
             for i, block in enumerate(blocks):
-                # row0 = i * self.block_size
-                # row1 = num_tokens if (i + 1) * self.block_size > num_tokens else (i + 1) * self.block_size
-                # rows = row1 - row0
-
-                for j, kv_x in enumerate(block): #[(62, 64, 512), (62, 64, 64), (62, 64, 128)]
+                for j, kv_x in enumerate(block):
                     row_st_kvx = self.tp_local_rank * blc_sz_tp
                     row_end_kvx = (self.tp_local_rank+1) * blc_sz_tp
                     row_st_buf = i * blc_sz_tp
                     row_end_buf = (i+1) * blc_sz_tp
                     kv_x[layer_idx, row_st_kvx : row_end_kvx] = self.batch_buffer_cpu[j][row_st_buf : row_end_buf, ...]
-                    # kv_x[layer_idx, :rows] = self.batch_buffer_cpu[j][row0: row1, ...] # (128 // 32, 1, 512/64/128) rows <-- 128 or last_block
-                    # blc0 row0-0,row1-128 0:4 <-- local_tp0 0:4; blc1 row0-128,row1-256 0:4 <-- local_tp0 4:8
-                    # blc0 4:8 <-- local_tp1 0:4; blc1 4:8 <-- local_tp1 4:8
-                    # blc0 8:12 <-- local_tp2 0:4; blc1 8:12 <-- local_tp1 4:8
-                    # ...
-                    # blc0 60:64 <-- local_tp16 0:4; blc1 60:64 <-- local_tp1 4:8
 
 class DecodeOmniCache(BaseOmniCache):
     def __init__(
