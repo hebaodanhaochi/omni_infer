@@ -375,13 +375,18 @@ def start_global_proxy(intf, args):
     env['PATH'] = '/usr/local/nginx:' + env.get('PATH', '')  # Ensure nginx in PATH
 
     # Start proxy script
+    # cmd = [
+    #     'bash', os.path.join(args.code_path, 'omniinfer/omni/accelerators/sched/global_proxy/global_proxy.sh'),
+    #     '--listen-port', args.https_port,          # Proxy listening port
+    #     '--prefill-servers-list', intf['ip'] + ':' + args.service_port,  # Prefill server endpoints
+    #     '--decode-servers-list', intf['ip'] + ':' + str(int(args.service_port) + 100),    # Decoder server endpoints
+    # ]
     cmd = [
-        'bash', os.path.join(args.code_path, 'omniinfer/omni/accelerators/sched/global_proxy/global_proxy.sh'),
+        'bash', os.path.join('/usr/local/lib/python3.11/site-packages', '/omni/accelerators/sched/global_proxy/global_proxy.sh'),
         '--listen-port', args.https_port,          # Proxy listening port
         '--prefill-servers-list', intf['ip'] + ':' + args.service_port,  # Prefill server endpoints
         '--decode-servers-list', intf['ip'] + ':' + str(int(args.service_port) + 100),    # Decoder server endpoints
     ]
-
     subprocess.run(cmd, env=env)
 
 def kill_all_processes():

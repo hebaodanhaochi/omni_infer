@@ -27,6 +27,7 @@
     MODEL_LEN_MAX_DECODE: "65600"
     LOG_PATH_IN_EXECUTOR: "/data/log_path_in_executor"
     CODE_PATH: "/data/local_code_path"
+    OMNI_DIR: "/usr/local/lib/python3.11/site-packages"
 
     # Configuration for containers
     DOCKER_IMAGE_ID: "REPOSITORY:TAG"
@@ -50,6 +51,7 @@
         -e CODE_PATH=$CODE_PATH \
         -e RANKTABLE_SAVE_PATH={{ ranktable_save_path }} \
         -e LOG_PATH=$LOG_PATH \
+        -e OMNI_DIR=$OMNI_DIR \
         --net=host \
         --privileged=true \
         -u root \
@@ -211,7 +213,7 @@
       pip uninstall omni_placement -y
 
       cd /workspace/omniinfer/tools/scripts
-      PROFILING_NAMELIST=/workspace/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
+      PROFILING_NAMELIST=${OMNI_DIR}/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \
         --local-decode-server-ip-list "$SERVER_IP_LIST" \
@@ -285,7 +287,7 @@
       fi
 
       cd /workspace/omniinfer/tools/scripts
-      PROFILING_NAMELIST=/workspace/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
+      PROFILING_NAMELIST=${OMNI_DIR}/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \
         --local-decode-server-ip-list "$SERVER_IP_LIST" \
@@ -419,6 +421,7 @@
       -e NNODES=$NNODES
       -e NODE_RANK=$NODE_RANK
       -e NODE_IP_LIST=$NODE_IP_LIST
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_P
       /bin/bash -c $SCRIPTS_PATH/vllm_run_for_p.sh
 
@@ -438,6 +441,7 @@
       -e SOCKET_IFNAME=$SOCKET_IFNAME
       -e NUM_SERVERS=$NUM_SERVERS
       -e HOST=$HOST
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_D
       /bin/bash -c $SCRIPTS_PATH/vllm_run_for_d.sh
 

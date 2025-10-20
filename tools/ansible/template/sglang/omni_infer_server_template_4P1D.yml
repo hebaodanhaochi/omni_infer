@@ -25,6 +25,8 @@
     MODEL_PATH: "/data/models/DeepSeek-R1-w8a8-fusion"
     LOG_PATH_IN_EXECUTOR: "/data/log_path_in_executor"
     CODE_PATH: "/data/local_code_path"
+    # 新增动态参数：omni子目录路径（默认保留原路径）
+    OMNI_DIR: "/usr/local/lib/python3.11/site-packages"
 
     # Configuration for containers 
     DOCKER_IMAGE_ID: "REPOSITORY:TAG"
@@ -41,6 +43,7 @@
       docker run -it --shm-size=500g \
         -e CODE_PATH=$CODE_PATH \
         -e LOG_PATH=$LOG_PATH \
+        -e OMNI_DIR=$OMNI_DIR \
         --net=host \
         --privileged=true \
         -u root \
@@ -115,7 +118,7 @@
       dp=$(echo -n "$DECODE_DATA_PARALLEL_SIZE" | tr -cd ',' | wc -c)
       ((dp++))
 
-      python3 /workspace/omniinfer/tools/scripts/start_api_servers_sgl.py \
+      python3 /workspace/omniinfer/tools/scripts/start_api_servers_sgl.py \  # 非omni路径不变
         --model-path ${MODEL_PATH} \
         --device npu \
         --trust-remote-code \
@@ -170,7 +173,7 @@
         done
       done
 
-      bash /workspace/omniinfer/omni/accelerators/sched/global_proxy/global_proxy.sh \
+      bash $OMNI_DIR/accelerators/sched/global_proxy/global_proxy.sh
         --listen-port "$PROXY_NODE_PORT" \
         --prefill-servers-list "$prefill_result" \
         --decode-servers-list "$decode_result" \
@@ -212,6 +215,7 @@
       -e API_PORT=$API_PORT
       -e NODE_RANK=$NODE_RANK
       -e HOST_IP=$HOST_IP
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_P 
       /bin/bash -c {{ansible_env.SCRIPTS_PATH}}/sglang_run_for_p.sh
 
@@ -224,6 +228,7 @@
       -e NODE_RANK=$NODE_RANK
       -e IP=$IP
       -e NNODES=$NNODES
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_D 
       /bin/bash -c {{ansible_env.SCRIPTS_PATH}}/sglang_run_for_d.sh
 
@@ -231,15 +236,18 @@
       {{ docker_exec_cmd }}
       -e PREFILL_LB_SDK=$PREFILL_LB_SDK
       -e DECODE_LB_SDK=$DECODE_LB_SDK
+      -e OMNI_DIR=$OMNI_DIR
       -d $DOCKER_NAME_C
       /bin/bash -c $SCRIPTS_PATH/run_proxy_server.sh
 
+    # 以下路径不涉及omni子目录，保持不变
     docker_cp_prefill_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_P:/workspace/"
     docker_cp_decode_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_D:/workspace/"
     docker_update_prefill_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c '. ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/sglang && cd sglang && git checkout -f && cd .. && bash bash_install_sglang.sh && pip uninstall sglang -y && pip uninstall omniinfer -y && cd sglang/python && pip install -e . --no-deps --no-build-isolation && cd ../../../ && pip install -e . --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}_pip.log'"
     docker_update_decode_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c '. ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/sglang && cd sglang && git checkout -f && cd .. && bash bash_install_sglang.sh && pip uninstall sglang -y && pip uninstall omniinfer -y && cd sglang/python && pip install -e . --no-deps --no-build-isolation && cd ../../../ && pip install -e . --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}_pip.log'"
 
   tasks:
+    # 任务部分无涉及omni路径的硬编码，保持不变
     - name: generate container name.
       set_fact:
         ACTUAL_DOCKER_NAME_P: "{{ ansible_env.DOCKER_NAME_P }}_{{ inventory_hostname }}"

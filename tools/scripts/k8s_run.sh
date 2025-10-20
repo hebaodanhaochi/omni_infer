@@ -48,7 +48,7 @@ EXTRA_ARGS_P="--max-num-batched-tokens 30000 --enforce-eager --enable-expert-par
 EXTRA_ARGS_D="--enforce-eager --enable-expert-parallel --disable-log-requests --max-num-seqs 32"
 SCRIPT_PATH=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" &>/dev/null && pwd)
 CODE_PATH=$(cd "$(dirname "$(dirname "$SCRIPT_PATH")")" && pwd)
-
+OMNI_DIR="/usr/local/lib/python3.11/site-packages/omni"
 # 1. tmp var
 IP_LIST=""
 LOCAL_IP=""
@@ -378,7 +378,7 @@ local_ranktable_generate() {
 build_global_proxy() {
 	(pkill -9 -f "nginx" &)
     sleep 2
-    cd ${CODE_PATH}/omni/accelerators/sched/global_proxy/
+    cd ${OMNI_DIR}/omni/accelerators/sched/global_proxy/
     bash build.sh
 }
 
@@ -396,8 +396,8 @@ install_vllm_and_omniinfer() {
 
     pip install pybind11
     pip uninstall omni_placement -y 
-    cd ${CODE_PATH}/omni/accelerators/placement && python3 setup.py bdist_wheel >> ${LOG_PATH}/pip.log
-    pip install ${CODE_PATH}/omni/accelerators/placement/dist/omni_*.whl >> ${LOG_PATH}/pip.log
+    cd ${OMNI_DIR}/omni/accelerators/placement && python3 setup.py bdist_wheel >> ${LOG_PATH}/pip.log
+    pip install ${OMNI_DIR}/omni/accelerators/placement/dist/omni_*.whl >> ${LOG_PATH}/pip.log
 }
 
 get_node_info() {

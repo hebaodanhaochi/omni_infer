@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 # Set BASE_DIR to the directory where this script is located
-BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-INNER_SCRIPT="$BASE_DIR/../../omni/accelerators/sched/global_proxy/global_proxy.sh"
+INNER_SCRIPT="/usr/local/lib/python3.11/site-packages/omni/accelerators/sched/global_proxy/global_proxy.sh"
 
 if [ ! -f "$INNER_SCRIPT" ]; then
   echo "Error: $INNER_SCRIPT not found."
