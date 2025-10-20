@@ -16,7 +16,7 @@ spec:
       initContainers:
       # 1.1. 环境准备和代码拷贝
       - name: prepare-code
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
         args:
         - |
@@ -74,7 +74,7 @@ spec:
           readOnly: true
       # 1.2. 等待全局 ranktable (虽然 main container 也会等，但 init container 也可以等，确保在启动前已就绪)
       - name: wait-for-global-ranktable
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
         args:
         - |
@@ -95,7 +95,7 @@ spec:
       containers:
       # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)
       - name: global-proxy-main
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:apiserver_20251011
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
         args:
         - |
