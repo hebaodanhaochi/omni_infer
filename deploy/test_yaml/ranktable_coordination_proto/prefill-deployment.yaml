@@ -21,10 +21,8 @@ spec:
         - |
           set -ex
           echo "Generating prefill local ranktable..."
+          source ~/.bashrc
 
-          # 设置环境变量 (从 K8s Deployment 的环境变量或 downward API 获取)
-          # 这里需要从外部注入或在 Pod 启动前确定的设备列表，例如通过 node selector 或自定义控制器
-          # 暂时使用占位符，实际部署时需要动态设置
           if [ -z "$PREFILL_SERVER_LIST" ]; then
               echo "Error: PREFILL_SERVER_LIST (ASCEND_RT_VISIBLE_DEVICES equivalent) is not set."
               exit 1
@@ -65,6 +63,14 @@ spec:
         volumeMounts:
         - name: prefill-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
+        - name: hccn-conf
+          mountPath: /etc/hccn.conf
+        - name: hccn-bin
+          mountPath: /usr/bin/hccn_tool
+        - name: npu-driver
+          mountPath: /usr/local/Ascend/driver
+        securityContext:
+          privileged: true
 
       containers:
       # 2. 主容器启动 vLLM prefill 服务 (对应 Ansible 中的 docker_start_vllm_cmd_p)
@@ -230,18 +236,31 @@ spec:
         hostPath: # 或者使用 PVC
           path: /data
           type: DirectoryOrCreate
-      # 挂载必要的系统路径 (对应 Ansible 中 docker run 的 -v 参数)
-      # - name: ascend-driver
-      #   hostPath:
-      #     path: /usr/local/Ascend/driver
-      #     type: Directory
-      # - name: ascend-toolkit
-      #   hostPath:
-      #     path: /usr/local/Ascend/toolkit
-      #     type: Directory
-      # ... 其他驱动挂载 ...
-      # securityContext:
-      #   fsGroup: 0 # 确保容器内的进程可以访问挂载的卷
+      # 挂载必要的系统路径
+      - name: device-davinci-manager
+        hostPath:
+          path: /dev/davinci_manager
+          type: CharDevice
+      - name: npu-driver
+        hostPath:
+          path: /usr/local/Ascend/driver
+          type: Directory
+      - name: npu-smi
+        hostPath:
+          path: /usr/local/sbin/npu-smi
+          type: File
+      - name: dcmi
+        hostPath:
+          path: /usr/local/dcmi
+          type: Directory
+      - name: hccn-conf
+        hostPath:
+          path: /etc/hccn.conf
+          type: File
+      - name: hccn-bin
+        hostPath:
+          path: /usr/bin/hccn_tool
+          type: File
 ---
 # Service for Prefill Pods
 apiVersion: v1
