@@ -24,9 +24,11 @@ from omni.accelerators.cache.kv_mem_pool import KVCacheMemoryPool
 
 logger = init_logger("vllm.v1.omni")
 
-SIZE_BYTES_PER_LAYER = 16 * 1024 * 1024 * 1024  # 16 GB
+SIZE_BYTES_PER_LAYER = 8 * 1024 * 1024 * 1024  # 16 GB
 NUM_DIE_PER_MACH = 16                           # assume A3
 NZ_DIM = 16                                     # nz dim
+
+dump_data = False
 
 
 # Load ACL library and define structures (should be done at module level)
@@ -206,6 +208,9 @@ class PrefillOmniCache(BaseOmniCache):
                         f"{self.batch_buffer_cpu[1].shape}")
         for i, item in enumerate(self.batch_buffer_cpu): 
             logger.warning(f"<<<self.batch_buffer_cpu[{i}].shape={item.shape}")
+            # <<<self.batch_buffer_cpu[0].shape=torch.Size([1000, 1, 512])
+            # <<<self.batch_buffer_cpu[1].shape=torch.Size([1000, 1, 64])
+            # <<<self.batch_buffer_cpu[2].shape=torch.Size([1000, 1, 128])
 
         self.batch_slots_cpu = torch.zeros(
             max_num_batched_tokens * 2,
@@ -289,10 +294,12 @@ class PrefillOmniCache(BaseOmniCache):
         head_size: int,
         dtype: torch.dtype,
     ) -> Tuple[Tuple[int, ...], int]:
-        itemize = dtype.itemsize
-        numel_per_layer = divide_or_raise(SIZE_BYTES_PER_LAYER, itemize)
-        numel_per_block = block_size * num_kv_heads * head_size
-        num_blocks_prefill = numel_per_layer // numel_per_block  # floor division
+        logger.warning("<<<All input parameters:")
+        for name, value in locals().items():
+            logger.warning(f"<<<  {name} = {value}")
+        itemize = dtype.itemsize # 2
+        numel_per_layer = divide_or_raise(SIZE_BYTES_PER_LAYER, itemize)  # 8GB 
+        num_blocks_prefill = numel_per_layer // (block_size )  // head_size 
 
         p_shape = (
             num_layers,
@@ -461,8 +468,9 @@ class PrefillOmniCache(BaseOmniCache):
             if start < src_tensor.shape[0]:
                 tensor_slice = src_tensor[start:end, ...] # [2, 1,]
                 logger.warning(f"<<<{self.batch_buffer_cpu[buffer_idx].shape=}, {self.batch_buffer_cpu[buffer_idx][0:offset, ...].shape=}, {src_tensor.shape=}, {tensor_slice.shape=}")
-                self.batch_buffer_cpu[buffer_idx][idx_block*offset : (idx_block+1) * offset, ...].copy_(tensor_slice.squeeze(1), non_blocking=True)
+                self.batch_buffer_cpu[buffer_idx][idx_block*offset : (idx_block+1) * offset, ...].copy_(tensor_slice.squeeze(1), non_blocking=True)  # self.batch_buffer_cpu.shape[1] = 32
 
+    # modified by gpt to improve efficiency
     def synchronize_d2h(
         self,
         kv_states: List[torch.Tensor],
@@ -475,6 +483,20 @@ class PrefillOmniCache(BaseOmniCache):
         if model_extra_config.operator_opt_config.enable_dsa:
             kv_a, k_pe, k_indexer = kv_states
             logger.warning(f"<<<{kv_a.shape=}, {k_pe.shape=}, {k_indexer.shape=}")
+            # kv_a.shape        =torch.Size([64, 1, 512])
+            # k_pe.shape        =torch.Size([64, 1, 64])
+            # k_indexer.shape   =torch.Size([64, 1, 128])
+
+            if dump_data: 
+                kv_event.synchronize()
+                dump_dir = f"/data/szh/debug_omni_cache/dump_kv_states"
+                os.makedirs(dump_dir, exist_ok=True)
+
+                torch.save(kv_a.cpu(), os.path.join(dump_dir, f"kv_a_{layer_idx}.pt"))
+                torch.save(k_pe.cpu(), os.path.join(dump_dir, f"k_pe_{layer_idx}.pt"))
+                torch.save(k_indexer.cpu(), os.path.join(dump_dir, f"k_indexer_{layer_idx}.pt"))
+
+                logger.info(f"Dumped kv_a, k_pe, and k_indexer to {dump_dir}")
         else:
             kv_a, k_pe = kv_states
 
@@ -519,6 +541,11 @@ class PrefillOmniCache(BaseOmniCache):
                     row_st_buf = i * blc_sz_tp
                     row_end_buf = (i+1) * blc_sz_tp
                     kv_x[layer_idx, row_st_kvx : row_end_kvx] = self.batch_buffer_cpu[j][row_st_buf : row_end_buf, ...]
+                    if dump_data:
+                        dump_dir = f"/data/szh/debug_omni_cache/dump_kv_x"
+                        os.makedirs(dump_dir, exist_ok=True)
+
+                        torch.save(kv_x[layer_idx, row_st_kvx : row_end_kvx], os.path.join(dump_dir, f"kv_x-{j}_layer-{layer_idx}_block-{i}.pt"))
 
 class DecodeOmniCache(BaseOmniCache):
     def __init__(

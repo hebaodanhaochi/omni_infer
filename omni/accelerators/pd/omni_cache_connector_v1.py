@@ -58,7 +58,7 @@ BLOCK_RELEASE_DELAY = 3000
 PER_REQUEST_CONNECTION = 8
 
 BASE_DIR = os.path.dirname(__file__)
-OX_PATH = os.environ.get("OX_PATH", os.path.join(BASE_DIR, "ox/ox"))
+OX_PATH = os.environ.get("OX_PATH", os.path.join(BASE_DIR, "ox2/ox"))
 OX_LOG_PATH = os.environ.get("OX_LOG_PATH", os.path.join("/data/ox_log"))
 
 # Cluster/P-node configuration
@@ -509,8 +509,11 @@ class PrefillConnectorWorker:
                 "--addr", f"0.0.0.0:{BASE_PORT}",
                 "--block-table-shm", str(kv_pool_mmap_path),
                 "--num-blocks", str(omni_cache.num_blocks),
-                "--block-size", str(block_len_dtype * data_type_size),
+                "--num-layers", str(omni_cache.num_layers),
+                "--tokens-per-block", str(omni_cache.block_size),
+                # "--block-size", str(block_len_dtype * data_type_size), # no block size parameter now
             ]
+            logger.warning(f"<<<Executing {cmd}")
 
             proc = subprocess.Popen(cmd,
                                     stdout=subprocess.PIPE,
@@ -526,7 +529,7 @@ class PrefillConnectorWorker:
             t_read.start()
             t_print.start()
 
-            ok, not_ready = _wait_ports(host_ports=[("127.0.0.1", BASE_PORT)], timeout_sec=1000)
+            ok, not_ready = _wait_ports(host_ports=[("127.0.0.1", BASE_PORT)], timeout_sec=60)
             if not ok:
                 stop_logged_process(proc)
                 raise RuntimeError(f"[ERROR] P not ready: {sorted(list(not_ready))}")
@@ -783,11 +786,14 @@ class DecodeConnectorWorker:
                 "--block-table-shm", str(kv_pool_mmap_path),
                 "--num-block-tables", str(omni_cache.dp_world_size_local),
                 "--num-blocks", str(omni_cache.num_blocks),
-                "--block-size", str(block_len_dtype * data_type_size),
+                "--num-layers", str(omni_cache.num_layers),
+                "--tokens-per-block", str(omni_cache.block_size),
+                "--num-layers", str(omni_cache.num_layers),
                 "--num-connections-per-req", str(PER_REQUEST_CONNECTION),
-                "--kv-layers", str(omni_cache.num_layers),
-                "--kv-tokens", str(omni_cache.block_size),
-                "--kv-dims", kv_dims
+                # "--block-size", str(block_len_dtype * data_type_size),
+                # "--kv-layers", str(omni_cache.num_layers),
+                # "--kv-tokens", str(omni_cache.block_size),
+                # "--kv-dims", kv_dims
             ]
 
             proc = subprocess.Popen(cmd,

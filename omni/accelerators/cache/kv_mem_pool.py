@@ -13,6 +13,8 @@ from vllm.distributed.parallel_state import get_tp_group, get_dp_group, get_worl
 from vllm.logger import init_logger
 logger = init_logger("vllm.v1.omni")
 
+dump_data = False
+
 class KVCacheMemoryPool:
     """
     A CPU memory pool for KV cache blocks using hugepage shared memory.
@@ -214,6 +216,13 @@ class KVCacheMemoryPool:
         """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
         start_time = time.time()
         cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
+
+        if dump_data:
+            dump_dir = f"/data/szh/debug_omni_cache/dump_kv_states_d"
+            os.makedirs(dump_dir, exist_ok=True)
+
+            for i, cpu_block in enumerate(cpu_blocks):
+                torch.save(cpu_blocks, os.path.join(dump_dir, f"cpu_blocks_blockID-{block_ids[i]}.pt"))
 
         num_blocks = len(cpu_blocks)
         batch_count = num_blocks * layer_num
