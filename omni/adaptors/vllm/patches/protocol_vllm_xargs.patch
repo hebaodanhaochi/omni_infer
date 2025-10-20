@@ -1,0 +1,75 @@
+diff --git a/vllm/entrypoints/openai/protocol.py b/vllm/entrypoints/openai/protocol.py
+index 393cf381b..b6c0d8251 100644
+--- a/vllm/entrypoints/openai/protocol.py
++++ b/vllm/entrypoints/openai/protocol.py
+@@ -406,7 +406,12 @@ class ChatCompletionRequest(OpenAIBaseModel):
+     kv_transfer_params: Optional[dict[str, Any]] = Field(
+         default=None,
+         description="KVTransfer parameters used for disaggregated serving.")
+-
++    
++    vllm_xargs: Optional[dict[str, Union[str, int, float]]] = Field(
++        default=None,
++        description=("Additional request parameters with string or "
++                     "numeric values, used by custom extensions."),
++    )
+     # --8<-- [end:chat-completion-extra-params]
+ 
+     # Default sampling parameters for chat completion requests
+@@ -515,7 +520,10 @@ class ChatCompletionRequest(OpenAIBaseModel):
+             whitespace_pattern=self.guided_whitespace_pattern,
+             structural_tag=self.structural_tag,
+         )
+-
++        extra_args: dict[str, Any] = self.vllm_xargs if self.vllm_xargs else {}
++        if self.kv_transfer_params:
++            # Pass in kv_transfer_params via extra_args
++            extra_args["kv_transfer_params"] = self.kv_transfer_params
+         return SamplingParams.from_optional(
+             n=self.n,
+             best_of=self.best_of,
+@@ -544,8 +552,7 @@ class ChatCompletionRequest(OpenAIBaseModel):
+                 else RequestOutputKind.FINAL_ONLY,
+             guided_decoding=guided_decoding,
+             logit_bias=self.logit_bias,
+-            extra_args=({"kv_transfer_params": self.kv_transfer_params}
+-                        if self.kv_transfer_params else None))
++            extra_args=extra_args or None)
+ 
+     def _get_guided_json_from_tool(
+             self) -> Optional[Union[str, dict, BaseModel]]:
+@@ -858,6 +865,11 @@ class CompletionRequest(OpenAIBaseModel):
+         default=None,
+         description="KVTransfer parameters used for disaggregated serving.")
+ 
++    vllm_xargs: Optional[dict[str, Union[str, int, float]]] = Field(
++        default=None,
++        description=("Additional request parameters with string or "
++                     "numeric values, used by custom extensions."),
++    )
+     # --8<-- [end:completion-extra-params]
+ 
+     # Default sampling parameters for completion requests
+@@ -954,7 +966,11 @@ class CompletionRequest(OpenAIBaseModel):
+             backend=self.guided_decoding_backend,
+             whitespace_pattern=self.guided_whitespace_pattern,
+         )
+-
++        
++        extra_args: dict[str, Any] = self.vllm_xargs if self.vllm_xargs else {}
++        if self.kv_transfer_params:
++            # Pass in kv_transfer_params via extra_args
++            extra_args["kv_transfer_params"] = self.kv_transfer_params
+         return SamplingParams.from_optional(
+             n=self.n,
+             best_of=self.best_of,
+@@ -984,8 +1000,7 @@ class CompletionRequest(OpenAIBaseModel):
+             guided_decoding=guided_decoding,
+             logit_bias=self.logit_bias,
+             allowed_token_ids=self.allowed_token_ids,
+-            extra_args=({"kv_transfer_params": self.kv_transfer_params}
+-                        if self.kv_transfer_params else None))
++            extra_args=extra_args or None)
+ 
+     @model_validator(mode="before")
+     @classmethod

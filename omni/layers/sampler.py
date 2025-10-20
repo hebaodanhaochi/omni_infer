@@ -24,6 +24,8 @@ from vllm.v1.outputs import SamplerOutput as SamplerOutputV1
 from vllm.v1.sample.ops.penalties import apply_min_token_penalties
 from vllm.sampling_params import SamplingType
 from vllm.sequence import Logprob, VLLM_INVALID_TOKEN_ID
+from vllm.v1.sample.metadata import SamplingMetadata as SamplingMetadataV1
+
 from omni.models.common.config.model_config import model_extra_config
 
 
@@ -32,7 +34,7 @@ USE_SORT_OP_MIN_BS = 2
 USE_SORT_OP_MAX_BS = 48
 flashinfer_top_k_top_p_sampling = None
 UNINITIALIZED_CACHED_K_NUM = -1
-
+_SAMPLING_EPS = 1e-5
 
 def _modify_greedy_probs_inplace(logprobs: torch.Tensor, probs: torch.Tensor,
                                  sample_indices: torch.Tensor,
@@ -805,6 +807,74 @@ def _apply_penalties_v1(logits: torch.Tensor, prompt_mask: torch.Tensor,
         logits -= presence_penalties.unsqueeze(dim=1) * output_mask[:num_seqs]
     
     return logits
+
+def apply_top_n_sigma(
+    logits: torch.Tensor,
+    sampling_metadata: SamplingMetadataV1,
+    ):
+    top_n_sigma = sampling_metadata.top_n_sigma[:, None]
+    top_n_sigma_mask = (top_n_sigma != -1)
+    filter_value = -3.4028e+38
+    max_vals, _ = logits.max(dim=-1, keepdim=True)
+    std_vals = logits.std(dim=-1, keepdim=True)
+    threshold = max_vals - top_n_sigma * std_vals
+    threshold[~top_n_sigma_mask] = filter_value
+    mask = (logits < threshold)
+    logits = torch.where(mask, filter_value, logits)
+    return logits
+
+def sample_with_top_n_sigma(
+    self,
+    logits: torch.Tensor,
+    sampling_metadata: SamplingMetadataV1,
+    ) -> torch.Tensor:
+    """Sample logits based on sampling metadata.
+
+    The various logits processing functions called in this method
+    may update the logits tensor in-place.
+    """
+    assert not (sampling_metadata.all_greedy
+                and sampling_metadata.all_random)
+    if sampling_metadata.all_random:
+        greedy_sampled = None
+    else:
+        greedy_sampled = self.greedy_sample(logits)
+        if sampling_metadata.all_greedy:
+            return greedy_sampled
+
+    assert sampling_metadata.temperature is not None
+
+    # Apply temperature.
+    logits = self.apply_temperature(logits, sampling_metadata.temperature)
+
+    # Apply top_n_sigma.
+    if not sampling_metadata.no_top_n_sigma:
+        logits = apply_top_n_sigma(logits, sampling_metadata)
+    
+    # Apply min_p.
+    if sampling_metadata.min_p is not None:
+        logits = self.apply_min_p(logits, sampling_metadata.min_p)
+
+    # Apply top_k and/or top_p.
+    random_sampled = self.topk_topp_sampler(
+        logits,
+        sampling_metadata.generators,
+        sampling_metadata.top_k,
+        sampling_metadata.top_p,
+    )
+
+    if greedy_sampled is None:
+        return random_sampled
+
+    sampled = torch.where(
+        sampling_metadata.temperature < _SAMPLING_EPS,
+        greedy_sampled,
+        random_sampled,
+        out=greedy_sampled,  # Reuse tensor
+    )
+    return sampled
+
+SamplerV1.sample = sample_with_top_n_sigma
 
 class AscendSamplerV1(SamplerV1):
     def __init__(self):

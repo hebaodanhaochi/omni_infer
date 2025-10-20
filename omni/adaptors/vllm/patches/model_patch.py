@@ -52,6 +52,12 @@ def patch_linear():
     from omni.layers.linear import AscendUnquantizedLinearMethod
     linear.UnquantizedLinearMethod = AscendUnquantizedLinearMethod
 
+def patch_gpu_input_batch():
+    from vllm.v1.worker import gpu_input_batch
+    from omni.adaptors.vllm.worker.gpu_input_batch import InputBatch
+    gpu_input_batch.InputBatch = InputBatch
+    print("+++++++++++++++++++++++patch_InputBatch+++++++++++++++++++++++++++")
+
 _patch_done = False
 
 def patch_all():
@@ -67,6 +73,7 @@ def patch_all():
     patch_linear()
     patch_shm_to_zmq()
     patch_thinking_bug_fix()
+    patch_gpu_input_batch()
     _patch_done = True
 
 patch_all() 
