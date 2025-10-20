@@ -26,8 +26,8 @@ done
 kubectl delete job clean-ranktable-job --ignore-not-found=true
 
 
-# 2. 创建PVC和ConfigMap，或已在每个 Kubernetes 节点上手动挂载了 NFS 共享目录
-# kubectl apply -f ${BASE_DIR}/shared-storage.yaml
+# 2. 创建PVC和ConfigMap，需要已经安装 NFS 服务器并配置共享目录exports访问权限
+kubectl apply -f ${BASE_DIR}/shared-storage.yaml
 
 # 3. 部署Decode pods（它们会生成local ranktable）
 kubectl apply -f ${BASE_DIR}/decode-deployment.yaml
