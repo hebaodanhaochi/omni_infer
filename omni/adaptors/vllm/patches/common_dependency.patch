@@ -1,8 +1,8 @@
 diff --git a/requirements/common.txt b/requirements/common.txt
-index 8562649a9..5b043465a 100644
+index 625efc3366..d7d10e55e0 100644
 --- a/requirements/common.txt
 +++ b/requirements/common.txt
-@@ -2,12 +2,13 @@ regex # Replace re for higher-performance regex matching
+@@ -2,12 +2,12 @@ regex # Replace re for higher-performance regex matching
  cachetools
  psutil
  sentencepiece  # Required for LLaMA tokenizer.
@@ -12,9 +12,8 @@ index 8562649a9..5b043465a 100644
  tqdm
  blake3
  py-cpuinfo
--transformers >= 4.56.0
+-transformers >= 4.51.1
 +transformers >= 4.51.1, <= 4.53.2
+ huggingface-hub[hf_xet] >= 0.32.0  # Required for Xet downloads.
  tokenizers >= 0.21.1  # Required for fast incremental detokenization.
  protobuf # Required by LlamaTokenizer.
- fastapi[standard] >= 0.115.0 # Required by FastAPI's form models in the OpenAI API server's audio
- transcriptions endpoint.
