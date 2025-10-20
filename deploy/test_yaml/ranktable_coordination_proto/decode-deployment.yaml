@@ -38,8 +38,7 @@ spec:
           python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
             --mode gen \
             --decode-server-list $DECODE_SERVER_LIST \
-            --save-dir $DECODE_RANKTABLE_SAVE_PATH \
-            --ip $POD_IP # 使用 Pod IP 作为 'host ip'
+            --save-dir $DECODE_RANKTABLE_SAVE_PATH
 
           echo "Decode local ranktable generated in $DECODE_RANKTABLE_SAVE_PATH"
           ls -la $DECODE_RANKTABLE_SAVE_PATH
