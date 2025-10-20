@@ -633,6 +633,14 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 best_topk = None
                 if model_extra_config.operator_opt_config.best_ep:
                     best_topk = self.cal_best_topk(num_actual_tokens + graph_pad_size)
+                
+                if model_extra_config.operator_opt_config.use_omni_cache:
+                    new_req_mask = self.runner.input_batch.num_prompt_tokens == self.runner.input_batch.num_computed_tokens_cpu
+                    new_req_mask = torch.from_numpy(new_req_mask).to(self.runner.device)
+                    num_layers = omni_cache.selection_kv_block_status.shape[0]
+                    head_num = omni_cache.selection_kv_block_status.shape[-2]
+                    topk_plus_1 = omni_cache.selection_kv_block_status.shape[-1]
+                    omni_cache.selection_kv_block_status.view(num_layers, -1, num_tokens_per_req, head_num, topk_plus_1)[:, new_req_mask].fill_(-1)
 
             else:
                 raise NotImplementedError("Chunked prefill mode is not supported currently.")

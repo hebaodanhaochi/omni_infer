@@ -1154,6 +1154,17 @@ class DeepseekMLA(nn.Module):
                         selection_kv_cache = attn_metadata.omni_cache.selection_kv_cache[self.layer_idx]
                         selection_kv_block_table = attn_metadata.omni_cache.selection_kv_block_table[self.layer_idx]
                         selection_kv_block_status = attn_metadata.omni_cache.selection_kv_block_status[self.layer_idx]
+
+                        # TODO:
+                        # kv_actual_seqlen = gather_selectionxxx() # s2: kv_len, s1: q_len
+
+
+                if model_extra_config.operator_opt_config.enable_dsa and model_extra_config.operator_opt_config.use_omni_cache:
+                    if attn_metadata and attn_metadata.omni_cache:
+                        selection_k_rope = attn_metadata.omni_cache.selection_k_rope[self.layer_idx]
+                        selection_kv_cache = attn_metadata.omni_cache.selection_kv_cache[self.layer_idx]
+                        selection_kv_block_table = attn_metadata.omni_cache.selection_kv_block_table[self.layer_idx]
+                        selection_kv_block_status = attn_metadata.omni_cache.selection_kv_block_status[self.layer_idx]
                     
                     # TODO:
                     # kv_actual_seqlen = gather_selectionxxx() # s2: kv_len, s1: q_len

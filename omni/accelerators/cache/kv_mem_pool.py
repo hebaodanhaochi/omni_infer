@@ -106,7 +106,8 @@ class KVCacheMemoryPool:
         
         # self.block_size_bytes = current_offset
         self.layer_size_bytes = current_offset
-        self.num_blocks = self.layer_size_bytes // self.num_blocks * self.num_layers
+        self.block_size_bytes = self.layer_size_bytes // self.num_blocks * self.num_layers
+        # self.num_blocks = mmap_size // self.layer_size_bytes // num_ranks
         self.size_total = self.num_layers * self.layer_size_bytes
 
         if self.num_blocks == 0:
@@ -163,11 +164,14 @@ class KVCacheMemoryPool:
                 if cnt % self.head_total_slices != 0:
                     raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
                 split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
-                self.kvi_tensors = list(torch.split(self.shared_tensor_swap, split_sizes))
+                self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
                 for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
                     self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
+                self.kvi_tensors_swap = list(torch.split(self.shared_tensor_swap, split_sizes))
+                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors_swap, self.shapes)):
+                    self.kvi_tensors_swap[i] = tensor.view([self.num_layers] + list(shape))
                 shared_tensor_list = []
-                for kvi_tensor in self.kvi_tensors:
+                for kvi_tensor in self.kvi_tensors_swap:
                     tensor_list_swap = list(kvi_tensor.unsqueeze(-2).unbind(dim=0))
                     shared_tensor_list.append(tensor_list_swap)
                 # self.shared_tensor_npu : [ (kv_a, k_pe, k_indexer) ] * layer_num
@@ -200,7 +204,8 @@ class KVCacheMemoryPool:
             if i < 2 and not self.is_prefill:
                 continue
             # Each tensor shape: [num_layer, num_blocks, block_size, dim]
-            block_view = kvi_tensor[:, block_idx, ...].contiguous()
+            # block_view = kvi_tensor[:, block_idx, ...].contiguous()
+            block_view = kvi_tensor[:, block_idx, ...]
             block_tensors.append(block_view)
 
         return block_tensors
@@ -211,7 +216,6 @@ class KVCacheMemoryPool:
         cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
 
         num_blocks = len(cpu_blocks)
-        num_heads = len(self.head_size_ratio)
         batch_count = num_blocks * layer_num
 
         device_mem = (ctypes.c_void_p * batch_count)()
@@ -229,7 +233,7 @@ class KVCacheMemoryPool:
         offset = 0
         for block_idx, (cpu_block, npu_block) in enumerate(zip(cpu_blocks, npu_blocks)):
             for layer_idx in range(layers):
-                cpu_tensor = cpu_block[0][layer_idx]
+                cpu_tensor = cpu_block[0][layer_idx].unsqueeze(-2)
                 npu_tensor = npu_block[layer_idx][0]
 
                 device_mem[offset] = ctypes.c_void_p(npu_tensor.data_ptr())
