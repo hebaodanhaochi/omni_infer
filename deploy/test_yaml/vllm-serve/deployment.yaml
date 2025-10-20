@@ -130,6 +130,6 @@ spec:
           readOnly: true
       # 修改点5: 添加亲和性配置
       nodeSelector:
-        kubernetes.io/hostname: arm-k8s-910c-worker2 # 限制在用这个节点上验证
+        # kubernetes.io/hostname: arm-k8s-910c-worker3 # 限制在用这个节点上验证
         node-role.kubernetes.io/worker: 910C-worker
         accelerator-type: module-910c-16
