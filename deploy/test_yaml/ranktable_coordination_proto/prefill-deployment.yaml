@@ -12,79 +12,7 @@ spec:
       labels:
         app: prefill
     spec:
-      # 根据 Ansible 脚本，Prefill 容器首先需要准备环境、复制代码、安装依赖，然后生成本地 ranktable，再等待全局 ranktable 最后启动服务
       initContainers:
-      # 1.1. 环境准备和代码拷贝
-      - name: prepare-code
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
-        command: ["/bin/bash", "-c"]
-        args:
-        - |
-          set -ex
-          echo "Starting prefill init container steps..."
-
-          # 确保日志目录存在
-          mkdir -p $LOG_PATH/${HOSTNAME}
-          export LOG_PATH_IN_EXECUTOR=$LOG_PATH_IN_EXECUTOR/${HOSTNAME}
-          mkdir -p $LOG_PATH_IN_EXECUTOR
-
-          # 检查代码路径 (Ansible 中 CODE_PATH 默认是 /data/t00574156/workspace/tmp)
-          # 在 K8s 中，代码可能已经内置在镜像中，或者通过 InitContainer 拷贝进来
-          if [ ! -d "/workspace/omniinfer" ]; then
-            echo "Error: /workspace/omniinfer not found in container."
-            exit 1
-          fi
-          echo "Code found in /workspace/omniinfer"
-
-          # 执行代码更新/安装命令 (对应 Ansible tasks 中的 pip_install 部分)
-          # 遵循 Ansible 中 docker_update_prefill_code_cmd 的逻辑
-          if [[ -e /usr/local/Ascend ]]; then export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; else export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; fi
-          . ~/.bashrc
-          pip config set global.index https://mirrors.tools.huawei.com/pypi
-          pip config set global.index-url https://mirrors.tools.huawei.com/pypi/simple
-          pip config set global.trusted-host mirrors.tools.huawei.com
-          pip install pybind11
-          cd /workspace/omniinfer/infer_engines
-          git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm
-          cd vllm
-          git checkout -f
-          cd ..
-          bash bash_install_code.sh
-          pip uninstall vllm -y
-          pip uninstall omni_infer -y
-          cd vllm
-          SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --verbose
-          cd ../../
-          pip install -e . --no-build-isolation --verbose
-          pip uninstall numpy -y
-          pip install numpy==1.26
-          pip install blobfile
-          echo "Code update/installation completed in init container."
-
-          # 为 ranktable 文件准备目录结构 (根据 Ansible ranktable_save_path: /tmp/ranktable_save_path)
-          mkdir -p $RANKTABLE_SAVE_PATH/prefill_config
-          echo "Initialization and code setup complete."
-        env:
-        - name: LOG_PATH
-          value: "/data/log_path"
-        - name: LOG_PATH_IN_EXECUTOR
-          value: "/data/log_path_in_executor"
-        - name: MODEL_PATH
-          value: "/data/models/QwQ-32B"
-        - name: RANKTABLE_SAVE_PATH
-          value: "/tmp/ranktable_save_path"
-        - name: HOSTNAME # 使用 downward API 获取 Pod 名称作为 HOST
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
-        volumeMounts:
-        - name: shared-storage # 可能需要挂载共享存储，但主要是为了后续步骤的协调
-          mountPath: /shared
-        - name: prefill-workspace # 挂载一个工作区，让后续 init container 和 main container 共享 ranktable 等文件
-          mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
-        - name: code-storage # 假设代码在镜像中或此 InitContainer 已处理
-          mountPath: /workspace/omniinfer
-          readOnly: true
       # 1.2. 生成 prefill 本地 ranktable (对应 Ansible 中的 docker_generate_prefill_ranktable_cmd)
       - name: generate-local-ranktable
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
@@ -118,23 +46,22 @@ spec:
           echo "Prefill local ranktable generated in $PREFILL_RANKTABLE_SAVE_PATH"
           ls -la $PREFILL_RANKTABLE_SAVE_PATH
 
-          # 为了与 Ansible 逻辑一致，我们还需要为 API 服务器生成一个特殊的 local ranktable
-          # 这个文件在 Ansible 中被放在 collect_files_p/api 下
-          API_SERVER_FILE="$PREFILL_RANKTABLE_SAVE_PATH/local_ranktable_${POD_IP}_host.json"
-          # 删除了一些不适合写在yaml里的逻辑
-          echo "Mock API server ranktable generated: $API_SERVER_FILE"
-
+          # 在哪生成API server ranktable？
         env:
         - name: PREFILL_RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path/prefill_config" # 对应 Ansible 的 PREFILL_RANKTABLE_SAVE_PATH
         - name: RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path" # 对应 Ansible 的 ranktable_save_path
         - name: PREFILL_SERVER_LIST
-          value: "0,1,2,3" # 占位符，需要根据实际部署的 GPU 设置
+          value: "0,1,2,3,4,5,6,7" # 占位符，需要根据实际部署的 GPU 设置
         - name: POD_IP
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
+        - name: HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name # Pod name as HOST
         volumeMounts:
         - name: prefill-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path

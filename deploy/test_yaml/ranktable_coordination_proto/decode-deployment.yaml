@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: decode-deployment
 spec:
-  replicas: 1  # 与ConfigMap中的decode-replicas保持一致
+  replicas: 3  # 与ConfigMap中的decode-replicas保持一致
   selector:
     matchLabels:
       app: decode
@@ -38,7 +38,8 @@ spec:
           python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
             --mode gen \
             --decode-server-list $DECODE_SERVER_LIST \
-            --save-dir $DECODE_RANKTABLE_SAVE_PATH
+            --save-dir $DECODE_RANKTABLE_SAVE_PATH \
+            --ip $POD_IP # 使用 Pod IP 作为 'host ip'
 
           echo "Decode local ranktable generated in $DECODE_RANKTABLE_SAVE_PATH"
           ls -la $DECODE_RANKTABLE_SAVE_PATH
@@ -54,7 +55,7 @@ spec:
             fieldRef:
               fieldPath: status.podIP
         volumeMounts:
-        - name: decode-workspace
+        - name: decode-workspace # 挂载一个工作区，让后续 init container 和 main container 共享 ranktable 等文件
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: hccn-conf
           mountPath: /etc/hccn.conf
@@ -252,7 +253,7 @@ spec:
       - name: shared-storage
         persistentVolumeClaim:
           claimName: ranktable-pvc # 确保与 shared-storage.yaml 中定义的名称一致
-      - name: decode-workspace # 用于在 initContainer 和 main container 之间共享 decode-specific ranktables 和全局 ranktables
+      - name: decode-workspace
         emptyDir: {}
       - name: code-storage
         emptyDir: {}
