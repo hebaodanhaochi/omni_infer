@@ -257,9 +257,9 @@ spec:
         resources:
           requests:
             # 根据 ASCEND_RT_VISIBLE_DEVICES 确定请求的 NPU 资源
-            # kubernetes.io/npu: 4 # 占位符，请根据实际情况调整
+            # huawei.com/Ascend910: 2
           limits:
-            # kubernetes.io/npu: 4 # 占位符，请根据实际情况调整
+            # huawei.com/Ascend910: 2
 
       volumes:
       - name: shared-storage

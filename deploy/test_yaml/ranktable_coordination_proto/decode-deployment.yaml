@@ -284,9 +284,10 @@ spec:
           runAsUser: 0 # 以 root 运行
         resources:
           requests:
-            # kubernetes.io/npu: 4 # 占位符
+            # 根据 ASCEND_RT_VISIBLE_DEVICES 确定请求的 NPU 资源
+            # huawei.com/Ascend910: 2
           limits:
-            # kubernetes.io/npu: 4 # 占位符
+            # huawei.com/Ascend910: 2
 
       volumes:
       - name: shared-storage
