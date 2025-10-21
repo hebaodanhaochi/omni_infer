@@ -200,12 +200,18 @@ class NPUModelRunner(GPUModelRunner):
                     self.vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
         self.use_cached_npu_graph = self.vllm_config.npu_compilation_config.use_ge_graph_cached
         self.decode_gear_list = self.vllm_config.npu_compilation_config.decode_gear_list
-        self.max_batch_size = self.max_num_reqs if not self.use_spec_decode else self.max_num_reqs * (
-                    1 + self.speculative_config.num_speculative_tokens)
+        if not self.use_spec_decode:
+            self.max_batch_size = self.max_num_reqs
+        elif not self.speculative_config.enable_adaptive:
+            self.max_batch_size = self.max_num_reqs * (1 + self.speculative_config.num_speculative_tokens)
+        else:
+            if self.decode_gear_list is None or len(self.decode_gear_list) == 0:
+                raise RuntimeError("When enable adaptive speculative decoding, decode_gear_list must be set.")
+            self.max_batch_size = self.decode_gear_list[0]
+
         if self.decode_gear_list is None:
             self.decode_gear_list = []
-            self.decode_gear_list.append(self.max_num_reqs if not self.use_spec_decode else self.max_num_reqs * \
-                                            (1 + self.speculative_config.num_speculative_tokens))
+            self.decode_gear_list.append(self.max_batch_size)
         update_model_extra_config(decode_gear_list=self.decode_gear_list,
                                   enable_torchair_graph_mode=self.enable_torchair_graph_mode)
 
@@ -276,8 +282,9 @@ class NPUModelRunner(GPUModelRunner):
 
         # check and set attention state
         can_decode = self.vllm_config.kv_transfer_config is None or self.vllm_config.kv_transfer_config.kv_role == "kv_consumer"
+        num_no_spec_reqs = np.sum(num_scheduled_tokens == 1)
         # We assume it is the decode stage, where prefill occurs but only one token is not hit in cache.
-        if can_decode and (np.all(num_scheduled_tokens == 1) or num_scheduled_spec_decode_reqs == num_reqs):
+        if can_decode and (num_scheduled_spec_decode_reqs + num_no_spec_reqs == num_reqs):
             attn_state = AscendAttentionState.DecodeOnly
         elif np.array_equal(self.seq_lens_np[:num_reqs], num_scheduled_tokens):
             attn_state = AscendAttentionState.PrefillNoCache
@@ -809,7 +816,10 @@ class NPUModelRunner(GPUModelRunner):
                         f"{cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}"
                         f"+{cost_disc:.6f}+{cost_sampler:.6f}+{cost_drafter:.6f}+{cost_output:.6f}")
 
-        spec_token_ids = None if spec_tokens_tensor is None else spec_tokens_tensor.tolist()
+        spec_token_ids = None if spec_tokens_tensor is None else self.rejection_sampler.parse_output(
+            spec_tokens_tensor,
+            self.input_batch.vocab_size,
+        )
 
         # Mask out the sampled tokens that should not be sampled.
         for i in discard_sampled_tokens_req_indices:

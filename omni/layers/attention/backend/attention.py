@@ -275,8 +275,6 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
             input_positions = torch.cat([input_positions, padding_0])
 
         if self.runner.attn_state == AscendAttentionState.DecodeOnly:
-            if self._num_decode_tokens % self._num_decodes != 0:
-                raise RuntimeError("self._num_decode_tokens must be divisible by self._num_decodes")
             seq_lens = (input_positions + 1).to(seq_lens.dtype)
             query_lens = torch.ones_like(seq_lens)
             block_table = block_table[:self._num_decodes, ...]

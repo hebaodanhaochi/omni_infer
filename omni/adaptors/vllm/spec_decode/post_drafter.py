@@ -25,15 +25,13 @@ from typing import Optional, List, Dict
 
 from vllm.attention.layer import Attention
 from vllm.config import VllmConfig, get_layers_from_vllm_config
-from vllm.logger import init_logger
+from vllm.logger import logger
 from vllm.model_executor.model_loader import get_model
 from vllm.v1.spec_decode.eagle import EagleProposer
 
 from omni.adaptors.vllm.forward_context import set_forward_context
 from omni.layers.sampler import random_choice
 from omni.layers.attention.backend.attention import AscendAttentionState
-
-logger = init_logger(__name__)
 
 def mark_static_for_graph_default(
         input_ids,
@@ -58,6 +56,7 @@ class PostDrafter(EagleProposer):
         super().__init__(vllm_config, device, runner)
         self.drafter_list = []
         self.method = self.vllm_config.speculative_config.method
+        self.enable_adaptive = self.vllm_config.speculative_config.enable_adaptive
         self.mark_static = False
         self.rejection_sampler = runner.rejection_sampler
         self.use_rejection_sampler = runner.use_rejection_sampler
@@ -80,6 +79,7 @@ class PostDrafter(EagleProposer):
         self.is_autogressive = self.speculative_config.num_speculative_tokens > self.n_predictor
 
         self.minus_one = -torch.ones(1, device=device)
+        self.device = device
 
     def load_model(self, target_model: nn.Module) -> None:
         draft_model_config = \
@@ -183,6 +183,13 @@ class PostDrafter(EagleProposer):
 
             with set_forward_context(attn_metadata, self.vllm_config):
                 is_dummy = (last_accepted_index is None) or (sample_indices is None)
+                if not is_dummy:
+                    batch_size = last_accepted_index.numel()
+                    if self.enable_adaptive and attn_state == AscendAttentionState.DecodeOnly:
+                        max_probs_cum = torch.empty((
+                            self.speculative_config.num_speculative_tokens, batch_size), device=self.device)
+                        min_acc = 2
+                        spec_budget = self.runner.max_batch_size - self.runner.max_num_reqs - batch_size * min_acc
                 for i in range(self.speculative_config.num_speculative_tokens):
                     if i >= self.n_predictor:
                         if attn_state == AscendAttentionState.DecodeOnly:
@@ -206,16 +213,17 @@ class PostDrafter(EagleProposer):
                                 drafter_logits = self.model.compute_logits(next_hidden_states, None)
                             else:
                                 drafter_logits = self.model.compute_logits(next_hidden_states[sample_indices], None)
+
+                        output = self.main_sampler.apply_sampling_params(
+                            drafter_logits[last_accepted_index], sampling_metadata, None, input_ids[last_accepted_index])
+                        if isinstance(output, tuple):
+                            mtp_probs, mtp_ids = output
+                        else:
+                            all_sampled_tokens = output.argmax(dim=-1)
+                            mtp_probs = torch.zeros_like(output)
+                            mtp_probs[self.arange[:batch_size], all_sampled_tokens] = 1
+
                         if self.use_rejection_sampler:
-                            batch_size = last_accepted_index.numel()
-                            output = self.main_sampler.apply_sampling_params(
-                                drafter_logits[last_accepted_index], sampling_metadata, None, input_ids[last_accepted_index])
-                            if isinstance(output, tuple):
-                                mtp_probs, mtp_ids = output
-                            else:
-                                all_sampled_tokens = output.argmax(dim=-1)
-                                mtp_probs = torch.zeros_like(output)
-                                mtp_probs[self.arange[:batch_size], all_sampled_tokens] = 1
                             if self.topk > 0:
                                 mtp_topk_token_probs = mtp_probs[:, -self.topk:]
                                 mtp_topk_token_ids = mtp_ids[:, -self.topk:]
@@ -229,6 +237,17 @@ class PostDrafter(EagleProposer):
                         else:
                             draft_forward_tokens = drafter_logits[last_accepted_index].argmax(dim=-1)
                             draft_forward_tokens_list.append(draft_forward_tokens)
+
+                        # apply adaptive speculative decoding
+                        if self.enable_adaptive and attn_state == AscendAttentionState.DecodeOnly:
+                            max_probs = torch.max(mtp_probs[last_accepted_index], dim=-1).values
+                            if i < min_acc:
+                                pass
+                            if i == min_acc:
+                                max_probs_cum[i] = max_probs
+                            else:
+                                # max_probs_cum[i] = torch.min(max_probs_cum[i - 1], max_probs)
+                                max_probs_cum[i] = max_probs_cum[i - 1] * max_probs
                     if i == self.speculative_config.num_speculative_tokens - 1:
                         break
                     self.input_ids[:num_tokens] = torch.roll(input_ids, -1, -1)
@@ -241,4 +260,15 @@ class PostDrafter(EagleProposer):
             if is_dummy:
                 return None
             else:
-                return torch.stack(draft_forward_tokens_list, dim=1)
+                draft_forward_tokens_list = torch.stack(draft_forward_tokens_list, dim=0)
+                if self.enable_adaptive and attn_state == AscendAttentionState.DecodeOnly:
+                    max_probs_cum_flat = max_probs_cum[min_acc:].view(-1)
+                    _, probs_idx = torch.sort(max_probs_cum_flat, descending=True)
+                    probs_idx = probs_idx[:spec_budget]
+                    masked_draft_forward_tokens_list = torch.full_like(draft_forward_tokens_list, -1, device=self.device)
+                    masked_draft_forward_tokens_list[:min_acc] = draft_forward_tokens_list[:min_acc]
+                    masked_draft_forward_tokens_list[min_acc:].view(-1)[probs_idx] = draft_forward_tokens_list[min_acc:].view(-1)[probs_idx]
+                    masked_draft_forward_tokens_list[min_acc:].view(-1).masked_fill_(max_probs_cum_flat < 0.5, -1)
+                    return masked_draft_forward_tokens_list.t()
+                else:
+                    return draft_forward_tokens_list.t()
