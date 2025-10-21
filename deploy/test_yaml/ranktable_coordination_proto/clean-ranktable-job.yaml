@@ -14,10 +14,9 @@ spec:
         - |
           set -x
           echo "Cleaning old ranktable files from shared storage at /shared..."
-          find /shared -type f -name '*ranktable*.json' -delete
           rm -rf /shared/collect_files_d/
           rm -rf /shared/collect_files_p/
-          find /shared -type f -name '*.tmp' -delete
+          rm -rf /shared/global/
           echo "Clean up completed."
         volumeMounts:
         - name: shared-storage

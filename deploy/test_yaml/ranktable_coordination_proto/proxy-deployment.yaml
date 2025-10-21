@@ -146,9 +146,9 @@ spec:
           echo "Generating final global ranktable..."
           python3 /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
             --mode merge-all \
-            --prefill-server-list "${prefill_local_ranktable_merge}" \
-            --decode-server-list "${decode_local_ranktable_merge}" \
-            --save-dir "${GLOBAL_RANKTABLE_SAVE_PATH}"
+            --prefill-server-list ${prefill_local_ranktable_merge} \
+            --decode-server-list ${decode_local_ranktable_merge} \
+            --save-dir ${GLOBAL_RANKTABLE_SAVE_PATH}
 
           # 验证输出
           OUTPUT_FILE=$(find "${GLOBAL_RANKTABLE_SAVE_PATH}" -name "global_ranktable_merge.json" | head -n1)
