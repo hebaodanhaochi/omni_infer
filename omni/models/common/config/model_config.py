@@ -13,7 +13,7 @@ class ModelParallelConfig:
     dense_mlp_tp_size: int = 1
     dp_size: int = 1
     o_proj_tp_size: int = 1
-
+    attn_sp_size: int = 1
     redundancy_shared_expert_num: int = 0
  
 @dataclass
@@ -58,6 +58,11 @@ class ModelOperatorOptConfig:
     use_tnd_pa: bool = False  # 稠密模型使用新CANN包FIA算子，以TND+PA格式计算attention
     
     enable_topktoppsample_op: bool = False # 使用topktoppsample算子
+    enable_dsa: bool = False # 使能mla = Indexer + select FA
+    max_split_token_ratio_threshold: float = 0.8 # Split hidden_states in prefill if token duplication ratio exceeds threshold, to avoid GMM OOM.
+    max_split_token_count_threshold: int = 32768 # Split hidden_states in prefill if token duplication count exceeds threshold, to avoid GMM OOM.
+
+    enable_scale_parallel: bool = False #用于qwen235b的scale_parallel优化启用开关，默认关闭
     
     def __post_init__(self):
         # Check the dependencies of use_omni_placement and omni_placement_config_path
