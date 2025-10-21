@@ -551,7 +551,6 @@ class DeepseekV3Model(nn.Module):
                     }
             else:
                 next_attention_weights = None
-                DeepseekDecoderLayer.is_ffn_die_in_afd = True
 
             hidden_states, residual = layer(positions,
                                             hidden_states,

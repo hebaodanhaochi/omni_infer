@@ -2,7 +2,6 @@
 # Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
 
 """Fused MoE kernel."""
-from turtle import hideturtle
 from typing import Optional, Tuple
 import torch_npu
 import torch
@@ -947,8 +946,11 @@ def fused_experts_moe_dispatch_combine(layer: torch.nn.Module,
                                                     not is_prefill))
 
             if shared_expert_rank_num > 0 and global_rank // experts_tp_size < shared_expert_rank_num:
-                x = {"x_int8": expand_x, "pertoken_scale": dynamic_scale}
-                hidden_states_experts = layer(x)
+                if model_extra_config.operator_opt_config.shared_experts_to_gmm:
+                    hidden_states_experts = shared_expert_quant_forward(layer, expand_x, group_list, act_dtype, dynamic_scale)
+                else:
+                    x = {"x_int8": expand_x, "pertoken_scale": dynamic_scale}
+                    hidden_states_experts = layer(x)
             else:
                 # cal experts
                 group_list = group_list[

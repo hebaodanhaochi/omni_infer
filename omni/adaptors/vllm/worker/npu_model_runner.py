@@ -19,7 +19,6 @@
 
 import copy
 import gc
-from heapq import heapify
 import os
 import time
 from typing import TYPE_CHECKING, Dict, Optional, Union, Any, List
