@@ -6,13 +6,14 @@ import json
 import threading
 from vllm.logger import logger
 import omni.adaptors.vllm.envs as envs
+import os
 
 @dataclass
 class ModelParallelConfig:
     dense_mlp_tp_size: int = 1
     dp_size: int = 1
     o_proj_tp_size: int = 1
-
+    attn_sp_size: int = 1
     redundancy_shared_expert_num: int = 0
  
 @dataclass
@@ -35,6 +36,7 @@ class ModelOperatorOptConfig:
     opt_w2_scale_cast: bool = False
     decode_gear_list: list[int] = field(default_factory=lambda: [1])
     control_accept_rate: float = -1 # <0 or >1 不控制, >=0 and <=1 控制MTP开启时接受率为该值，几乎必然导致输出结果异常，仅保证只投机1个token时满足这一数值
+    mla_multistream_limit_core: str = '' # 空字符串代表不开启多流分核，形如'20|36'代表主流分配的AIC和AIV核数分别为20和36
     shared_experts_to_gmm: bool = False # 当redundancy_shared_expert_num > 0时，共享专家使用GMM代替BMM进行计算（限定收益场景：EP288 + 单die bs >= 48，仅针对Decode阶段）
 
     use_prefetch: bool = True # 是否开启预取
@@ -49,11 +51,17 @@ class ModelOperatorOptConfig:
     prefill_enable_mla_alltoall: bool = False
     prefill_enable_mla_alltoall_local: bool = False
     fa_quant: bool = False
+    use_omni_cache: bool = False
     c8_calib_path: str = None # 计算faquant的scale采集的kv_cache的calib地址，在test_config_prefill.json赋值
     experts_pruning: bool = False
     use_tnd_pa: bool = False  # 稠密模型使用新CANN包FIA算子，以TND+PA格式计算attention
     
     enable_topktoppsample_op: bool = False # 使用topktoppsample算子
+    enable_dsa: bool = False # 使能mla = Indexer + select FA
+    max_split_token_ratio_threshold: float = 0.8 # Split hidden_states in prefill if token duplication ratio exceeds threshold, to avoid GMM OOM.
+    max_split_token_count_threshold: int = 32768 # Split hidden_states in prefill if token duplication count exceeds threshold, to avoid GMM OOM.
+
+    enable_scale_parallel: bool = False #用于qwen235b的scale_parallel优化启用开关，默认关闭
     
     def __post_init__(self):
         # Check the dependencies of use_omni_placement and omni_placement_config_path
@@ -61,6 +69,10 @@ class ModelOperatorOptConfig:
             raise ValueError(
                 "When use_omni_placement=True, omni_placement_config_path must be provided!"
             )
+        
+        if os.getenv("ENABLE_OMNI_CACHE", "0") == "1":
+            self.use_omni_cache = True
+
         # Check the dependencies of use_prefetch and prefetch_Mb
         if not self.use_prefetch:
             self.expert_gate_up_prefetch = 0

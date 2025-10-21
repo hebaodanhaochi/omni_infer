@@ -28,10 +28,10 @@ import numpy as np
 import torch
 import torch.distributed as dist
 from vllm.config import CompilationLevel, VllmConfig
-from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group
+from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group, get_tensor_model_parallel_rank
 from vllm.logger import logger
 from vllm.model_executor.model_loader import get_model
-from vllm.sequence import IntermediateTensors, VLLM_INVALID_TOKEN_ID
+from vllm.sequence import IntermediateTensors
 from vllm.utils import (DeviceMemoryProfiler, is_pin_memory_available,
                         LayerBlockType, LazyLoader, cdiv)
 from vllm.v1.kv_cache_interface import (AttentionSpec, FullAttentionSpec,
@@ -70,6 +70,8 @@ NPU_GENERATOR_OFFSET_STEP = 12 # ascend npu, move 12 every one generation, which
 
 def _get_pad_size(num_seqs):
     tp_size = get_tensor_model_parallel_world_size()
+    if model_extra_config.parall_config.attn_sp_size > 1:
+        tp_size = tp_size * 2
     return (tp_size - num_seqs % tp_size) % tp_size
 
 class GraphCompileConfiguration:
@@ -192,6 +194,20 @@ class NPUModelRunner(GPUModelRunner):
         if EmsEnv.enable_vllm_ems:
             from omni.adaptors.vllm.ems.ems_adapter import EmsAdapter
             self.ems_adapter = EmsAdapter(vllm_config=vllm_config)
+
+        self.omni_cache = None
+        rank = get_tensor_model_parallel_rank()
+        self.training_data_save_path = os.environ.get('TRAINING_DATA_SAVE_PATH', "")
+        self.token_threshold = int(os.environ.get("TRAINING_DATA_TOKEN_THRESHOLD", 1024))
+        prepare_for_training = self.training_data_save_path != "" and rank == 0
+        self.save_hidden_states = False
+        self.save_token_ids = False
+        if prepare_for_training:
+            if self.vllm_config.kv_transfer_config.kv_role == "kv_consumer":
+                self.save_token_ids = True
+            else:
+                self.save_hidden_states = True
+
 
     def _init_graph_options(self):
         from vllm.utils import supports_dynamo
@@ -364,6 +380,13 @@ class NPUModelRunner(GPUModelRunner):
                 num_draft_tokens, cu_num_tokens)
             sample_indices = spec_decode_metadata.logits_indices
         else:
+            if model_extra_config.parall_config.attn_sp_size > 1:
+                sp_size = model_extra_config.parall_config.attn_sp_size * 2
+                cu_num_tokens = np.empty_like(num_scheduled_tokens)
+                cu_num_tokens[0] = num_scheduled_tokens[0]
+                for i in range(1, num_scheduled_tokens.size):
+                    prev_aligned = ((cu_num_tokens[i - 1] + sp_size - 1) // sp_size) * sp_size
+                    cu_num_tokens[i] = prev_aligned + num_scheduled_tokens[i]
             sample_indices = cu_num_tokens - 1
             sample_indices = torch.from_numpy(sample_indices).to(self.device, non_blocking=True)
             spec_decode_metadata = None
@@ -566,6 +589,30 @@ class NPUModelRunner(GPUModelRunner):
         cost_setup_connector = start_f - start_setup_connector
         cost_fc_exit = start_ret - start_fc_exit
         logger.debug(f" ***** before fc {cost_before_fc:.6f}, fc {cost_fc:.6f}={cost_setup_connector:.6f}+{cost_fc_exit:.6f}")
+
+        if self.save_hidden_states and attn_state == AscendAttentionState.PrefillNoCache:
+            num_scheduled_tokens = np.array([
+                scheduler_output.num_scheduled_tokens[req_id]
+                for req_id in self.input_batch.req_ids
+            ], dtype=np.int32)
+
+            req_slice = np.zeros(num_scheduled_tokens.size + 1, dtype=num_scheduled_tokens.dtype)
+            np.cumsum(num_scheduled_tokens, out=req_slice[1:])
+
+            input_ids_cpu = input_ids.cpu()
+            hidden_states_cpu = raw_hidden_states.cpu()
+            for i, req_id in enumerate(self.input_batch.req_ids):
+                req = self.requests.get(req_id, None)
+                if len(req.prompt_token_ids) < self.token_threshold:
+                    continue
+                data = {
+                    'req_id': req_id,
+                    'input_ids': input_ids_cpu[req_slice[i]:req_slice[i + 1]].clone(),
+                    'hidden_states': hidden_states_cpu[req_slice[i]:req_slice[i + 1]].clone(),
+                }
+                filename = os.path.join(self.training_data_save_path, f"hidden-states-{time.time_ns()}.pt")
+                torch.save(data, filename)
+
         return hidden_states, raw_hidden_states, input_ids, finished_sending, finished_recving
 
     def kv_connector_no_forward(
@@ -596,17 +643,34 @@ class NPUModelRunner(GPUModelRunner):
         return None
 
     def _prepare_kv_cache(self, scheduler_output):
-        if scheduler_output.blocks_to_swap_in is not None and len(scheduler_output.blocks_to_swap_in) > 0:
+        if scheduler_output.blocks_to_swap_in is not None and any(scheduler_output.blocks_to_swap_in):
             blocks_to_swap_in = torch.tensor(scheduler_output.blocks_to_swap_in,
                                              device="cpu",
-                                             dtype=torch.int64).view(-1, 2)
+                                             dtype=torch.int64)
             self.cache_engine.swap_in(blocks_to_swap_in)
 
-        if scheduler_output.blocks_to_swap_out is not None and len(scheduler_output.blocks_to_swap_out) > 0:
+        if scheduler_output.blocks_to_swap_out is not None and any(scheduler_output.blocks_to_swap_out):
             blocks_to_swap_out = torch.tensor(scheduler_output.blocks_to_swap_out,
                                               device="cpu",
-                                              dtype=torch.int64).view(-1, 2)
+                                              dtype=torch.int64)
             self.cache_engine.swap_out(blocks_to_swap_out)
+
+    def save_tokens(
+        self,
+        scheduler_output: "SchedulerOutput",
+    ) -> None:
+        for req_id in scheduler_output.finished_req_ids:
+            req = self.requests.get(req_id, None)
+            if req is None or len(req.output_token_ids) < self.token_threshold:
+                continue
+            to_save = {
+                'req_id' : req_id,
+                'prompt_token_ids' : req.prompt_token_ids,
+                'output_token_ids' : req.output_token_ids,
+            }
+            filename = os.path.join(self.training_data_save_path, f"token-ids-{time.time_ns()}.pt")
+            torch.save(to_save, filename)
+            
 
     @torch.inference_mode()
     def execute_model(
@@ -618,6 +682,9 @@ class NPUModelRunner(GPUModelRunner):
 
         if EmsEnv.enable_vllm_ems:
             self.ems_adapter.sync_save_event()
+
+        if self.save_token_ids:
+            self.save_tokens(scheduler_output)
 
         # Update KVConnector with the KVConnector metadata forward().
         self._update_states(scheduler_output)
@@ -643,15 +710,14 @@ class NPUModelRunner(GPUModelRunner):
         for self.curr_step in range(self.total_step):
             start_1 = time.time()
             if not scheduler_output.total_num_scheduled_tokens:
-                if not has_kv_transfer_group():
-                    # Return empty ModelRunnerOuptut if there's no work to do.
-                    return EMPTY_MODEL_RUNNER_OUTPUT
-                res = self.kv_connector_no_forward(scheduler_output)
                 if get_dp_group().world_size > 1:
                    self._dummy_run(1)
                 else:
                     time.sleep(0.001) # release GIL
-                return res
+                if not has_kv_transfer_group():
+                    # Return empty ModelRunnerOuptut if there's no work to do.
+                    return EMPTY_MODEL_RUNNER_OUTPUT
+                return self.kv_connector_no_forward(scheduler_output)
             if self.curr_step == 0:
                 attn_metadata, graph_pad_size, sample_indices, positions, spec_decode_metadata = self._prepare_inputs(scheduler_output)
             else:
@@ -1053,6 +1119,48 @@ class NPUModelRunner(GPUModelRunner):
 
         if EmsEnv.enable_vllm_ems:
             self.ems_adapter.bind_kvcaches(self.kv_caches)
+
+    def initialize_omni_kv_cache(self, kv_cache_config: KVCacheConfig) -> None:
+        from omni.accelerators.cache.omni_cache import create_omni_cache
+        if self.vllm_config.kv_transfer_config is None:
+            raise NotImplementedError("Currently only support PD disaggregation, but KV transfer config is None.")
+        if len(kv_cache_config.kv_cache_groups) > 1:
+            raise RuntimeError(f"Only support single KV cache group, but got {len(kv_cache_config.kv_cache_groups)}.")
+
+        self.kv_cache_config = kv_cache_config
+        self.input_batch = InputBatch(
+            max_num_reqs=self.max_num_reqs,
+            max_model_len=self.model_config.max_model_len,
+            max_num_batched_tokens=self.max_num_tokens,
+            device=self.device,
+            pin_memory=is_pin_memory_available(),
+            vocab_size=self.model_config.get_vocab_size(),
+            block_size=self.cache_config.block_size
+        )
+        self.input_batch.token_ids_cpu_tensor = torch.zeros(
+            (self.max_num_reqs, self.model_config.max_model_len),
+            device="cpu",
+            dtype=torch.int64,
+            pin_memory=False,
+        )
+        self.input_batch.token_ids_cpu = self.input_batch.token_ids_cpu_tensor.numpy()
+        self.initialize_attn_backend(kv_cache_config)
+
+        omni_cache = create_omni_cache(
+            kv_cache_config=self.kv_cache_config,
+            vllm_config=self.vllm_config,
+            runner=self,
+        )
+
+        get_kv_transfer_group().register_kv_caches(
+            omni_cache.MEMMAP_PATH,
+            omni_cache.dtype,
+            block_len_dtype=omni_cache.block_len_dtype,
+            start_offset=omni_cache.dp_offset,
+            omni_cache=omni_cache
+        )
+
+        self.omni_cache = omni_cache
 
     def capture_model(self) -> None:
         if self.enable_torchair_graph_mode:
