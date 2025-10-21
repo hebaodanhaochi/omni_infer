@@ -1,12 +1,3 @@
-From 472c7602d51a465c96dc2cdc8489cc44614e5de5 Mon Sep 17 00:00:00 2001
-From: =?UTF-8?q?=E7=8E=8B=E7=BB=85?= <wangshen36@huawei.com>
-Date: Tue, 21 Oct 2025 10:59:33 +0800
-Subject: [PATCH] adapt dsv3.2 prefix continuation feature
-
----
- vllm/entrypoints/chat_utils.py | 6 ++++++
- 1 file changed, 6 insertions(+)
-
 diff --git a/vllm/entrypoints/chat_utils.py b/vllm/entrypoints/chat_utils.py
 index ec1b327..01423ac 100644
 --- a/vllm/entrypoints/chat_utils.py
@@ -31,6 +22,3 @@ index ec1b327..01423ac 100644
      return result
  
  
--- 
-2.50.1.windows.1
-
