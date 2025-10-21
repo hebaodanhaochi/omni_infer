@@ -13,16 +13,26 @@ spec:
         app: decode
     spec:
       # 节点反亲和部署场景配置，即同一个节点至多部署一个实例
-      # affinity:
-      #   podAntiAffinity:
-      #     requiredDuringSchedulingIgnoredDuringExecution:
-      #       - labelSelector:
-      #           matchExpressions:
-      #             - key: deploy-name
-      #               operator: In
-      #               values:
-      #                 - mindie-server
-      #         topologyKey: kubernetes.io/hostname
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values:
+                      - decode
+              topologyKey: kubernetes.io/hostname
+        # 为满足独占机器上所有卡的假设
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values:
+                      - prefill
+              topologyKey: kubernetes.io/hostname
       nodeSelector:
         accelerator: huawei-Ascend910
         # accelerator-type: module-910c-16
