@@ -13,7 +13,7 @@ spec:
         app: prefill
     spec:
       initContainers:
-      # 1. 生成 prefill 本地 ranktable (对应 Ansible 中的 docker_generate_prefill_ranktable_cmd)
+      # 1.1 生成 prefill 本地 ranktable
       - name: generate-local-ranktable
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
@@ -79,6 +79,29 @@ spec:
           mountPath: /usr/local/Ascend/driver
         securityContext:
           privileged: true
+      # 1.2. 等待全局 ranktable
+      - name: wait-for-global-ranktable
+        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -ex
+          echo "Waiting for global ranktable in init container..."
+          SHARED_PATH=${SHARED_PATH:-"/shared"}
+          GLOBAL_RANK_TABLE_FILE_PATH="${GLOBAL_RANK_TABLE_FILE_PATH:-${SHARED_PATH}/global/global_ranktable_merge.json}"
+
+          echo "Waiting for global ranktable at $GLOBAL_RANK_TABLE_FILE_PATH..."
+          while [ ! -f "$GLOBAL_RANK_TABLE_FILE_PATH" ]; do
+            echo "Global ranktable $GLOBAL_RANK_TABLE_FILE_PATH not found, sleeping..."
+            sleep 1
+          done
+          echo "Global ranktable is ready at $GLOBAL_RANK_TABLE_FILE_PATH in init container!"
+        env:
+        - name: SHARED_PATH
+          value: "/shared"
+        volumeMounts:
+        - name: shared-storage
+          mountPath: /shared # 获取共享存储中全局级global ranktable，等价于 Ansible 中分发
 
       containers:
       # 2. 主容器启动 vLLM prefill 服务 (对应 Ansible 中的 docker_start_vllm_cmd_p)

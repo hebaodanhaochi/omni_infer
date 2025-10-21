@@ -35,10 +35,7 @@ kubectl apply -f ${BASE_DIR}/decode-deployment.yaml
 # 4. 部署Prefill pods（它们会生成local ranktable和global ranktable）
 kubectl apply -f ${BASE_DIR}/prefill-deployment.yaml
 
-# 5. 启动Global Ranktable Generator Job (在 P/D 生成本地 ranktable 后运行)
-kubectl apply -f ${BASE_DIR}/global-ranktable-generator.yaml
-
-# 6. 部署Proxy pods (等待全局 ranktable)
+# 5. 部署Proxy pods (协调生成Global Ranktable)
 kubectl apply -f ${BASE_DIR}/proxy-deployment.yaml
 
 echo "All deployments and jobs applied. Check their status with 'kubectl get pods,jobs'."

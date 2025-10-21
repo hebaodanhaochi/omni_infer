@@ -12,8 +12,11 @@ spec:
         command: ["/bin/sh", "-c"]
         args:
         - |
+          set -x
           echo "Cleaning old ranktable files from shared storage at /shared..."
           find /shared -type f -name '*ranktable*.json' -delete
+          rm -rf /shared/collect_files_d/
+          rm -rf /shared/collect_files_p/
           find /shared -type f -name '*.tmp' -delete
           echo "Clean up completed."
         volumeMounts:
@@ -22,6 +25,6 @@ spec:
       volumes:
       - name: shared-storage
         nfs:
-          server: 7.150.8.27        # NFS 服务器 IP (与现有配置保持一致)
-          path: /data/shared        # NFS 共享路径 (与现有配置保持一致)
+          server: 7.150.8.27        # NFS 服务器 IP
+          path: /data/shared        # NFS 共享路径 
           readOnly: false
