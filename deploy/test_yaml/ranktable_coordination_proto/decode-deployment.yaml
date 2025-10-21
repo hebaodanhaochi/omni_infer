@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: decode-deployment
+  annotations:
+    sp-block: "2"
 spec:
   replicas: 1  # 与ConfigMap中的decode-replicas保持一致
   selector:
@@ -229,8 +231,7 @@ spec:
               "kv_rank": '"${PREFILL_POD_NUM}"',
               "engine_id": 0,
               "kv_parallel_size": '"${KV_PARALLEL_SIZE}"'
-            }' \
-            --log-dir "${LOG_PATH}" >> ${LOG_PATH}/run_decode.log 2>&1
+            }'
 
         env:
         - name: RANKTABLE_SAVE_PATH
@@ -300,15 +301,15 @@ spec:
           readOnly: true
         securityContext:
           privileged: true # 与 Ansible 中 docker run 的 --privileged=true 一致
-          capabilities:
-            add: ["SYS_PTRACE"] # 可能需要额外权限
-          runAsUser: 0 # 以 root 运行
         resources:
-          requests:
-            # 根据 ASCEND_RT_VISIBLE_DEVICES 确定请求的 NPU 资源
-            # huawei.com/Ascend910: 2
           limits:
-            # huawei.com/Ascend910: 2
+            cpu: "10"
+            memory: 20G
+            huawei.com/Ascend910: "2"
+          requests:
+            cpu: "6"
+            memory: 6G
+            huawei.com/Ascend910: "2"
 
       volumes:
       - name: shared-storage
