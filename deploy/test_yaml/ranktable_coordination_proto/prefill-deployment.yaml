@@ -53,7 +53,7 @@ spec:
           rm -rf ${PREFILL_RANKTABLE_SAVE_PATH}/*
 
           # 生成prefill实例的local ranktable
-          python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+          python3 /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
             --mode gen \
             --prefill-server-list "${PREFILL_SERVER_LIST}" \
             --save-dir ${PREFILL_RANKTABLE_SAVE_PATH} \

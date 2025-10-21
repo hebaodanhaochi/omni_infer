@@ -53,7 +53,7 @@ spec:
           rm -rf ${DECODE_RANKTABLE_SAVE_PATH}/*
 
           # 生成decode实例的local ranktable
-          python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+          python3 /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
             --mode gen \
             --decode-server-list $DECODE_SERVER_LIST \
             --save-dir ${DECODE_RANKTABLE_SAVE_PATH} \
