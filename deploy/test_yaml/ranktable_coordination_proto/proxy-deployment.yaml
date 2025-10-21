@@ -72,21 +72,49 @@ spec:
           mkdir -p ${GLOBAL_RANKTABLE_SAVE_PATH}
           rm -rf ${GLOBAL_RANKTABLE_SAVE_PATH}/*
 
-          # TODO 收集所有实例级 ranktable 并生成global ranktable
-          echo "[" > ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json.tmp
-          first=true
-          for file in ${SHARED_PATH}/local-ranktable-*.json; do
-            if [ "$first" = true ]; then
-              first=false
-            else
-              echo "," >> ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json.tmp
-            fi
-            cat "$file" >> ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json.tmp
-          done
-          echo "]" >> ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json.tmp
+          # 构建 decode_ranktable_list
+          DECODE_RANKTABLE_LIST=$(find "${SHARED_PATH}/collect_files_d/" -name "global_ranktable_*.json" | tr '\n' ' ' | sed 's/ $//')
+          DECODE_REPLICAS=$(cat /config/decode-replicas)
+          PREFILL_REPLICAS=$(cat /config/prefill-replicas)
+
+          # 构建 prefill_merge_ranktable_list
+          # 假设每个 prefill 实例只生成一个 local*merge.json，无需内部合并
+          PREFILL_RANKTABLE_LIST=$(find "${SHARED_PATH}/collect_files_p/" -name "global_ranktable_*.json" -not -path "*/api/*" | tr '\n' ' ' | sed 's/ $//')
+
+          # 若副本数 >1时，合并 decode
+          if [ "${DECODE_POD_NUM}" -gt 1 ]; then
+            echo "Merging decode ranktables..."
+            python3 /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+              --mode merge-local \
+              --local-ranktable-list "${DECODE_RANKTABLE_LIST}" \
+              --save-dir "${GLOBAL_RANKTABLE_SAVE_PATH}/collect_files_d"
+            DECODE_MERGED=$(find "${GLOBAL_RANKTABLE_SAVE_PATH}/collect_files_d" -name "local*merge.json" | head -n1)
+          else
+            DECODE_MERGED="${DECODE_RANKTABLE_LIST}"
+          fi
+
+          # Prefill 无需合并（假设每个 prefill 已生成 merge 文件）
+          PREFILL_MERGED="${PREFILL_RANKTABLE_LIST}"
+
+          # 生成最终 global ranktable
+          echo "Generating final global ranktable..."
+          python3 /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+            --mode merge-all \
+            --api-server-list "${API_SERVER_FILE}" \
+            --prefill-server-list "${PREFILL_MERGED}" \
+            --decode-server-list "${DECODE_MERGED}" \
+            --save-dir "${GLOBAL_RANKTABLE_SAVE_PATH}"
+
+          # 10. 验证输出
+          OUTPUT_FILE=$(find "${GLOBAL_RANKTABLE_SAVE_PATH}" -name "*global_ranktable*.json" | head -n1)
+          if [ -z "${OUTPUT_FILE}" ]; then
+            echo "ERROR: Global ranktable not generated!"
+            exit 1
+          fi
           
           # 原子性地移动文件
-          mv ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json.tmp ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json
+          # mv "${OUTPUT_FILE}" "${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json"
+          # mv ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json.tmp ${GLOBAL_RANKTABLE_SAVE_PATH}/global-ranktable.json
           
           echo "Global ranktable generated successfully!"
           ls -la ${GLOBAL_RANKTABLE_SAVE_PATH}
@@ -100,6 +128,8 @@ spec:
         #   mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: shared-storage
           mountPath: /shared # 复制一份实例级global ranktable到共享存储，等价于 Ansible 中分发
+        - name: config-volume
+          mountPath: /config
         - name: hccn-conf
           mountPath: /etc/hccn.conf
         - name: hccn-bin
@@ -142,7 +172,6 @@ spec:
           fi
           echo "Code update/installation completed in init container."
 
-          
           echo "Initialization and code setup complete."
         env:
         - name: LOG_PATH
@@ -182,7 +211,7 @@ spec:
           export LOG_PATH=${LOG_PATH}/${HOST}
           mkdir -p ${LOG_PATH}
 
-          # 等待 Ansible 风格的 global ranktable 文件存在 (main container 再次确认)
+          # 等待 global ranktable 文件存在 (main container 再次确认)
           GLOBAL_RANKTABLE_PATH="/tmp/ranktable_save_path/global/global_ranktable_merge.json"
           echo "Waiting for global ranktable at $GLOBAL_RANKTABLE_PATH in main container..."
           while [ ! -f "$GLOBAL_RANKTABLE_PATH" ]; do
