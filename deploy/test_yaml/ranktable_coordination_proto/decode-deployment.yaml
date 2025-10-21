@@ -13,7 +13,7 @@ spec:
         app: decode
     spec:
       initContainers:
-      # 1.2. 生成 decode 本地 ranktable (对应 Ansible 中的 docker_generate_decode_ranktable_cmd)
+      # 1. 生成 decode 本地 ranktable (对应 Ansible 中的 docker_generate_decode_ranktable_cmd)
       - name: generate-local-ranktable
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
@@ -234,12 +234,11 @@ spec:
         volumeMounts:
         - name: shared-storage
           mountPath: /shared # 基于共享文件系统协调组件服务，如获取全局global ranktable
-        - name: decode-workspace # 挂载以访问全局 ranktable
+        - name: decode-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: code-storage # 挂载代码
           mountPath: /workspace/omniinfer
           readOnly: true
-        # --- 设备和驱动挂载 ---
         - name: data-volume # 模型和日志
           mountPath: /data
         # ... 其他必要驱动和配置文件的挂载 ...
@@ -319,4 +318,4 @@ spec:
     - protocol: TCP
       port: 9100 # 或通过环境变量设置，可能需要区分不同 Pod
       targetPort: 9100 # API 服务端口
-  clusterIP: None # Headless service
+  clusterIP: None

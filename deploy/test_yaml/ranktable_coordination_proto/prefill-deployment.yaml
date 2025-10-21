@@ -13,7 +13,7 @@ spec:
         app: prefill
     spec:
       initContainers:
-      # 1.2. 生成 prefill 本地 ranktable (对应 Ansible 中的 docker_generate_prefill_ranktable_cmd)
+      # 1. 生成 prefill 本地 ranktable (对应 Ansible 中的 docker_generate_prefill_ranktable_cmd)
       - name: generate-local-ranktable
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
@@ -21,35 +21,41 @@ spec:
         - |
           set -ex
           echo "Generating prefill local ranktable..."
+          # 设置环境变量
           source ~/.bashrc
+          RANKTABLE_SAVE_PATH=${RANKTABLE_SAVE_PATH:-"/tmp/ranktable_save_path"}
+          PREFILL_RANKTABLE_SAVE_PATH=${PREFILL_RANKTABLE_SAVE_PATH:-"${RANKTABLE_SAVE_PATH}/prefill_config"}
+          SHARED_PATH=${SHARED_PATH:-"/shared"}
+          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/pod_${HOST}/"
 
-          if [ -z "$PREFILL_SERVER_LIST" ]; then
+          if [ -z "${PREFILL_SERVER_LIST}" ]; then
               echo "Error: PREFILL_SERVER_LIST (ASCEND_RT_VISIBLE_DEVICES equivalent) is not set."
               exit 1
           fi
 
-          # 准备目录 (Ansible 中的 PREFILL_RANKTABLE_SAVE_PATH 对应 /tmp/ranktable_save_path/prefill_config)
-          mkdir -p $PREFILL_RANKTABLE_SAVE_PATH
-          # 清空旧文件
-          rm -rf $PREFILL_RANKTABLE_SAVE_PATH/*
+          # 准备目录
+          mkdir -p ${PREFILL_RANKTABLE_SAVE_PATH}
+          mkdir -p ${GLOBAL_RANKTABLE_SAVE_PATH}
+          rm -rf ${PREFILL_RANKTABLE_SAVE_PATH}/*
 
-          # 运行 Ansible 中的 generate_prefill_ranktable_cmd 逻辑
+          # 生成prefill实例的local ranktable
           python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
             --mode gen \
-            --prefill-server-list "$PREFILL_SERVER_LIST" \
+            --prefill-server-list "${PREFILL_SERVER_LIST}" \
             --api-server \
-            --save-dir $PREFILL_RANKTABLE_SAVE_PATH \
+            --save-dir ${PREFILL_RANKTABLE_SAVE_PATH} \
             --ip $POD_IP # 使用 Pod IP 作为 'host ip'
 
-          echo "Prefill local ranktable generated in $PREFILL_RANKTABLE_SAVE_PATH"
-          ls -la $PREFILL_RANKTABLE_SAVE_PATH
+          echo "Prefill local ranktable generated in ${PREFILL_RANKTABLE_SAVE_PATH}"
+          ls -la ${PREFILL_RANKTABLE_SAVE_PATH}
 
-          # 在哪生成API server ranktable？
+          # 分发实例级global ranktable
+          cp ${PREFILL_RANKTABLE_SAVE_PATH}/global_ranktable_*.json ${GLOBAL_RANKTABLE_SAVE_PATH}
         env:
-        - name: PREFILL_RANKTABLE_SAVE_PATH
-          value: "/tmp/ranktable_save_path/prefill_config" # 对应 Ansible 的 PREFILL_RANKTABLE_SAVE_PATH
         - name: RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path" # 对应 Ansible 的 ranktable_save_path
+        - name: SHARED_PATH
+          value: "/shared"
         - name: PREFILL_SERVER_LIST
           value: "0,1,2,3,4,5,6,7" # 占位符，需要根据实际部署的 GPU 设置
         - name: POD_IP
@@ -63,6 +69,8 @@ spec:
         volumeMounts:
         - name: prefill-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
+        - name: shared-storage
+          mountPath: /shared # 复制一份实例级global ranktable到共享存储，等价于 Ansible 中分发
         - name: hccn-conf
           mountPath: /etc/hccn.conf
         - name: hccn-bin
@@ -88,21 +96,21 @@ spec:
           export ASCEND_GLOBAL_LOG_LEVEL=3
           export ENABLE_PREFILL_TND=1
           export OMNI_USE_NPU_TOP_K_TOP_P_SAMPLE=true
-          PREFILL_SERVER_LIST_FOR_CMD=$(echo "$PREFILL_SERVER_LIST" | awk '$1=$1' | tr -d ',')
+          PREFILL_SERVER_LIST_FOR_CMD=$(echo "${PREFILL_SERVER_LIST}" | awk '$1=$1' | tr -d ',')
           KV_PARALLEL_SIZE=$((PREFILL_POD_NUM + 1))
           MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_prefill.json"
           EXTRA_ARGS="--max-num-batched-tokens 61440 --enforce-eager --disable-log-requests --max-num-seqs 64"
           # 对于单节点 (NODE_IP_LIST 为空或单个IP)，使用该节点的 local ranktable
           LOCAL_RANKTABLE_FILE=$(ls /tmp/ranktable_save_path/prefill_config/local_*$PREFILL_SERVER_LIST_FOR_CMD.json | head -n 1) # 选择一个本地 ranktable
           # 使用 Ansible 中的 GLOBAL_RANK_TABLE_FILE_PATH 和 RANK_TABLE_FILE_PATH
-          export GLOBAL_RANK_TABLE_FILE_PATH="/tmp/ranktable_save_path/global/global_ranktable_merge.json"
+          export GLOBAL_RANK_TABLE_FILE_PATH="${SHARED_PATH}/global/global_ranktable_merge.json"
           export RANK_TABLE_FILE_PATH="$LOCAL_RANKTABLE_FILE"
 
           # 等待全局 ranktable 文件存在
           echo "Waiting for global ranktable at $GLOBAL_RANK_TABLE_FILE_PATH..."
           while [ ! -f "$GLOBAL_RANK_TABLE_FILE_PATH" ]; do
             echo "Global ranktable $GLOBAL_RANK_TABLE_FILE_PATH not found, sleeping..."
-            sleep 5
+            sleep 1
           done
           echo "Global ranktable found at $GLOBAL_RANK_TABLE_FILE_PATH."
 
@@ -199,15 +207,26 @@ spec:
         volumeMounts:
         - name: shared-storage
           mountPath: /shared
-        - name: prefill-workspace # 挂载以访问全局 ranktable
+        - name: prefill-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: code-storage # 挂载代码
           mountPath: /workspace/omniinfer
           readOnly: true
-        # --- 设备和驱动挂载 ---
         - name: data-volume # 模型和日志 (对应 Ansible 的 -v /data:/data)
           mountPath: /data
         # ... 其他必要驱动和配置文件的挂载 ...
+        - name: device-davinci-manager
+          mountPath: /dev/davinci_manager
+          readOnly: false
+        - name: npu-driver
+          mountPath: /usr/local/Ascend/driver
+          readOnly: true
+        - name: npu-smi
+          mountPath: /usr/local/sbin/npu-smi
+          readOnly: true
+        - name: dcmi
+          mountPath: /usr/local/dcmi
+          readOnly: true
         securityContext:
           privileged: true # 与 Ansible 中 docker run 的 --privileged=true 一致
           capabilities:
@@ -216,7 +235,6 @@ spec:
         resources:
           requests:
             # 根据 ASCEND_RT_VISIBLE_DEVICES 确定请求的 NPU 资源
-            # 注意: K8s 没有标准的 NPU 资源类型，可能需要特定的设备插件
             # kubernetes.io/npu: 4 # 占位符，请根据实际情况调整
           limits:
             # kubernetes.io/npu: 4 # 占位符，请根据实际情况调整
@@ -272,6 +290,6 @@ spec:
     app: prefill
   ports:
     - protocol: TCP
-      port: 9000 # 或通过环境变量设置
-      targetPort: 9000 # API 服务端口
-  clusterIP: None # Headless service for StatefulSet or direct Pod access, otherwise use a standard ClusterIP
+      port: 9000
+      targetPort: 9000
+  clusterIP: None
