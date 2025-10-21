@@ -13,7 +13,7 @@ spec:
         app: decode
     spec:
       initContainers:
-      # 1. 生成 decode 本地 ranktable (对应 Ansible 中的 docker_generate_decode_ranktable_cmd)
+      # 1. 生成 decode local ranktable
       - name: generate-local-ranktable
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
@@ -26,7 +26,7 @@ spec:
           RANKTABLE_SAVE_PATH=${RANKTABLE_SAVE_PATH:-"/tmp/ranktable_save_path"}
           DECODE_RANKTABLE_SAVE_PATH=${DECODE_RANKTABLE_SAVE_PATH:-"${RANKTABLE_SAVE_PATH}/decode_config"}
           SHARED_PATH=${SHARED_PATH:-"/shared"}
-          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/pod_${HOST}/"
+          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/collect_files_d/pod_${HOST}/"
 
           if [ -z "$DECODE_SERVER_LIST" ]; then
               echo "Error: DECODE_SERVER_LIST (ASCEND_RT_VISIBLE_DEVICES equivalent) is not set."

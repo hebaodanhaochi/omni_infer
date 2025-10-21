@@ -26,7 +26,7 @@ spec:
           RANKTABLE_SAVE_PATH=${RANKTABLE_SAVE_PATH:-"/tmp/ranktable_save_path"}
           PREFILL_RANKTABLE_SAVE_PATH=${PREFILL_RANKTABLE_SAVE_PATH:-"${RANKTABLE_SAVE_PATH}/prefill_config"}
           SHARED_PATH=${SHARED_PATH:-"/shared"}
-          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/pod_${HOST}/"
+          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/collect_files_p/pod_${HOST}/"
 
           if [ -z "${PREFILL_SERVER_LIST}" ]; then
               echo "Error: PREFILL_SERVER_LIST (ASCEND_RT_VISIBLE_DEVICES equivalent) is not set."
