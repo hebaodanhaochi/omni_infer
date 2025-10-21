@@ -117,7 +117,7 @@ spec:
           mountPath: /shared # 获取共享存储中全局级global ranktable，等价于 Ansible 中分发
 
       containers:
-      # 2. 主容器启动 vLLM decode 服务 (对应 Ansible 中的 docker_start_vllm_cmd_d)
+      # 2. 主容器启动 vLLM decode 服务
       - name: decode-main
         image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
         command: ["/bin/bash", "-c"]
@@ -126,7 +126,7 @@ spec:
           set -ex
           echo "Starting Decode vLLM Server..."
 
-          # 设置环境变量 (来自 K8s 环境变量)
+          # 设置环境变量
           export LOG_PATH=${LOG_PATH}/${HOST}
           mkdir -p ${LOG_PATH}
           export ASCEND_GLOBAL_LOG_LEVEL=3

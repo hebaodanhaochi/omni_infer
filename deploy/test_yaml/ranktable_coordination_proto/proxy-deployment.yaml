@@ -180,61 +180,6 @@ spec:
         securityContext:
           privileged: true
 
-      - name: prepare-code
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
-        command: ["/bin/bash", "-c"]
-        args:
-        - |
-          set -ex
-          echo "Starting proxy init container steps..."
-
-          # 确保日志目录存在
-          mkdir -p $LOG_PATH/${HOSTNAME}
-          export LOG_PATH_IN_EXECUTOR=$LOG_PATH_IN_EXECUTOR/${HOSTNAME}
-          mkdir -p $LOG_PATH_IN_EXECUTOR
-
-          # 检查代码路径
-          if [ ! -d "/workspace/omniinfer" ]; then
-            echo "Error: /workspace/omniinfer not found in container."
-            exit 1
-          fi
-          echo "Code found in /workspace/omniinfer"
-
-          # 执行代码更新/安装命令 (对应 Ansible 中的 docker_update_proxy_code_cmd 逻辑)
-          # 这里主要是处理 KV_CONNECTOR 相关的安装，例如 LMCache，如果 KV_CONNECTOR 不是 LMCache，则跳过
-          KV_CONNECTOR=${KV_CONNECTOR:-AscendHcclConnectorV1}
-          if [ "$KV_CONNECTOR" == "LMCacheConnectorV1" ]; then
-            echo "KV_CONNECTOR is LMCacheConnectorV1. Installing LMCache dependencies."
-            source ~/.bashrc
-            cd /workspace/omniinfer/omni/adaptors/lmcache/script
-            bash install.sh &> ${LOG_PATH}/install.log
-          else
-            echo "KV_CONNECTOR is not LMCache, skipping LMCache installation."
-          fi
-          echo "Code update/installation completed in init container."
-
-          echo "Initialization and code setup complete."
-        env:
-        - name: LOG_PATH
-          value: "/data/log_path"
-        - name: LOG_PATH_IN_EXECUTOR
-          value: "/data/log_path_in_executor"
-        - name: KV_CONNECTOR
-          value: "AscendHcclConnectorV1" # 与 Ansible 环境变量一致
-        - name: RANKTABLE_SAVE_PATH
-          value: "/tmp/ranktable_save_path"
-        - name: HOSTNAME
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
-        volumeMounts:
-        - name: shared-storage
-          mountPath: /shared
-        - name: proxy-workspace
-          mountPath: /tmp/ranktable_save_path
-        - name: config-volume
-          mountPath: /config # 用于协调全局global ranktable生成，获取decode/prefill实例个数
-
       containers:
       # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)
       - name: global-proxy-main
@@ -250,13 +195,15 @@ spec:
           mkdir -p ${LOG_PATH}
 
           # 等待 global ranktable 文件存在 (main container 再次确认)
-          GLOBAL_RANKTABLE_PATH="/tmp/ranktable_save_path/global/global_ranktable_merge.json"
-          echo "Waiting for global ranktable at $GLOBAL_RANKTABLE_PATH in main container..."
-          while [ ! -f "$GLOBAL_RANKTABLE_PATH" ]; do
-            echo "Global ranktable $GLOBAL_RANKTABLE_PATH not found, sleeping..."
-            sleep 5
+          SHARED_PATH=${SHARED_PATH:-"/shared"}
+          GLOBAL_RANK_TABLE_FILE_PATH="${GLOBAL_RANK_TABLE_FILE_PATH:-${SHARED_PATH}/global/global_ranktable_merge.json}"
+
+          echo "Waiting for global ranktable at $GLOBAL_RANK_TABLE_FILE_PATH in main container..."
+          while [ ! -f "$GLOBAL_RANK_TABLE_FILE_PATH" ]; do
+            echo "Global ranktable $GLOBAL_RANK_TABLE_FILE_PATH not found, sleeping..."
+            sleep 1
           done
-          echo "Global ranktable found at $GLOBAL_RANKTABLE_PATH in main container."
+          echo "Global ranktable found at $GLOBAL_RANK_TABLE_FILE_PATH in main container."
 
           # 2. Build nginx binary (对应 Ansible 中的 cd omni/accelerators/sched/global_proxy && bash build.sh)
           cd /workspace/omniinfer/omni/accelerators/sched/global_proxy
@@ -287,6 +234,8 @@ spec:
         env:
         # --- Environment variables required by the script (与 Ansible 环境变量一致) ---
         # Code and paths
+        - name: SHARED_PATH
+          value: "/shared"
         - name: LOG_PATH
           value: "/data/log_path"
         # Proxy configuration
@@ -312,7 +261,8 @@ spec:
             fieldRef:
               fieldPath: metadata.name # Pod name
         volumeMounts:
-        # Mount workspace for ranktable and logs
+        - name: shared-storage
+          mountPath: /shared
         - name: proxy-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: log-storage # 挂载日志路径
