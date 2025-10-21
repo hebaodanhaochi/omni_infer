@@ -14,6 +14,7 @@ spec:
       labels:
         app: decode
     spec:
+      schedulerName: volcano
       # 节点反亲和部署场景配置，即同一个节点至多部署一个实例
       affinity:
         podAntiAffinity:
@@ -128,6 +129,8 @@ spec:
         - name: shared-storage
           mountPath: /shared # 获取共享存储中全局级global ranktable，等价于 Ansible 中分发
 
+      hostNetwork: true
+      hostIPC: true
       containers:
       # 2. 主容器启动 vLLM decode 服务
       - name: decode-main
@@ -300,7 +303,7 @@ spec:
           mountPath: /usr/local/dcmi
           readOnly: true
         securityContext:
-          privileged: true # 与 Ansible 中 docker run 的 --privileged=true 一致
+          privileged: true
         resources:
           limits:
             cpu: "10"
