@@ -31,13 +31,13 @@ kubectl delete job clean-ranktable-job --ignore-not-found=true
 # 2. 创建PVC和ConfigMap，需要已经安装 NFS 服务器并配置共享目录exports访问权限
 kubectl apply -f ${BASE_DIR}/shared-storage.yaml
 
-# 3. 部署Decode pods（它们会生成local ranktable）
+# 3. 部署Decode pods（生成local ranktable）
 kubectl apply -f ${BASE_DIR}/decode-deployment.yaml
 
-# 4. 部署Prefill pods（它们会生成local ranktable和global ranktable）
+# 4. 部署Prefill pods（生成local ranktable）
 kubectl apply -f ${BASE_DIR}/prefill-deployment.yaml
 
-# 5. 部署Proxy pods (协调生成Global Ranktable)
+# 5. 部署Proxy pods (协调生成global Ranktable)
 kubectl apply -f ${BASE_DIR}/proxy-deployment.yaml
 
 echo "All deployments and jobs applied. Check their status with 'kubectl get pods,jobs'."

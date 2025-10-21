@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: prefill-deployment
 spec:
-  replicas: 1
+  replicas: 3
   selector:
     matchLabels:
       app: prefill
@@ -12,6 +12,20 @@ spec:
       labels:
         app: prefill
     spec:
+      # 节点反亲和部署场景配置，即同一个节点至多部署一个实例
+      # affinity:
+      #   podAntiAffinity:
+      #     requiredDuringSchedulingIgnoredDuringExecution:
+      #       - labelSelector:
+      #           matchExpressions:
+      #             - key: deploy-name
+      #               operator: In
+      #               values:
+      #                 - mindie-server
+      #         topologyKey: kubernetes.io/hostname
+      nodeSelector:
+        accelerator: huawei-Ascend910
+        # accelerator-type: module-910c-16
       initContainers:
       # 1.1 生成 prefill 本地 ranktable
       - name: generate-local-ranktable
@@ -42,7 +56,6 @@ spec:
           python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
             --mode gen \
             --prefill-server-list "${PREFILL_SERVER_LIST}" \
-            --api-server \
             --save-dir ${PREFILL_RANKTABLE_SAVE_PATH} \
             --ip $POD_IP # 使用 Pod IP 作为 'host ip'
 
@@ -50,14 +63,14 @@ spec:
           ls -la ${PREFILL_RANKTABLE_SAVE_PATH}
 
           # 分发实例级global ranktable
-          cp ${PREFILL_RANKTABLE_SAVE_PATH}/global_ranktable_*.json ${GLOBAL_RANKTABLE_SAVE_PATH}
+          cp ${PREFILL_RANKTABLE_SAVE_PATH}/local_ranktable_*.json ${GLOBAL_RANKTABLE_SAVE_PATH}
         env:
         - name: RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path" # 对应 Ansible 的 ranktable_save_path
         - name: SHARED_PATH
           value: "/shared"
         - name: PREFILL_SERVER_LIST
-          value: "0,1,2,3,4,5,6,7" # 占位符，需要根据实际部署的 GPU 设置
+          value: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" # 占位符，需要根据实际部署的 GPU 设置
         - name: POD_IP
           valueFrom:
             fieldRef:
@@ -193,7 +206,7 @@ spec:
         - name: MODEL_LEN_MAX_PREFILL
           value: "62144"
         - name: PREFILL_SERVER_LIST
-          value: "0,1,2,3,4,5,6,7" # 占位符
+          value: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" # 占位符
         - name: PREFILL_TENSOR_PARALLEL_SIZE
           value: "8" # 基于 PREFILL_SERVER_LIST 的长度计算
         - name: HOST_IP
@@ -236,7 +249,7 @@ spec:
           readOnly: true
         - name: data-volume # 模型和日志 (对应 Ansible 的 -v /data:/data)
           mountPath: /data
-        # ... 其他必要驱动和配置文件的挂载 ...
+        # 其他必要驱动和配置文件的挂载
         - name: device-davinci-manager
           mountPath: /dev/davinci_manager
           readOnly: false

@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: decode-deployment
 spec:
-  replicas: 3  # 与ConfigMap中的decode-replicas保持一致
+  replicas: 1  # 与ConfigMap中的decode-replicas保持一致
   selector:
     matchLabels:
       app: decode
@@ -12,6 +12,20 @@ spec:
       labels:
         app: decode
     spec:
+      # 节点反亲和部署场景配置，即同一个节点至多部署一个实例
+      # affinity:
+      #   podAntiAffinity:
+      #     requiredDuringSchedulingIgnoredDuringExecution:
+      #       - labelSelector:
+      #           matchExpressions:
+      #             - key: deploy-name
+      #               operator: In
+      #               values:
+      #                 - mindie-server
+      #         topologyKey: kubernetes.io/hostname
+      nodeSelector:
+        accelerator: huawei-Ascend910
+        # accelerator-type: module-910c-16
       initContainers:
       # 1.1 生成 decode local ranktable
       - name: generate-local-ranktable
@@ -48,15 +62,15 @@ spec:
           echo "Decode local ranktable generated in ${DECODE_RANKTABLE_SAVE_PATH}"
           ls -la ${DECODE_RANKTABLE_SAVE_PATH}
 
-          # 分发实例级global ranktable
-          cp ${DECODE_RANKTABLE_SAVE_PATH}/global_ranktable_*.json ${GLOBAL_RANKTABLE_SAVE_PATH}
+          # 收集实例级global ranktable
+          cp ${DECODE_RANKTABLE_SAVE_PATH}/local_ranktable_*.json ${GLOBAL_RANKTABLE_SAVE_PATH}
         env:
         - name: RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path" # 对应 Ansible 的 ranktable_save_path
         - name: SHARED_PATH
           value: "/shared"
         - name: DECODE_SERVER_LIST
-          value: "1,2,3,4,5,6,7" # 占位符，需要根据实际部署的 GPU 设置
+          value: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" # deployment方案副本完全相同，不同POD副本无法指定不同卡，即约束一个POD一台机器，占用所有卡
         - name: POD_IP
           valueFrom:
             fieldRef:
@@ -221,7 +235,7 @@ spec:
           value: "62144"
         # --- 需要根据实际部署情况设置的环境变量 ---
         - name: DECODE_SERVER_LIST
-          value: "0,1,2,3,4,5,6,7" # 占位符
+          value: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" # 占位符
         - name: DECODE_TENSOR_PARALLEL_SIZE
           value: "8" # 基于 DECODE_SERVER_LIST 的长度计算
         - name: HOST_IP
@@ -264,7 +278,7 @@ spec:
           readOnly: true
         - name: data-volume # 模型和日志
           mountPath: /data
-        # ... 其他必要驱动和配置文件的挂载 ...
+        # 其他必要驱动和配置文件的挂载
         - name: device-davinci-manager
           mountPath: /dev/davinci_manager
           readOnly: false
