@@ -1,7 +1,6 @@
 # 环境要求
 
-**硬件与系统**
-- ​**​硬件​​：** CloudMatrix384 推理卡（昇腾 NPU）
+**软件系统**
 - ​**​操作系统​​：** Linux
 - ​**​镜像版本​​：** swr.cn-east-4.myhuaweicloud.com/omni-ci/daily_omniinfer:20250722_26
 
