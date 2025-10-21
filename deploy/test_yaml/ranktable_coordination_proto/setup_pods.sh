@@ -4,6 +4,8 @@ BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 1. 清理旧的ranktable文件 (首先执行清理 Job)
 kubectl apply -f ${BASE_DIR}/clean-ranktable-job.yaml
 echo "Waiting for clean-ranktable-job to complete..."
+sleep 8
+
 # 等待 Job 完成
 while true; do
     JOB_STATUS=$(kubectl get job clean-ranktable-job -o jsonpath='{.status.succeeded}')
