@@ -1148,43 +1148,53 @@ class DeepseekMLA(nn.Module):
                 topk_indices, _, _ = self.indexer(hidden_states, qr, attn_metadata,
                                             kv_cache=kv_cache, is_prefill=False)
 
-                if model_extra_config.operator_opt_config.enable_dsa and model_extra_config.operator_opt_config.use_omni_cache:
-                    if attn_metadata and attn_metadata.omni_cache:
-                        selection_k_rope = attn_metadata.omni_cache.selection_k_rope[self.layer_idx]
-                        selection_kv_cache = attn_metadata.omni_cache.selection_kv_cache[self.layer_idx]
-                        selection_kv_block_table = attn_metadata.omni_cache.selection_kv_block_table[self.layer_idx]
-                        selection_kv_block_status = attn_metadata.omni_cache.selection_kv_block_status[self.layer_idx]
+                if model_extra_config.operator_opt_config.use_omni_cache and attn_metadata and attn_metadata.omni_cache:
+                    kv_actual_seqlen = torch_npu.npu_gather_selection_kv_cache(
+                        selection_k_rope=attn_metadata.omni_cache.selection_k_rope[self.layer_idx],
+                        selection_kv_cache=attn_metadata.omni_cache.selection_kv_cache[self.layer_idx],
+                        selection_kv_block_table=attn_metadata.omni_cache.selection_kv_block_table[self.layer_idx],
+                        selection_kv_block_status=attn_metadata.omni_cache.selection_kv_block_status[self.layer_idx],
+                        selection_topk_indices=topk_indices.unsqueeze(1),
+                        full_k_rope=k_rope.squeeze(-2),
+                        full_kv_cache=k_nope.squeeze(-2),
+                        full_kv_block_table=attn_metadata.decode.block_table,
+                        full_kv_actual_seq=attn_metadata.decode.seq_lens.to(torch.int32),
+                        full_q_actual_seq=self.actual_seq_lengths[bsz].to(torch.int32),
+                        selection_topk_block_size=attn_metadata.omni_cache.selection_topk_block_size)
 
-                        # TODO:
-                        # kv_actual_seqlen = gather_selectionxxx() # s2: kv_len, s1: q_len
-
-
-                if model_extra_config.operator_opt_config.enable_dsa and model_extra_config.operator_opt_config.use_omni_cache:
-                    if attn_metadata and attn_metadata.omni_cache:
-                        selection_k_rope = attn_metadata.omni_cache.selection_k_rope[self.layer_idx]
-                        selection_kv_cache = attn_metadata.omni_cache.selection_kv_cache[self.layer_idx]
-                        selection_kv_block_table = attn_metadata.omni_cache.selection_kv_block_table[self.layer_idx]
-                        selection_kv_block_status = attn_metadata.omni_cache.selection_kv_block_status[self.layer_idx]
-                    
-                    # TODO:
-                    # kv_actual_seqlen = gather_selectionxxx() # s2: kv_len, s1: q_len
-
-                attn_output = torch.ops.custom.npu_sparse_flash_attention(
-                    query=q_nope,
-                    key=k_nope,
-                    value=k_nope,
-                    sparse_indices=topk_indices,
-                    scale_value=self.scale,
-                    sparse_block_size=1,
-                    block_table=attn_metadata.decode.block_table,
-                    actual_seq_lengths_query=self.actual_seq_lengths[bsz].to(torch.int32),
-                    actual_seq_lengths_kv=attn_metadata.decode.seq_lens.to(torch.int32),
-                    query_rope=q_pe,
-                    key_rope=k_rope,
-                    layout_query="TND",
-                    layout_kv="PA_BSND",
-                    sparse_mode=3,
-                )
+                    attn_output = torch.ops.custom.npu_sparse_flash_attention(
+                        query=q_nope,
+                        key=attn_metadata.omni_cache.selection_kv_cache[self.layer_idx].unsqueeze(-2),
+                        value=attn_metadata.omni_cache.selection_kv_cache[self.layer_idx].unsqueeze(-2),
+                        sparse_indices=topk_indices,
+                        scale_value=self.scale,
+                        sparse_block_size=1,
+                        block_table=attn_metadata.omni_cache.selection_kv_block_table[self.layer_idx],
+                        actual_seq_lengths_query=self.actual_seq_lengths[bsz].to(torch.int32),
+                        actual_seq_lengths_kv=attn_metadata.decode.seq_lens.to(torch.int32),
+                        query_rope=q_pe,
+                        key_rope=attn_metadata.omni_cache.selection_k_rope[self.layer_idx].unsqueeze(-2),
+                        layout_query="TND",
+                        layout_kv="PA_BSND",
+                        sparse_mode=3,
+                    )
+                else:
+                    attn_output = torch.ops.custom.npu_sparse_flash_attention(
+                        query=q_nope,
+                        key=k_nope,
+                        value=k_nope,
+                        sparse_indices=topk_indices,
+                        scale_value=self.scale,
+                        sparse_block_size=1,
+                        block_table=attn_metadata.decode.block_table,
+                        actual_seq_lengths_query=self.actual_seq_lengths[bsz].to(torch.int32),
+                        actual_seq_lengths_kv=attn_metadata.decode.seq_lens.to(torch.int32),
+                        query_rope=q_pe,
+                        key_rope=k_rope,
+                        layout_query="TND",
+                        layout_kv="PA_BSND",
+                        sparse_mode=3,
+                    )
             else:
                 attn_output, _ = op_scope.npu_fused_infer_attention_score(
                     q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,

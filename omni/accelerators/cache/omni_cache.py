@@ -545,38 +545,54 @@ class DecodeOmniCache(BaseOmniCache):
     ) -> Optional[Dict[str, Tuple[torch.Tensor]]]:
         kv_caches = {}
         bsz_seq = runner.graph_block_tables.shape[0]  # batch_size * seq_len
+        batch_size = runner.max_num_reqs
+        num_tokens_per_reqs_decode = 1 if not runner.use_spec_decode else (1 + runner.speculative_config.num_speculative_tokens)
+        seq_len = num_tokens_per_reqs_decode
         headnum = 1
         s_block_size = 128
         k_rope_sz = 64
         kvcache_sz = 512
         topk = 2048
-        selection_max_seq_len = 2048
+        self.selection_topk_block_size = 1
+        selection_max_seq_len = topk * self.selection_topk_block_size
 
         s_max_block_num = (selection_max_seq_len + s_block_size - 1) // s_block_size
 
-        self.selection_k_rope = torch.zeros(
-            [self.num_layers, s_max_block_num * bsz_seq * headnum, s_block_size, k_rope_sz],
-            dtype=torch.bfloat16,
-            device=self.device
-        )
+        self.selection_k_rope = [
+            torch.zeros(
+                [s_max_block_num * bsz_seq * headnum, s_block_size, k_rope_sz],
+                dtype=torch.bfloat16,
+                device=self.device,
+            )
+            for _ in range(self.num_layers)
+        ]
 
-        self.selection_kv_cache = torch.zeros(
-            [self.num_layers, s_max_block_num * bsz_seq * headnum, s_block_size, kvcache_sz],
-            dtype=torch.bfloat16,
-            device=self.device
-        )
+        self.selection_kv_cache = [
+            torch.zeros(
+                [s_max_block_num * bsz_seq * headnum, s_block_size, kvcache_sz],
+                dtype=torch.bfloat16,
+                device=self.device,
+            )
+            for _ in range(self.num_layers)
+        ]
 
-        self.selection_kv_block_table = -torch.ones(
-            [self.num_layers, bsz_seq * headnum, s_max_block_num],
-            dtype=torch.int32,
-            device=self.device
-        )
+        self.selection_kv_block_table = [
+            -torch.ones(
+                [bsz_seq * headnum, s_max_block_num],
+                dtype=torch.int32,
+                device=self.device,
+            )
+            for _ in range(self.num_layers)
+        ]
 
-        self.selection_kv_block_status = -torch.ones(
-            [self.num_layers, bsz_seq, headnum, (topk + 1)],
-            dtype=torch.int32,
-            device=self.device
-        )
+        self.selection_kv_block_status = [
+            -torch.ones(
+                [bsz_seq, 1, headnum, (topk + 1)],
+                dtype=torch.int32,
+                device=self.device,
+            )
+            for _ in range(self.num_layers)
+        ]
 
         for i, kv_cache_group in enumerate(kv_cache_config.kv_cache_groups):
             kv_cache_spec = kv_cache_group.kv_cache_spec

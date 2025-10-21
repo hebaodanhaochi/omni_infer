@@ -637,10 +637,11 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 if model_extra_config.operator_opt_config.use_omni_cache:
                     new_req_mask = self.runner.input_batch.num_prompt_tokens == self.runner.input_batch.num_computed_tokens_cpu
                     new_req_mask = torch.from_numpy(new_req_mask).to(self.runner.device)
-                    num_layers = omni_cache.selection_kv_block_status.shape[0]
-                    head_num = omni_cache.selection_kv_block_status.shape[-2]
-                    topk_plus_1 = omni_cache.selection_kv_block_status.shape[-1]
-                    omni_cache.selection_kv_block_status.view(num_layers, -1, num_tokens_per_req, head_num, topk_plus_1)[:, new_req_mask].fill_(-1)
+                    num_layers = len(omni_cache.selection_kv_block_status)
+                    head_num = omni_cache.selection_kv_block_status[0].shape[-2]
+                    topk_plus_1 = omni_cache.selection_kv_block_status[0].shape[-1]
+                    for layer_idx in range(len(omni_cache.selection_kv_block_status)):
+                        omni_cache.selection_kv_block_status[layer_idx].view(-1, num_tokens_per_req, head_num, topk_plus_1)[new_req_mask].fill_(-1)
 
             else:
                 raise NotImplementedError("Chunked prefill mode is not supported currently.")
@@ -777,6 +778,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             attn_state=self.runner.attn_state,
             prefill=None,
             decode=decode_metadata,
+            omni_cache=self.runner.omni_cache
         )
 
     def mark_static_for_attn_metadata(self, attn_metadata):
