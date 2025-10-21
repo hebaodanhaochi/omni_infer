@@ -198,9 +198,9 @@ spec:
           value: "62144"
         # --- 需要根据实际部署情况设置的环境变量 ---
         - name: DECODE_SERVER_LIST
-          value: "1,2,3,4,5,6,7" # 占位符
+          value: "0,1,2,3,4,5,6,7" # 占位符
         - name: DECODE_TENSOR_PARALLEL_SIZE
-          value: "4" # 基于 DECODE_SERVER_LIST 的长度计算
+          value: "8" # 基于 DECODE_SERVER_LIST 的长度计算
         - name: HOST_IP
           valueFrom:
             fieldRef:

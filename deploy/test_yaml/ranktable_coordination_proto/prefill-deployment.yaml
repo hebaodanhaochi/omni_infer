@@ -169,11 +169,10 @@ spec:
           value: "/data/models/QwQ-32B"
         - name: MODEL_LEN_MAX_PREFILL
           value: "62144"
-        # --- 需要根据实际部署情况设置的环境变量 ---
         - name: PREFILL_SERVER_LIST
-          value: "0,1,2,3" # 占位符
+          value: "0,1,2,3,4,5,6,7" # 占位符
         - name: PREFILL_TENSOR_PARALLEL_SIZE
-          value: "4" # 基于 PREFILL_SERVER_LIST 的长度计算
+          value: "8" # 基于 PREFILL_SERVER_LIST 的长度计算
         - name: HOST_IP
           valueFrom:
             fieldRef:
