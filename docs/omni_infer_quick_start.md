@@ -18,6 +18,9 @@
 MODEL_NAME="Qwen/Qwen2.5-0.5B"  # 替换为您的模型
 HUGGING_FACE_PROXY="http://username:passward@hostIP:port/"  # 按需填写
 ```
+可通过 `curl -v https://huggingface.co/api/models/Qwen/Qwen2.5-0.5B` 判断是否需要设置网络代理
+- 如果返回类似 JSON 的模型信息，则说明网络是通的，无需设置代理
+- 如果提示连接失败、超时、或者无法解析域名，就是网络层的问题，需要设置代理
 
 ## 启动容器
 拉取镜像并运行容器，自动启动 API 服务（默认端口 8301，可通过 -e PORT修改）
