@@ -244,9 +244,6 @@ spec:
           mountPath: /shared
         - name: prefill-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
-        - name: code-storage # 挂载代码
-          mountPath: /workspace/omniinfer
-          readOnly: true
         - name: data-volume # 模型和日志 (对应 Ansible 的 -v /data:/data)
           mountPath: /data
         # 其他必要驱动和配置文件的挂载
@@ -280,11 +277,6 @@ spec:
           claimName: ranktable-pvc # 确保与 shared-storage.yaml 中定义的名称一致
       - name: prefill-workspace # 用于在 initContainer 和 main container 之间共享 prefill-specific ranktables 和全局 ranktables
         emptyDir: {} # 或者使用一个持久卷，如果需要跨重启访问
-      - name: code-storage # 代码存储，如果代码不包含在镜像中
-        emptyDir: {} # 或者使用 PVC 或 hostPath
-        # hostPath: # 示例
-        #   path: /path/to/host/code
-        #   type: Directory
       - name: data-volume # 模型、日志等存储
         hostPath: # 或者使用 PVC
           path: /data

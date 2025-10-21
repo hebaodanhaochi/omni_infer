@@ -273,9 +273,6 @@ spec:
           mountPath: /shared # 基于共享文件系统协调组件服务，如获取全局global ranktable
         - name: decode-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
-        - name: code-storage # 挂载代码
-          mountPath: /workspace/omniinfer
-          readOnly: true
         - name: data-volume # 模型和日志
           mountPath: /data
         # 其他必要驱动和配置文件的挂载
@@ -309,11 +306,6 @@ spec:
           claimName: ranktable-pvc # 确保与 shared-storage.yaml 中定义的名称一致
       - name: decode-workspace
         emptyDir: {}
-      - name: code-storage
-        emptyDir: {}
-        # hostPath: # 示例
-        #   path: /path/to/host/code
-        #   type: Directory
       - name: data-volume
         hostPath: # 或者使用 PVC
           path: /data

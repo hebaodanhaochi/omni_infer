@@ -234,9 +234,6 @@ spec:
           mountPath: /tmp/ranktable_save_path
         - name: config-volume
           mountPath: /config # 用于协调全局global ranktable生成，获取decode/prefill实例个数
-        - name: code-storage
-          mountPath: /workspace/omniinfer
-          readOnly: true
 
       containers:
       # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)
@@ -320,16 +317,6 @@ spec:
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: log-storage # 挂载日志路径
           mountPath: /data/log_path
-        - name: code-storage # 挂载代码
-          mountPath: /workspace/omniinfer
-          readOnly: true
-        # Mount other system paths if required by global_proxy.sh (e.g., Ascend tools)
-        # This part requires careful review of global_proxy.sh to see what paths it needs access to.
-        # For simplicity, we'll assume the image is self-contained or necessary paths are mounted.
-        # Mount for code if not included in image
-        # - name: code-storage # Example volume name
-        #   mountPath: /workspace/omniinfer
-        #   readOnly: true
       volumes:
       - name: shared-storage
         persistentVolumeClaim:
@@ -372,12 +359,6 @@ spec:
       #   hostPath: # Or use PVC
       #     path: /data/models # Path on the host
       #     type: DirectoryOrCreate
-      # Mount for code if needed
-      - name: code-storage
-        emptyDir: {}
-        # hostPath:
-        #   path: /path/to/omniinfer/code # Path on the host where code resides
-        #   type: Directory
       # Mount workspace for ranktable and logs
       - name: proxy-workspace
         emptyDir: {} # 或者使用 PVC 以持久化 ranktable
