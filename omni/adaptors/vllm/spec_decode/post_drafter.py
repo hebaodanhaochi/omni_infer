@@ -188,7 +188,7 @@ class PostDrafter(EagleProposer):
                     if self.enable_adaptive and attn_state == AscendAttentionState.DecodeOnly:
                         max_probs_cum = torch.empty((
                             self.speculative_config.num_speculative_tokens, batch_size), device=self.device)
-                        min_acc = 2
+                        min_acc = self.speculative_config.min_num_speculative_tokens
                         spec_budget = self.runner.max_batch_size - self.runner.max_num_reqs - batch_size * min_acc
                 for i in range(self.speculative_config.num_speculative_tokens):
                     if i >= self.n_predictor:

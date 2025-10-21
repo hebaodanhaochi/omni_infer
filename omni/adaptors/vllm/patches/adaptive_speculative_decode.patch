@@ -1,14 +1,17 @@
 diff --git a/vllm/config.py b/vllm/config.py
-index 5b255e210..0f3c25d87 100644
+index 5b255e210..6c85c235c 100644
 --- a/vllm/config.py
 +++ b/vllm/config.py
-@@ -2301,6 +2301,9 @@ class SpeculativeConfig:
+@@ -2301,6 +2301,12 @@ class SpeculativeConfig:
      """If set to True, token log probabilities are not returned during
      speculative decoding. If set to False, token log probabilities are returned
      according to the log probability settings in SamplingParams."""
 +    enable_adaptive: bool = False
 +    """Enable adaptive speculative decoding to adjust the number of
 +    speculative tokens based on draft model accuracy."""
++    min_num_speculative_tokens: int = 1
++    """Minimum number of speculative tokens when adaptive speculative decoding
++    is enabled."""
  
      # Draft model configuration
      quantization: Optional[QuantizationMethods] = None
