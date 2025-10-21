@@ -193,7 +193,6 @@ class PrefillOmniCache(BaseOmniCache):
         # layout: TND, where T is max possible total KV tokens for a batch
         self.prefix_buffer_npu = torch.empty(
             max_num_seqs * max_model_len,
-            self.num_kv_heads,
             self.head_size,
             dtype=self.dtype,
             device=self.device,
@@ -503,7 +502,6 @@ class DecodeOmniCache(BaseOmniCache):
         return DecodeOmniCache.calc_cache_shape_for_decode(
             num_layers=self.num_layers,
             block_size=self.block_size,
-            num_kv_heads=self.num_kv_heads,
             head_size=self.head_size,
             dtype=self.dtype,
         )
@@ -512,13 +510,12 @@ class DecodeOmniCache(BaseOmniCache):
     def calc_cache_shape_for_decode(
         num_layers: int,
         block_size: int,
-        num_kv_heads: int,
         head_size: int,
         dtype: torch.dtype,
     ) -> Tuple[Tuple[int, ...], int]:
         itemize = dtype.itemsize
         numel_per_layer = divide_or_raise(SIZE_BYTES_PER_LAYER, itemize)
-        numel_per_block = block_size * num_kv_heads * head_size
+        numel_per_block = block_size * head_size
         # For decode, each DP rank has an independent KV cache manager for block allocation.
         # Thus, we should divide num_blocks by the number of managers on each node.
         num_blocks_decode = (numel_per_layer // numel_per_block) // NUM_DIE_PER_MACH

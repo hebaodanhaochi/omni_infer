@@ -510,7 +510,7 @@ class PrefillConnectorWorker:
                 "--block-table-shm", str(kv_pool_mmap_path),
                 "--num-blocks", str(omni_cache.num_blocks),
                 "--num-layers", str(omni_cache.num_layers),
-                "--tokens-per-block", str(omni_cache.block_size),
+                "--tokens-per-block", str(omni_cache.node_block_size),
                 # "--block-size", str(block_len_dtype * data_type_size), # no block size parameter now
             ]
             logger.warning(f"<<<Executing {cmd}")

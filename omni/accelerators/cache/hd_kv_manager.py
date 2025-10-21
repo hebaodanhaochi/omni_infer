@@ -70,9 +70,8 @@ class HostDeviceKVCacheManager(OmniKVCacheManager):
                 raise ValueError(f"head_size {head_size} is not divisible by tp_nnodes {self.tp_nnodes}")
             num_host_blocks = PrefillOmniCache.calc_cache_shape_for_prefill(
                 num_layers=num_layers,
-                block_size=self.block_size,
-                num_kv_heads=num_kv_heads,
-                head_size=head_size // self.tp_nnodes,
+                block_size=self.block_size // self.tp_nnodes,
+                head_size=head_size,
                 dtype=dtype
             )[1]
             self.block_pools: list[BlockPool] = [
@@ -83,7 +82,6 @@ class HostDeviceKVCacheManager(OmniKVCacheManager):
             num_host_blocks = DecodeOmniCache.calc_cache_shape_for_decode(
                 num_layers=num_layers,
                 block_size=self.block_size,
-                num_kv_heads=num_kv_heads,
                 head_size=head_size,
                 dtype=dtype
             )[1]
