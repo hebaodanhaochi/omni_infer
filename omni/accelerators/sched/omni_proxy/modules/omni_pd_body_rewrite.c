@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
-
+#define INPUT_ID_PREFIX_LEN  32
+#define INT64_MAX_STR_LEN   22
+#define TOKEN_SEP_LEN  2
 #include <omni_pd_body_rewrite.h>
 #include <jsmn.h>
 
@@ -201,7 +203,7 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
         }
 
         size_t n = ctx->req->tokenizer_req.input_ids_len;
-        size_t cap = 32 + n * 22 + 2;
+        size_t cap = INPUT_ID_PREFIX_LEN +  n * INT64_MAX_STR_LEN + TOKEN_SEP_LEN;
         b_new = ngx_create_temp_buf(r->pool, cap);
         if (b_new == NULL)
         {
@@ -214,25 +216,24 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
         u_char *p = b_new->pos;
         u_char *base = b_new->pos;
 
-        p = ngx_snprintf(p, cap - (p - base), ",\"input_ids\":[");
+        p = ngx_snprintf(p, cap - (p - base), ",\"prompt_token_ids\":[");
         for (size_t i = 0; i < n; i++) {
-            p = ngx_snprintf(p, cap - (p - base), "%uz", (size_t) ctx->req->tokenizer_req.input_ids[i]);
+            p = ngx_snprintf(p, cap - (p - base), "%L", (long long) ctx->req->tokenizer_req.input_ids[i]);
             if (i + 1 < n) {
-                if ((size_t)(p - base) < cap) {
-                    *p++ = ',';
-                } else {
-                    ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
-                                  "gen decode request: input_ids buffer overflow at index %uz", i);
-                    ngx_http_finalize_request(r, NGX_ERROR);
-                    return;
-                }
+                assert((size_t)(p - base) < cap && "BUG: input_ids comma overflow; cap miscomputed");
+                *p++ = ',';
             }
         }
-        if ((size_t)(p - base) + 2 > cap) {
-            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
-                          "gen decode request: input_ids buffer too small");
-            ngx_http_finalize_request(r, NGX_ERROR);
-            return;
+
+        size_t used = (size_t)(p - base);
+        size_t need = used + 2 /* ] } */ + 1 /* '\0' */;
+
+        if (need > cap) {
+            ngx_log_error(NGX_LOG_EMERG, r->connection->log, 0,
+                          "BUG: input_ids buffer too small (cap=%uz, need=%uz, n=%uz). Crashing to expose bug.",
+                          cap, need, n);
+            assert(0 && "BUG: input_ids buffer too small; cap miscomputed");
+            abort();
         }
         *p++ = ']';
         *p++ = '}';
@@ -458,7 +459,7 @@ void gen_prefill_json_str_jsmn(
     size_t ids_extra_cap = 0;
     if (ids && ids_count > 0)
     {
-        ids_extra_cap = 24 /* ,"input_ids":[ */ + ids_count * 21 /* digits/comma */ + 2 /* ] */; 
+        ids_extra_cap = 24 /* ,"prompt_token_ids":[ */ + ids_count * 21 /* digits/comma */ + 2 /* ] */; 
     }
 
     size_t cap = len + 64 + ids_extra_cap; // original logic + room for input_ids

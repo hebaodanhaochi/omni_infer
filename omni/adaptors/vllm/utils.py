@@ -64,17 +64,17 @@ def try_register_lib(lib_name: str, lib_info: str = ""):
         pass
 
 def _read_ids_from_request_model(request):
-    ids = getattr(request, "input_ids", None)
+    ids = getattr(request, "prompt_token_ids", None)
     enc = getattr(request, "encoder_input_ids", None)
     if ids is not None:
         return ids, enc
     # v2: model_extra
     extra = getattr(request, "model_extra", None)
     if isinstance(extra, dict):
-        return extra.get("input_ids"), extra.get("encoder_input_ids")
+        return extra.get("prompt_token_ids"), extra.get("encoder_input_ids")
     d = getattr(request, "__dict__", None)
     if isinstance(d, dict):
-        return d.get("input_ids"), d.get("encoder_input_ids")
+        return d.get("prompt_token_ids"), d.get("encoder_input_ids")
     return None, None
 
 def enable_input_tokenid_patch() -> None:
