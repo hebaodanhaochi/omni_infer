@@ -225,9 +225,9 @@ spec:
         - name: MODEL_LEN_MAX_PREFILL
           value: "62144"
         - name: PREFILL_SERVER_LIST
-          value: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" # 占位符
+          value: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"
         - name: PREFILL_TENSOR_PARALLEL_SIZE
-          value: "8" # 基于 PREFILL_SERVER_LIST 的长度计算
+          value: "16" # 基于 PREFILL_SERVER_LIST 的长度计算
         - name: HOST_IP
           valueFrom:
             fieldRef:
@@ -235,19 +235,19 @@ spec:
         - name: MASTER_PORT
           value: "8888" # 占位符
         - name: API_PORT
-          value: "9000" # 占位符
+          value: "9000" # 该端口需要对POD外开放
         - name: ZMQ_PORT
-          value: "9001" # 占位符
+          value: "9001" # 该端口需要对POD外开放
         - name: SERVER_IP_LIST
           value: "POD_IP_OF_DECODE_0,POD_IP_OF_DECODE_1" # 占位符，需要实际的 decode pod IPs
         - name: PREFILL_POD_NUM
-          value: "1" # 占位符
+          value: "1" # 跟replicas副本数一致
         - name: SOCKET_IFNAME
-          value: "eth0" # 占位符，需要根据实际网络接口设置
+          value: "enp23s0f3" # 需要根据实际网络接口设置
         - name: KV_RANK
-          value: "0" # 占位符
-        - name: NNODES
           value: "1" # 占位符
+        - name: NNODES
+          value: "1"
         - name: NODE_RANK
           value: "0" # 占位符
         - name: NODE_IP_LIST # 用于多节点 prefill
@@ -263,7 +263,7 @@ spec:
           mountPath: /shared
         - name: prefill-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
-        - name: data-volume # 模型和日志 (对应 Ansible 的 -v /data:/data)
+        - name: data-volume # 模型数据
           mountPath: /data
         # 其他必要驱动和配置文件的挂载
         - name: device-davinci-manager

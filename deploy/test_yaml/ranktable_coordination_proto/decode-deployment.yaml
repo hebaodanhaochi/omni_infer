@@ -271,7 +271,7 @@ spec:
         - name: PREFILL_POD_NUM
           value: "1" # 占位符
         - name: SOCKET_IFNAME
-          value: "eth0" # 占位符
+          value: "enp23s0f3" # 占位符
         - name: NUM_SERVERS
           value: "1" # 占位符，基于 DECODE_SERVER_LIST 计算
         - name: POD_NAME
@@ -291,7 +291,7 @@ spec:
           mountPath: /shared # 基于共享文件系统协调组件服务，如获取全局global ranktable
         - name: decode-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
-        - name: data-volume # 模型和日志
+        - name: data-volume # 模型数据
           mountPath: /data
         # 其他必要驱动和配置文件的挂载
         - name: device-davinci-manager
@@ -324,7 +324,7 @@ spec:
           claimName: ranktable-pvc # 确保与 shared-storage.yaml 中定义的名称一致
       - name: decode-workspace
         emptyDir: {}
-      - name: data-volume
+      - name: data-volume # 模型、日志等存储
         hostPath: # 或者使用 PVC
           path: /data
           type: DirectoryOrCreate
