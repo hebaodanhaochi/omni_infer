@@ -311,6 +311,19 @@ def update_task_config(**kwargs):
     task_config.model_type, task_config.quant_type = parse_hf_config(kwargs['hf_config'])
     _init_model_extra_config(task_config)
     _validate_config()
+
+@register_config_updaters('update_sglang_config')
+def update_sglang_config(**kwargs):
+    global model_extra_config
+    task_config = model_extra_config.task_config
+    if task_config is not None and kwargs:
+        for key, value in kwargs.items():
+            if hasattr(task_config, key):
+                setattr(task_config, key, value)
+                logger.info(f"{key} loads from vllm config: {value}")
+    task_config.model_type, task_config.quant_type = parse_hf_config(kwargs['hf_config'])
+    _init_model_extra_config(task_config)
+    _validate_config()
     
 
 

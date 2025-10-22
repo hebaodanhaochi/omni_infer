@@ -31,7 +31,7 @@ from sglang.srt.eplb.expert_location import get_global_expert_location_metadata
 from sglang.srt.eplb.expert_location_dispatch import topk_ids_logical_to_physical
 
 from torch.distributed import ProcessGroup
-
+from omni.models.config_loader.loader import model_extra_config
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import DispatchOutput
 
@@ -597,7 +597,7 @@ class FusedMoE(DeepEPMoE):
         # Forced load balance
         #to do: get best_ep from model_extra_config
         import os
-        best_ep=os.getenv("BEST_EP", 'False') == 'True'
+        best_ep=(model_extra_config.operator_opt_config.best_ep == 'True')
         if best_ep:
             if best_topk_ids is None:
                 t = (topk_ids.shape[0] * 8) // 256

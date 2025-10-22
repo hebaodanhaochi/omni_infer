@@ -61,7 +61,7 @@ from sglang.srt.utils import (
     get_device_memory_capacity,
     rank0_log,
 )
-
+from omni.models.config_loader.loader import model_extra_config
 import logging
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ class NpuGraphRunner(DeviceRunnerBase):
 
     def __init__(self, model_runner: ModelRunner):
         super().__init__(model_runner)
-        self.enable_cache = os.getenv("ENABLE_TORCH_COMPILE_CACHE", "0") == "1"
+        self.enable_cache = model_extra_config.operator_opt_config.use_prefetch
         try:
             self.warm_up()
         except RuntimeError as e:
