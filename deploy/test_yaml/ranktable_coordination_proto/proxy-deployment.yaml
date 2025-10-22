@@ -243,7 +243,7 @@ spec:
         - name: PROXY_NODE_PORT
           value: "8888" # Example port
         - name: PREFILL_API_SERVER_LIST
-          value: "prefill-service:9000" # K8s Service name:port # 占位符
+          value: "prefill-service:9010" # K8s Service name:port # 占位符
         - name: DECODE_API_SERVER_LIST
           value: "decode-service:9100" # K8s Service name:port # 占位符
         - name: PREFILL_LB_SDK

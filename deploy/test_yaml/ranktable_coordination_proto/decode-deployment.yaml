@@ -263,9 +263,9 @@ spec:
         - name: MASTER_PORT
           value: "8888" # 占位符
         - name: API_PORT
-          value: "9100" # 占位符，每个 Pod 可能不同
+          value: "9100" # 该端口需要对POD外开放
         - name: ZMQ_PORT
-          value: "9001" # 占位符
+          value: "9011" # 该端口需要对POD外开放
         - name: SERVER_IP_LIST
           value: "POD_IP_OF_DECODE_0,POD_IP_OF_DECODE_1" # 占位符，需要实际的 decode pod IPs
         - name: PREFILL_POD_NUM

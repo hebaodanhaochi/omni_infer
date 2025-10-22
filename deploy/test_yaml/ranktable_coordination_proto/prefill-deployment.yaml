@@ -235,9 +235,9 @@ spec:
         - name: MASTER_PORT
           value: "8888" # 占位符
         - name: API_PORT
-          value: "9000" # 该端口需要对POD外开放
+          value: "9010" # 该端口需要对POD外开放
         - name: ZMQ_PORT
-          value: "9001" # 该端口需要对POD外开放
+          value: "9011" # 该端口需要对POD外开放
         - name: SERVER_IP_LIST
           value: "POD_IP_OF_DECODE_0,POD_IP_OF_DECODE_1" # 占位符，需要实际的 decode pod IPs
         - name: PREFILL_POD_NUM
@@ -336,6 +336,6 @@ spec:
     app: prefill
   ports:
     - protocol: TCP
-      port: 9000
-      targetPort: 9000
+      port: 9010
+      targetPort: 9010
   clusterIP: None
