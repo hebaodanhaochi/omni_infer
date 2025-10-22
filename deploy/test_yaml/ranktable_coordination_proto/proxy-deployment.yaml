@@ -190,7 +190,8 @@ spec:
           set -ex
           echo "Starting global proxy setup..."
 
-          # 1. Prepare environment (similar to Ansible)
+          # 1. Prepare environment
+          source ~/.bashrc
           export LOG_PATH=${LOG_PATH}/${HOST}
           mkdir -p ${LOG_PATH}
 

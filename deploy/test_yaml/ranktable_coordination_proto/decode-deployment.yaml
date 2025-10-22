@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: decode-deployment
   annotations:
-    sp-block: "2"
+    sp-block: "16"
 spec:
   replicas: 1  # 与ConfigMap中的decode-replicas保持一致
   selector:
@@ -53,7 +53,7 @@ spec:
           RANKTABLE_SAVE_PATH=${RANKTABLE_SAVE_PATH:-"/tmp/ranktable_save_path"}
           DECODE_RANKTABLE_SAVE_PATH=${DECODE_RANKTABLE_SAVE_PATH:-"${RANKTABLE_SAVE_PATH}/decode_config"}
           SHARED_PATH=${SHARED_PATH:-"/shared"}
-          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/collect_files_d/pod_${HOST}/"
+          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/collect_files_d/pod_${POD_NAME}/"
 
           if [ -z "$DECODE_SERVER_LIST" ]; then
               echo "Error: DECODE_SERVER_LIST (ASCEND_RT_VISIBLE_DEVICES equivalent) is not set."
@@ -88,10 +88,10 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
-        - name: HOST
+        - name: POD_NAME
           valueFrom:
             fieldRef:
-              fieldPath: metadata.name # Pod name as HOST
+              fieldPath: metadata.name
         volumeMounts:
         - name: decode-workspace # 挂载一个工作区，让后续 init container 和 main container 共享 ranktable 等文件
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
@@ -140,9 +140,12 @@ spec:
         - |
           set -ex
           echo "Starting Decode vLLM Server..."
+          # sleep infinity
 
           # 设置环境变量
-          export LOG_PATH=${LOG_PATH}/${HOST}
+          source ~/.bashrc
+          # export LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux/lib64/
+          export LOG_PATH=${LOG_PATH}/${POD_NAME}
           mkdir -p ${LOG_PATH}
           export ASCEND_GLOBAL_LOG_LEVEL=3
           export ENABLE_PREFILL_TND=1
@@ -270,10 +273,10 @@ spec:
           value: "eth0" # 占位符
         - name: NUM_SERVERS
           value: "1" # 占位符，基于 DECODE_SERVER_LIST 计算
-        - name: HOST
+        - name: POD_NAME
           valueFrom:
             fieldRef:
-              fieldPath: metadata.name # Pod name as HOST
+              fieldPath: metadata.name
         - name: DP # Decode Data Parallelism
           value: "1" # 占位符
         - name: SERVER_OFFSET # 用于区分不同 decode pod 的计算起点
@@ -306,13 +309,13 @@ spec:
           privileged: true
         resources:
           limits:
-            cpu: "10"
-            memory: 20G
-            huawei.com/Ascend910: "2"
+            cpu: "100"
+            memory: 200G
+            huawei.com/Ascend910: "16"
           requests:
-            cpu: "6"
-            memory: 6G
-            huawei.com/Ascend910: "2"
+            cpu: "100"
+            memory: 200G
+            huawei.com/Ascend910: "16"
 
       volumes:
       - name: shared-storage

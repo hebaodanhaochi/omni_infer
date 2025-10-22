@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: prefill-deployment
   annotations:
-    sp-block: "2"
+    sp-block: "16"
 spec:
   replicas: 1
   selector:
@@ -53,7 +53,7 @@ spec:
           RANKTABLE_SAVE_PATH=${RANKTABLE_SAVE_PATH:-"/tmp/ranktable_save_path"}
           PREFILL_RANKTABLE_SAVE_PATH=${PREFILL_RANKTABLE_SAVE_PATH:-"${RANKTABLE_SAVE_PATH}/prefill_config"}
           SHARED_PATH=${SHARED_PATH:-"/shared"}
-          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/collect_files_p/pod_${HOST}/"
+          GLOBAL_RANKTABLE_SAVE_PATH="${SHARED_PATH}/collect_files_p/pod_${POD_NAME}/"
 
           if [ -z "${PREFILL_SERVER_LIST}" ]; then
               echo "Error: PREFILL_SERVER_LIST (ASCEND_RT_VISIBLE_DEVICES equivalent) is not set."
@@ -88,10 +88,10 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
-        - name: HOST
+        - name: POD_NAME
           valueFrom:
             fieldRef:
-              fieldPath: metadata.name # Pod name as HOST
+              fieldPath: metadata.name
         volumeMounts:
         - name: prefill-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
@@ -141,8 +141,9 @@ spec:
           set -ex
           echo "Starting Prefill vLLM Server..."
 
-          # 设置环境变量 (来自 K8s 环境变量)
-          export LOG_PATH=${LOG_PATH}/${HOST}
+          # 设置环境变量
+          source ~/.bashrc
+          export LOG_PATH=${LOG_PATH}/${POD_NAME}
           mkdir -p ${LOG_PATH}
           export ASCEND_GLOBAL_LOG_LEVEL=3
           export ENABLE_PREFILL_TND=1
@@ -250,10 +251,10 @@ spec:
           value: "0" # 占位符
         - name: NODE_IP_LIST # 用于多节点 prefill
           value: "" # 单节点为空或包含自己的 IP
-        - name: HOST
+        - name: POD_NAME
           valueFrom:
             fieldRef:
-              fieldPath: metadata.name # Pod name as HOST
+              fieldPath: metadata.name
         - name: GPU_UTIL
           value: "0.65"
         volumeMounts:
@@ -280,13 +281,13 @@ spec:
           privileged: true
         resources:
           limits:
-            cpu: "10"
-            memory: 20G
-            huawei.com/Ascend910: "2"
+            cpu: "100"
+            memory: 200G
+            huawei.com/Ascend910: "16"
           requests:
-            cpu: "6"
-            memory: 6G
-            huawei.com/Ascend910: "2"
+            cpu: "100"
+            memory: 200G
+            huawei.com/Ascend910: "16"
 
       volumes:
       - name: shared-storage
