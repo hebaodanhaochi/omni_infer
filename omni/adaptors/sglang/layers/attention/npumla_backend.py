@@ -8,7 +8,7 @@ Enable speculative sampling in NpuMLA
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Dict, Optional, Tuple
 
 import numpy as np
 import torch
@@ -28,33 +28,44 @@ if TYPE_CHECKING:
     from sglang.srt.speculative.eagle_utils import EagleDraftInput, EagleVerifyInput
     from sglang.srt.speculative.spec_info import SpecInfo
 
-
 PAGE_SIZE = 128
 MAX_SEQ_LEN = 4096
-
 
 @dataclass
 class NpuMLADecodeMetadata:
     npumla_metadata: Optional[Tuple[torch.Tensor, torch.Tensor]] = None
     block_kv_indices: Optional[torch.Tensor] = None
+    cos: Optional[torch.Tensor] = None
+    sin: Optional[torch.Tensor] = None
 
     def __init__(
         self,
         npumla_metadata: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         block_kv_indices: Optional[torch.Tensor] = None,
+        mc2_mask: Optional[torch.Tensor] = None,
         seq_lens_list=None,
         forward_batch: ForwardBatch = None,
+        actual_seq_lengths: Dict = None,
+        norm_res: Dict = None,
     ):
+        self.page_size = PAGE_SIZE
         self.npumla_metadata = npumla_metadata
         self.block_kv_indices = block_kv_indices
-        self.seq_lens_list = seq_lens_list if seq_lens_list is not None else [1]
-        self.seq_lens_list_cumsum = np.cumsum(self.seq_lens_list).tolist()
-        if (
-            forward_batch.is_extend_in_batch
-            or forward_batch.global_num_tokens_cpu is None
-        ):
-            tp_size = get_attention_tp_size()
-            self.seq_lens_list_cumsum[-1] = forward_batch.input_ids.size(0)
+        batch_size = forward_batch.input_ids.size(0)
+        self.mc2_mask = mc2_mask
+        # decode when block_kv_indices is not None
+        if block_kv_indices is not None:
+            self.seq_lens = (forward_batch.positions + 1).to(forward_batch.seq_lens.dtype)
+            self.actual_seq_lengths = actual_seq_lengths
+            self.norm_res = norm_res
+        else: 
+            self.seq_lens_list = seq_lens_list if seq_lens_list is not None else [1]
+            self.seq_lens_list_cumsum = np.cumsum(self.seq_lens_list).tolist() if seq_lens_list is not None else [1]
+            if (
+                forward_batch.is_extend_in_batch
+                or forward_batch.global_num_tokens_cpu is None
+            ):
+                self.seq_lens_list_cumsum[-1] = batch_size
 
 
 def create_npumla_kv_indices(
@@ -100,14 +111,22 @@ class NpuMLABackend(TorchNativeAttnBackend):
         self.num_local_heads = (
             model_runner.model_config.num_attention_heads // get_attention_tp_size()
         )
+        self.norm_res = {}
+        self.actual_seq_lengths = {}
+        self.mc2_mask = None
         if "deepseek" in model_runner.model_config.hf_config.architectures[0].lower():
             self.kv_lora_rank = model_runner.model_config.kv_lora_rank
+            self.q_lora_rank = model_runner.model_config.hf_config.q_lora_rank
             self.qk_nope_head_dim = model_runner.model_config.qk_nope_head_dim
             self.qk_rope_head_dim = model_runner.model_config.qk_rope_head_dim
             self.v_head_dim = model_runner.model_config.v_head_dim
             self.kv_cache_dim = self.kv_lora_rank + self.qk_rope_head_dim
             self.scaling = model_runner.model_config.scaling
-
+            if model_runner.dp_size > 1:
+                max_graph_bs = model_runner.server_args.torch_compile_max_bs
+                self.norm_res = torch.zeros([max_graph_bs, self.q_lora_rank], dtype=torch.bfloat16, device="npu")
+                self.actual_seq_lengths = torch.tensor(list(range(1, max_graph_bs + 1)), dtype=torch.int64, device="npu")
+                self.mc2_mask = torch.zeros(max_graph_bs, dtype=torch.bool, device="npu")
         self.data_type = model_runner.kv_cache_dtype
         self.q_data_type = model_runner.dtype
 
@@ -136,6 +155,12 @@ class NpuMLABackend(TorchNativeAttnBackend):
         )
         max_total_tokens = model_runner.server_args.max_total_tokens or MAX_SEQ_LEN
         self.max_seqlen_pad = max_total_tokens // model_runner.server_args.page_size
+        self.model_runner = model_runner
+
+    def generate_activate_mask(self, actual_seqs_num):
+        if self.mc2_mask is not None :
+            self.mc2_mask.zero_()
+            self.mc2_mask[:actual_seqs_num].fill_(True)
 
     def init_forward_metadata(self, forward_batch: ForwardBatch):
         bs = forward_batch.input_ids.size(0)
@@ -156,19 +181,33 @@ class NpuMLABackend(TorchNativeAttnBackend):
                 self.req_to_token.stride(0),
                 self.max_seqlen_pad,
             )
+            if self.actual_seq_lengths is None :
+                self.actual_seq_lengths = torch.tensor(list(range(1, bs + 1)), dtype=torch.int64, device="npu")
+
+            if forward_batch.can_run_graph :
+                self.generate_activate_mask(forward_batch.num_token_non_padded)
+
             self.forward_metadata = NpuMLADecodeMetadata(
                 None,
                 block_kv_indices,
+                self.mc2_mask if forward_batch.can_run_graph else None,
                 forward_batch.seq_lens_cpu.tolist(),
                 forward_batch,
+                self.actual_seq_lengths,
+                self.norm_res,
             )
         else:
             self.forward_metadata = NpuMLADecodeMetadata(
-                None,
-                None,
-                forward_batch.extend_seq_lens_cpu,
-                forward_batch,
+                npumla_metadata=None,
+                block_kv_indices=None,
+                mc2_mask=None,
+                seq_lens_list=forward_batch.extend_seq_lens_cpu,
+                forward_batch=forward_batch,
             )
+        if hasattr(self.model_runner.model.model, "layers"):
+            self.forward_metadata.cos, self.forward_metadata.sin = self.model_runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(forward_batch.positions)
+        else:
+            self.forward_metadata.cos, self.forward_metadata.sin = self.model_runner.model.model.decoder.self_attn.rotary_emb.get_cos_sin(forward_batch.positions)
 
     def init_cuda_graph_state(
         self,

@@ -332,6 +332,7 @@ fi
 
 export HCCL_CONNECT_TIMEOUT=1800
 export HCCL_EXEC_TIMEOUT=120
+export HCCL_RDMA_TIMEOUT=20
 # 随路拷贝
 export TNG_HOST_COPY=1
 # 使能双页表 pd 分离
@@ -343,6 +344,13 @@ export ENABLE_OVERWRITE_REQ_IDS=1
 
 # enable kv event
 export ENABLE_APC_EVENT=0
+
+# enable middleware
+if [[ "$ROLE" == "prefill" && -n "$VALIDATORS_CONFIG_PATH" ]]; then
+    EXTRA_ARGS="$EXTRA_ARGS --middleware omni.adaptors.vllm.entrypoints.middleware.param_check.ValidateSamplingParams"
+else
+    EXTRA_ARGS="$EXTRA_ARGS"
+fi
 
 # Print current configuration
 echo "==== Current Configuration ===="
@@ -389,7 +397,6 @@ echo "RAY_CGRAPH_get_timeout: $RAY_CGRAPH_get_timeout"
 echo "TASK_QUEUE_ENABLE: $TASK_QUEUE_ENABLE"
 echo "=================="
 
-EXTRA_ARGS="$EXTRA_ARGS"
 # Execute Python script
 
 common_operations() {
@@ -413,15 +420,26 @@ common_operations() {
     --extra-args "$EXTRA_ARGS"
 }
 
+start_ray_log_rotate(){
+  bash ray_log_rotate/start_ray_logrotate.sh
+  if [ $? -eq 0 ]; then
+      echo "success installed ray log rotate crontab task"
+  else
+      echo "installing ray log rotate crontab task failed, please pay attention for the ray log size"
+  fi
+}
+
 if [ $(echo -n "$NODE_IP_LIST" | tr -cd ',' | wc -c) -ge 1 ]; then
   if [ "$IP" = "$HOST_IP" ]; then
     export RAY_USAGE_STATS_ENABLED=0
-    ray start --head --num-gpus=$NUM_SERVERS
+    ray start --head
     sleep 10s
+    # install ray log rotate script
+    start_ray_log_rotate
     common_operations
   else
     sleep 5s
-    command="ray start --address='$HOST_IP:6379' --num-gpus=$NUM_SERVERS &> /dev/null"
+    command="ray start --address='$HOST_IP:6379' &> /dev/null"
     echo $command
     cost_time=0
     end_time=300
@@ -434,9 +452,12 @@ if [ $(echo -n "$NODE_IP_LIST" | tr -cd ',' | wc -c) -ge 1 ]; then
       eval $command
       if [ $? -eq 0 ]; then
         echo "succeed to connect to ray head node"
+        # install ray log rotate script
+        start_ray_log_rotate
         break
       else
         echo "failed to connect to ray head node, wait 5s....."
+        ray stop --force
         sleep 5
         cost_time=$((cost + 5))
       fi
