@@ -114,7 +114,7 @@ class AscendMLABackend(AttentionBackend):
             # force tensor format to ND
             layer_kv_cache_nope = torch_npu.npu_format_cast(layer_kv_cache_nope, 2)
             layer_kv_cache_pe = torch_npu.npu_format_cast(layer_kv_cache_pe, 2)
-        
+
         if model_extra_config.operator_opt_config.enable_dsa:
             layer_indexer_k_nope = torch.zeros(
                             kv_cache_shape[:-2] +
@@ -428,7 +428,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             zigzag_index.extend([batch_id * cp_piece_num + sp_rank,
                 (batch_id + 1) * cp_piece_num - sp_rank - 1])
         zigzag_index = zigzag_index[::2] + zigzag_index[1::2]
-        
+
         # get zigzag reverse index
         cp_reverse_index = []
         for batch_id in range(bsz):
@@ -459,7 +459,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                           query_lens):
         sp_seq_lens_list = [math.ceil(kv_len / model_extra_config.parall_config.attn_sp_size / 2) for kv_len in seq_lens_list]
         sp_split_list, sp_zigzag_index, sp_reverse_index, sp_reverse_split_list = self.prepare_sp_split_indices(torch.tensor(query_lens_list))
-        
+
         # prepare sp positions
         sp_size = model_extra_config.parall_config.attn_sp_size
         positions = self.pad_inputs(positions, query_lens_list, sp_size * 2, 0)
@@ -675,18 +675,18 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
 
             input_positions, cos, sin, best_topk = \
                 ref_d.input_positions, ref_d.cos, ref_d.sin, ref_d.best_topk
-
+            num_tokens_per_req = num_decode_tokens // num_decodes
             block_table = torch.zeros_like(ref_d.block_table)
             seq_lens = (input_positions + 1).to(dtype=torch.int64)
             slot_mapping = torch.full_like(ref.slot_mapping, PAD_SLOT_ID)
             slot_mapping[:num_actual_tokens].copy_(omni_slot_mapping, non_blocking=True)
 
-            if self._num_decode_tokens > self._num_decodes:
-                omni_block_table = omni_block_table.repeat_interleave(self.decode_num_tokens[:self._num_decodes], dim=0)
+            if num_tokens_per_req > 1:
+                omni_block_table = omni_block_table.repeat_interleave(num_tokens_per_req, dim=0)
             m, n = omni_block_table.shape
             block_table[:m, :n].copy_(omni_block_table, non_blocking=True)
 
-            if self._num_decode_tokens == self._num_decodes:
+            if num_tokens_per_req == 1:
                 seq_lens.clamp_(min=0, max=self.kv_cache_spec.max_compressed_len)
             else:
                 seq_lens[:num_actual_tokens].copy_(omni_seq_lens, non_blocking=True)
@@ -813,5 +813,5 @@ class AscendMLAImpl(MLAAttentionImpl):
         **kwargs
     ) -> torch.Tensor:
         # This method should be implemented in the subclass
-        raise NotImplementedError("AscendMLAImpl.forward is not implemented.")  
+        raise NotImplementedError("AscendMLAImpl.forward is not implemented.")
 
