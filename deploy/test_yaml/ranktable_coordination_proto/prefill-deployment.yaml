@@ -155,8 +155,8 @@ spec:
           # 对于单节点 (NODE_IP_LIST 为空或单个IP)，使用该节点的 local ranktable
           LOCAL_RANKTABLE_FILE=$(ls /tmp/ranktable_save_path/prefill_config/local_*$PREFILL_SERVER_LIST_FOR_CMD.json | head -n 1) # 选择一个本地 ranktable
           # 使用 Ansible 中的 GLOBAL_RANK_TABLE_FILE_PATH 和 RANK_TABLE_FILE_PATH
-          SHARED_PATH=${SHARED_PATH:-"/shared"}
-          GLOBAL_RANK_TABLE_FILE_PATH="${GLOBAL_RANK_TABLE_FILE_PATH:-${SHARED_PATH}/global/global_ranktable_merge.json}"
+          export SHARED_PATH=${SHARED_PATH:-"/shared"}
+          export GLOBAL_RANK_TABLE_FILE_PATH="${GLOBAL_RANK_TABLE_FILE_PATH:-${SHARED_PATH}/global/global_ranktable_merge.json}"
           export RANK_TABLE_FILE_PATH="$LOCAL_RANKTABLE_FILE"
 
           # 等待全局 ranktable 文件存在
@@ -223,6 +223,8 @@ spec:
         env:
         - name: SHARED_PATH
           value: "/shared"
+        - name: GLOBAL_RANK_TABLE_FILE_PATH
+          value: "/shared/global/global_ranktable_merge.json"
         - name: LOG_PATH
           value: "/data/log_path"
         - name: MODEL_PATH
