@@ -1162,16 +1162,23 @@ class DeepseekMLA(nn.Module):
                         full_q_actual_seq=self.actual_seq_lengths[bsz].to(torch.int32),
                         selection_topk_block_size=attn_metadata.omni_cache.selection_topk_block_size)
 
+                    selection_topk_indices = attn_metadata.omni_cache.selection_topk_indices.clone()
+                    bsz_seq_t, num_head_t, topk_len_t = selection_topk_indices.shape
+                    kv_actual_seqlen_t = kv_actual_seqlen.view(bsz_seq_t, num_head_t, 1)
+                    indices_t = torch.arange(topk_len_t, device=selection_topk_indices.device).view(1, 1, topk_len_t)
+                    mask_t = indices_t >= kv_actual_seqlen_t
+                    selection_topk_indices = torch.where(mask_t, -1, selection_topk_indices)
+
                     attn_output = torch.ops.custom.npu_sparse_flash_attention(
                         query=q_nope,
                         key=attn_metadata.omni_cache.selection_kv_cache[self.layer_idx].unsqueeze(-2),
                         value=attn_metadata.omni_cache.selection_kv_cache[self.layer_idx].unsqueeze(-2),
-                        sparse_indices=topk_indices,
+                        sparse_indices=selection_topk_indices,
                         scale_value=self.scale,
                         sparse_block_size=1,
                         block_table=attn_metadata.omni_cache.selection_kv_block_table[self.layer_idx],
                         actual_seq_lengths_query=self.actual_seq_lengths[bsz].to(torch.int32),
-                        actual_seq_lengths_kv=attn_metadata.decode.seq_lens.to(torch.int32),
+                        actual_seq_lengths_kv=kv_actual_seqlen,
                         query_rope=q_pe,
                         key_rope=attn_metadata.omni_cache.selection_k_rope[self.layer_idx].unsqueeze(-2),
                         layout_query="TND",

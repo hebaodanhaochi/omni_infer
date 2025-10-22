@@ -594,6 +594,12 @@ class DecodeOmniCache(BaseOmniCache):
             for _ in range(self.num_layers)
         ]
 
+        self.selection_topk_indices = torch.arange(
+                                topk,
+                                dtype=torch.int32,
+                                device=self.device,
+                            ).expand(bsz_seq, headnum, topk).contiguous()
+
         for i, kv_cache_group in enumerate(kv_cache_config.kv_cache_groups):
             kv_cache_spec = kv_cache_group.kv_cache_spec
             for layer_name in kv_cache_group.layer_names:

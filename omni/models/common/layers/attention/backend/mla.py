@@ -641,7 +641,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                     head_num = omni_cache.selection_kv_block_status[0].shape[-2]
                     topk_plus_1 = omni_cache.selection_kv_block_status[0].shape[-1]
                     for layer_idx in range(len(omni_cache.selection_kv_block_status)):
-                        omni_cache.selection_kv_block_status[layer_idx].view(-1, num_tokens_per_req, head_num, topk_plus_1)[new_req_mask].fill_(-1)
+                        omni_cache.selection_kv_block_status[layer_idx].view(-1, num_tokens_per_req, head_num, topk_plus_1)[new_req_mask] = -1
 
             else:
                 raise NotImplementedError("Chunked prefill mode is not supported currently.")
