@@ -190,28 +190,18 @@ spec:
           set -ex
           echo "Starting global proxy setup..."
 
-          # 1. Prepare environment
+          # 1. 设置环境变量
           source ~/.bashrc
-          export LOG_PATH=${LOG_PATH}/${HOST}
+          export LOG_PATH=${LOG_PATH}/${POD_NAME}
           mkdir -p ${LOG_PATH}
 
-          # 等待 global ranktable 文件存在 (main container 再次确认)
-          SHARED_PATH=${SHARED_PATH:-"/shared"}
-          GLOBAL_RANK_TABLE_FILE_PATH="${GLOBAL_RANK_TABLE_FILE_PATH:-${SHARED_PATH}/global/global_ranktable_merge.json}"
-
-          echo "Waiting for global ranktable at $GLOBAL_RANK_TABLE_FILE_PATH in main container..."
-          while [ ! -f "$GLOBAL_RANK_TABLE_FILE_PATH" ]; do
-            echo "Global ranktable $GLOBAL_RANK_TABLE_FILE_PATH not found, sleeping..."
-            sleep 1
-          done
-          echo "Global ranktable found at $GLOBAL_RANK_TABLE_FILE_PATH in main container."
-
-          # 2. Build nginx binary (对应 Ansible 中的 cd omni/accelerators/sched/global_proxy && bash build.sh)
-          cd /workspace/omniinfer/omni/accelerators/sched/global_proxy
-          bash build.sh
-          cd - # Go back to previous directory
-
+          # 2. 构建、安装omni-proxy-*.rpm安装包（可以单独构建global proxy的镜像）
+          # cd /workspace/omniinfer/build/dist
+          # yum install ./omni-proxy-*.rpm
+          rpm -ql omni-proxy
+          
           # 3. Run the global proxy script (对应 Ansible 中的 run_proxy_cmd)
+          # sleep infinity
           # 设置 Prefill 和 Decode API 服务器列表 (需要通过 K8s Service 或其他方式发现)
           # 这里使用占位符，实际部署时需要通过环境变量或配置注入
           if [ -z "$PREFILL_API_SERVER_LIST" ] || [ -z "$DECODE_API_SERVER_LIST" ]; then
@@ -224,7 +214,7 @@ spec:
             --listen-port "$PROXY_NODE_PORT" \
             --prefill-servers-list "$PREFILL_API_SERVER_LIST" \
             --decode-servers-list "$DECODE_API_SERVER_LIST" \
-            --log-file $LOG_PATH/${HOSTNAME}/nginx_error.log \
+            --log-file ${LOG_PATH}/nginx_error.log \
             --log-level ${PROXY_LOG_LEVEL:-notice} \
             --core-num ${PROXY_CORE_NUM:-4} \
             --start-core-index ${PROXY_START_CORE_INDEX:-16} \
@@ -243,9 +233,9 @@ spec:
         - name: PROXY_NODE_PORT
           value: "8888" # Example port
         - name: PREFILL_API_SERVER_LIST
-          value: "prefill-service:9010" # K8s Service name:port # 占位符
+          value: "prefill-service:9010" # K8s Service name:port
         - name: DECODE_API_SERVER_LIST
-          value: "decode-service:9100" # K8s Service name:port # 占位符
+          value: "decode-service:9100" # K8s Service name:port
         - name: PREFILL_LB_SDK
           value: "pd_score_balance"
         - name: DECODE_LB_SDK
@@ -257,10 +247,10 @@ spec:
           value: "4"
         - name: PROXY_START_CORE_INDEX
           value: "16"
-        - name: HOST
+        - name: POD_NAME
           valueFrom:
             fieldRef:
-              fieldPath: metadata.name # Pod name
+              fieldPath: metadata.name
         volumeMounts:
         - name: shared-storage
           mountPath: /shared
