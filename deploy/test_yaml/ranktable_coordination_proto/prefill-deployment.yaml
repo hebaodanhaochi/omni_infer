@@ -234,7 +234,7 @@ spec:
         - name: PREFILL_SERVER_LIST
           value: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"
         - name: PREFILL_TENSOR_PARALLEL_SIZE
-          value: "8"
+          value: "8" # 要能被模型的head数整除
         - name: HOST_IP
           valueFrom:
             fieldRef:
@@ -252,7 +252,7 @@ spec:
         - name: SOCKET_IFNAME
           value: "enp23s0f3" # 需要根据实际网络接口设置
         - name: KV_RANK
-          value: "1" # 占位符
+          value: "1" # prefill 填多少？参考ansible调试
         - name: NNODES
           value: "1"
         - name: NODE_RANK
