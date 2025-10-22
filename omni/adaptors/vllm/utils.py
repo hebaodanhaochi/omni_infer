@@ -24,6 +24,7 @@ import shutil
 from typing import TYPE_CHECKING
 import importlib
 import sys
+from typing import Optional, Tuple, Type, Any
 
 import torch
 from packaging.version import InvalidVersion, Version
@@ -62,27 +63,24 @@ def try_register_lib(lib_name: str, lib_info: str = ""):
     except Exception:
         pass
 
-async def _read_ids_from_raw_request(raw_request) -> Tuple[Optional[list[int]], Optional[list[int]]]:
-    if raw_request is None:
-        return None, None
-    try:
-        body = await raw_request.json()
-    except Exception:
-        # Some servers pre-parse body or raw_request is not a FastAPI Request
-        try:
-            # Fallback: read body bytes once
-            b = await raw_request.body()  # may raise if already consumed
-            body = json.loads(b)
-        except Exception:
-            return None, None
-    # Accept aliases
-    prompt_ids = body.get("input_ids") or body.get("prompt_token_ids")
-    logger.debug(f"get prompt_ids:{prompt_ids}")
-    enc_ids = body.get("encoder_input_ids") or body.get("encoder_prompt_token_ids")
-    return prompt_ids, enc_ids
+def _read_ids_from_request_model(request):
+    ids = getattr(request, "input_ids", None)
+    enc = getattr(request, "encoder_input_ids", None)
+    if ids is not None:
+        return ids, enc
+    # v2: model_extra
+    extra = getattr(request, "model_extra", None)
+    if isinstance(extra, dict):
+        return extra.get("input_ids"), extra.get("encoder_input_ids")
+    d = getattr(request, "__dict__", None)
+    if isinstance(d, dict):
+        return d.get("input_ids"), d.get("encoder_input_ids")
+    return None, None
 
 def enable_input_tokenid_patch() -> None:
     from omni.tools.profiler.utils import safe_print, ip_str, trace_output_directory
+    from omni.tools.profiler.apply_profiler_patches import patch_chatcompletionrequest
+
     import os, time
     # Lazy import serving_chat to avoid early circular import
     try:
@@ -106,12 +104,20 @@ def enable_input_tokenid_patch() -> None:
             return error_check_ret
         if self.engine_client.errored:
             raise self.engine_client.dead_error
-
+        profiling_namelist = os.getenv("PROFILING_NAMELIST", None)
+        if profiling_namelist is not None and os.path.isfile(profiling_namelist):
+            patch_chatcompletionrequest()
+            raw_request_id = "chatcmpl-" + raw_request.headers.get('X-Request-Id')
+            request.raw_request_id = raw_request_id
+            if os.getenv('ROLE') == "prefill":
+                safe_print(trace_output_directory, f"<<<Action: PD api server get request; Timestamp:{time.time()}; RequestID:{raw_request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
+            else:
+                safe_print(trace_output_directory, f"<<<Action: Enter decode to generate; Timestamp:{time.time()}; RequestID:{raw_request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
         # Try to read ids early, but do not fail if not present
         prompt_ids: Optional[list[int]] = None
         enc_ids: Optional[list[int]] = None
         try:
-            prompt_ids, enc_ids = await _read_ids_from_raw_request(raw_request)
+            prompt_ids, enc_ids = _read_ids_from_request_model(request)
         except Exception:
             prompt_ids, enc_ids = None, None
 
@@ -180,10 +186,6 @@ def enable_input_tokenid_patch() -> None:
             return self.create_error_response(f"{e} {getattr(e, '__cause__', None)}")
 
         # IMPORTANT: request_id and metadata before scheduling (to match original)
-        if os.getenv('ROLE') == "prefill":
-            safe_print(trace_output_directory, f"<<<Action: PD api server get request; Timestamp:{time.time()}; RequestID:{raw_request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
-        else:
-            safe_print(trace_output_directory, f"<<<Action: Enter decode to generate; Timestamp:{time.time()}; RequestID:{raw_request_id}; Role:{os.getenv('ROLE')}_{ip_str}")
         request_id = "chatcmpl-" f"{self._base_request_id(raw_request, request.request_id)}"
         RequestResponseMetadata = getattr(mod, "RequestResponseMetadata", None)
         if RequestResponseMetadata is not None:

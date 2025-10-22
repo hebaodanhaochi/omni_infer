@@ -357,7 +357,7 @@ class NPUPlatform(Platform):
         """
         ConfigUpdater.update_parser(parser)
         update_parallel_state()
-        if os.getenv("ENABLE_INPUT_ID","0") == "1":
+        if os.getenv("ENABLE_INPUT_ID","0") == "1" and os.getenv("USE_OMNI_PROXY","0") == "1":
             enable_input_tokenid_patch()
         if os.getenv("ENABLE_APC_EVENT", "0") == "1":
             apply_kv_cache_patch()
