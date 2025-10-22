@@ -215,6 +215,11 @@ spec:
               "kv_parallel_size": '"${KV_PARALLEL_SIZE}"'
             }'  \
             --log-dir "${LOG_PATH}"
+        ports:
+        - containerPort: 9010
+          name: api
+        - containerPort: 9011
+          name: zmq
         env:
         - name: SHARED_PATH
           value: "/shared"

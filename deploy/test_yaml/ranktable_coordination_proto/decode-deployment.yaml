@@ -239,7 +239,11 @@ spec:
               "kv_parallel_size": '"${KV_PARALLEL_SIZE}"'
             }' \
             --log-dir "${LOG_PATH}"
-
+        ports:
+        - containerPort: 9100
+          name: api
+        - containerPort: 9011
+          name: zmq
         env:
         - name: RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path" # 对应 Ansible 的 ranktable_save_path
