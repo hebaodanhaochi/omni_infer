@@ -772,9 +772,9 @@ class DecodeConnectorWorker:
 
     def register_kv_caches(self, kv_pool_mmap_path, data_type, block_len_dtype, omni_cache):
         logger.warning(f" ======= OX parameters for D client: {omni_cache.num_blocks=};{kv_pool_mmap_path=}, {data_type=}, {block_len_dtype=}")
-        kv_dims_scale = [kv_dim_tmp * omni_cache.head_size for kv_dim_tmp in omni_cache.head_size_ratio]
-        kv_dims_int = [kv_dim_tmp // sum(omni_cache.head_size_ratio) for kv_dim_tmp in kv_dims_scale]
-        kv_dims = ", ".join(map(str, kv_dims_int))
+        # kv_dims_scale = [kv_dim_tmp * omni_cache.head_size for kv_dim_tmp in omni_cache.head_size_ratio]
+        # kv_dims_int = [kv_dim_tmp // sum(omni_cache.head_size_ratio) for kv_dim_tmp in kv_dims_scale]
+        # kv_dims = ", ".join(map(str, kv_dims_int))
         if omni_cache.dp_local_rank == 0:
             self.block_len_dtype = block_len_dtype
             end_port = f"{ZMQ_BASE_PORT + omni_cache.dp_local_rank}"
