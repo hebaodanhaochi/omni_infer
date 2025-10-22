@@ -847,6 +847,13 @@ class DeepseekV3ForCausalLM(nn.Module):
         self.return_hidden_states = True
         self.max_num_token = vllm_config.scheduler_config.max_num_batched_tokens
 
+        is_ffn_die = False
+        if model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+            ffn_dies = get_ep_group().world_size - model_extra_config.parall_config.attn_dies
+            if get_ep_group().rank_in_group < ffn_dies:
+                is_ffn_die = True
+        self.is_ffn_die = is_ffn_die
+
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.model.get_input_embeddings(input_ids)
 
@@ -863,13 +870,8 @@ class DeepseekV3ForCausalLM(nn.Module):
     ) -> Optional[torch.Tensor]:
         hidden_states = self.model(input_ids, positions, kv_caches,
                                    attn_metadata, intermediate_tensors, self.max_num_token)
-        is_ffn_die = False
-        if model_extra_config.parall_config.enable_attn_ffn_disaggregation:
-            ffn_dies = get_ep_group().world_size - model_extra_config.parall_config.attn_dies
-            if get_ep_group().rank_in_group < ffn_dies:
-                is_ffn_die = True
-
-        if is_ffn_die:
+        
+        if self.is_ffn_die:
             logits = torch.zeros(size=(hidden_states.shape[0], 
                                     self.config.vocab_size), 
                                     dtype=hidden_states.dtype, 
