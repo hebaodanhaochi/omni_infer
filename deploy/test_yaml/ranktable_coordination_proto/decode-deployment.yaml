@@ -152,8 +152,8 @@ spec:
           EXTRA_ARGS="--max-num-batched-tokens 61440 --disable-log-requests --max-num-seqs 64"
           ADDITIONAL_CONFIG='{"graph_model_compile_config": {"level":1, "use_ge_graph_cached":true}, "decode_gear_list": [ 64 ]}'
 
-          # 选择本地 ranktable
           # 对于单 decode pod (DECODE_POD_NUM=1)，直接从 decode_config 目录选择
+          export DECODE_POD_NUM=1 # 对于单个 decode deployment
           LOCAL_RANKTABLE_FILE=($(ls "${RANKTABLE_SAVE_PATH}"/decode_config/local_*.json | tr '' ' ')) # 获取所有 decode local ranktable
 
           # 使用 Ansible 中的 GLOBAL_RANK_TABLE_FILE_PATH 和 RANK_TABLE_FILE_PATH
@@ -194,7 +194,7 @@ spec:
           export HCCL_INTRA_PCIE_ENABLE=0
           export ASCEND_LAUNCH_BLOCKING=0
           export PREFILL_POD_NUM=${PREFILL_POD_NUM}
-          export DECODE_POD_NUM=1 # 对于单个 decode deployment
+          
 
           export OMNI_USE_NPU_TOP_K_TOP_P_SAMPLE=true
           export GLOO_SOCKET_IFNAME=${SOCKET_IFNAME}
