@@ -215,7 +215,7 @@ spec:
 
           echo "Starting decode service with GLOBAL_RANK_TABLE_FILE_PATH=${GLOBAL_RANK_TABLE_FILE_PATH} and RANK_TABLE_FILE_PATH=$RANK_TABLE_FILE_PATH"
           cd /workspace/omniinfer/tools/scripts
-          python start_api_servers.py \
+          exec python start_api_servers.py \
             --num-servers 1 \
             --server-offset ${SERVER_OFFSET} \
             --num-dp ${DP} \
@@ -237,7 +237,8 @@ spec:
               "kv_rank": '"${PREFILL_POD_NUM}"',
               "engine_id": 0,
               "kv_parallel_size": '"${KV_PARALLEL_SIZE}"'
-            }'
+            }' \
+            --log-dir "${LOG_PATH}"
 
         env:
         - name: RANKTABLE_SAVE_PATH

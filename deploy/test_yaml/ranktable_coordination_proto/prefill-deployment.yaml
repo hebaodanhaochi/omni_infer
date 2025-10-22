@@ -194,7 +194,7 @@ spec:
 
           echo "Starting prefill service with GLOBAL_RANK_TABLE_FILE_PATH=$GLOBAL_RANK_TABLE_FILE_PATH and RANK_TABLE_FILE_PATH=$RANK_TABLE_FILE_PATH"
           cd /workspace/omniinfer/tools/scripts
-          python start_api_servers.py \
+          exec python start_api_servers.py \
             --num-servers 1 \
             --model-path ${MODEL_PATH} \
             --master-ip ${HOST_IP} \
@@ -213,7 +213,8 @@ spec:
               "kv_rank": '"${KV_RANK}"',
               "engine_id": '"${KV_RANK}"',
               "kv_parallel_size": '"${KV_PARALLEL_SIZE}"'
-            }' 
+            }'  \
+            --log-dir "${LOG_PATH}"
         env:
         - name: SHARED_PATH
           value: "/shared"
