@@ -187,7 +187,7 @@ spec:
         command: ["/bin/bash", "-c"]
         args:
         - |
-          set -ex
+          set -x
           echo "Starting global proxy setup..."
 
           # 1. 设置环境变量
@@ -201,7 +201,6 @@ spec:
           rpm -ql omni-proxy
           
           # 3. Run the global proxy script (对应 Ansible 中的 run_proxy_cmd)
-          # sleep infinity
           # 设置 Prefill 和 Decode API 服务器列表 (需要通过 K8s Service 或其他方式发现)
           # 这里使用占位符，实际部署时需要通过环境变量或配置注入
           if [ -z "$PREFILL_API_SERVER_LIST" ] || [ -z "$DECODE_API_SERVER_LIST" ]; then
@@ -210,7 +209,8 @@ spec:
           fi
 
           cd /workspace/omniinfer/tools/scripts
-          bash global_proxy.sh \
+          # 修改配置，启动nginx验证
+          bash -x global_proxy.sh \
             --listen-port "$PROXY_NODE_PORT" \
             --prefill-servers-list "$PREFILL_API_SERVER_LIST" \
             --decode-servers-list "$DECODE_API_SERVER_LIST" \
@@ -220,7 +220,12 @@ spec:
             --start-core-index ${PROXY_START_CORE_INDEX:-16} \
             --prefill-lb-sdk ${PREFILL_LB_SDK} \
             --decode-lb-sdk ${DECODE_LB_SDK}
+            
+          # 关闭上述nginx进程
+          bash -x global_proxy.sh --stop
 
+          # 启动 nginx 前台模式，替换当前 shell 进程，成为 PID 1
+          exec nginx -g "daemon off;" -c /usr/local/nginx/conf/nginx.conf
           echo "Global proxy service script finished."
         env:
         # --- Environment variables required by the script (与 Ansible 环境变量一致) ---
