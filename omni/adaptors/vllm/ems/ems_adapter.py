@@ -19,7 +19,7 @@ from .zmq_comm import ZmqComm, CommMethod, SocketType
 class EmsAdapter:
     _LOG_INTERVAL = 10
     
-    def __init__(self, vllm_config:VllmConfig):
+    def __init__(self, vllm_config: VllmConfig):
         self.block_size = vllm_config.cache_config.block_size
         self.is_mla = self._is_mla(vllm_config)
         logger.info(f"[EMS] init ems adapter, is_mla: {self.is_mla}, vllm config: {vllm_config}")
@@ -89,9 +89,9 @@ class EmsAdapter:
                     self.update_req_info(res)
 
     def update_req_info(self, data) -> None:
-        # data:{
+        # data: {
         #     "from_rank": int,
-        #     "timestamp": float, 
+        #     "timestamp": float,
         #     "item": List[Tuple[str, int]],
         # }
         # 主线程和子线程可能同时对self.req_info进行操作，需要上线程锁
@@ -115,7 +115,7 @@ class EmsAdapter:
                     }
     
     # 保留ZMQ通信关闭方法
-    def close_zmq_comm(self)  -> None:
+    def close_zmq_comm(self) -> None:
         self.stop_gr_thread = True
         time.sleep(1)
         self.zmq_comm.terminate()
@@ -152,9 +152,9 @@ class EmsAdapter:
 
         if not self._check_params(req_id, block_hashes, block_ids):
             self.load_futures[req_id] = (future, submit_time, num_computed_blocks)
-            return 
+            return
         
-        option = CcKvOption(write_rcache=EmsEnv.ems_enable_write_rcache, read_local_only= EmsEnv.ems_enable_read_local_only, timeout=EmsEnv.ems_timeout)
+        option = CcKvOption(write_rcache=EmsEnv.ems_enable_write_rcache, read_local_only=EmsEnv.ems_enable_read_local_only, timeout=EmsEnv.ems_timeout)
         offsets = self._cal_block_offsets(block_ids, self.block_size)
         slot_mapping = self._cal_block_slot_mapping(block_ids, self.block_size)
         try:
@@ -172,7 +172,7 @@ class EmsAdapter:
 
         if not self._check_params(req_id, block_hashes, block_ids):
             self.save_futures[req_id] = (future, submit_time)
-            return 
+            return
         
         option = CcKvOption(write_rcache=EmsEnv.ems_enable_write_rcache, read_local_only=EmsEnv.ems_enable_read_local_only, timeout=EmsEnv.ems_timeout)
         offsets = self._cal_block_offsets(block_ids, self.block_size)
@@ -205,7 +205,7 @@ class EmsAdapter:
                 self._process_exception(e)
                 logger.error(f"[EMS] req {req_id} async load result failed, error: {e}.")
             finally:
-                # 考虑apc开启场景， 计算总的computed tokens返回作为最终计算复用的token数量
+                # 考虑apc开启场景，计算总的computed tokens返回作为最终计算复用的token数量
                 num_total_computed_tokens = num_success_tokens + num_computed_blocks * self.block_size
                 finished_reqs.append((req_id, num_total_computed_tokens))
                 del self.load_futures[req_id]
@@ -218,7 +218,7 @@ class EmsAdapter:
     def update_finished_reqs(self, finished_reqs) -> List[Tuple[str, int]]:
         data = {
             "from_rank": self.rank,  # 本地rank id
-            "timestamp": time.perf_counter(),   # 数据发送时间
+            "timestamp": time.perf_counter(),  # 数据发送时间
             "item": finished_reqs,  # 本地finished_reqs结果
         }
 
@@ -286,14 +286,14 @@ class EmsAdapter:
     def _init_context_caching(self) -> "ContextCache_v1":
         tp_group = get_tp_group()
         pp_group = get_pp_group()
-        cc_config_v1 = CcConfig_v1(rank_id = tp_group.rank,
-                                   device_id = tp_group.local_rank,
-                                   model_id = EmsEnv.model_id,
-                                   tp_world_size = tp_group.world_size,
-                                   pp_world_size = pp_group.world_size,
-                                   rank_in_tp_group = tp_group.rank_in_group,
-                                   rank_in_pp_group = pp_group.rank_in_group,
-                                   llm_engine = EmsEnv.llm_engine)
+        cc_config_v1 = CcConfig_v1(rank_id=tp_group.rank,
+                                   device_id=tp_group.local_rank,
+                                   model_id=EmsEnv.model_id,
+                                   tp_world_size=tp_group.world_size,
+                                   pp_world_size=pp_group.world_size,
+                                   rank_in_tp_group=tp_group.rank_in_group,
+                                   rank_in_pp_group=pp_group.rank_in_group,
+                                   llm_engine=EmsEnv.llm_engine)
         if self.is_mla:
             cc_config_v1.kvcache_type = KVCacheType.MLA
         ems_config = EmsConfig(access_id=EmsEnv.access_id, access_key=EmsEnv.access_key, cc_config_v1=cc_config_v1)
@@ -330,14 +330,14 @@ class EmsAdapter:
     
     def _update_hit_info(self, num_hit_blocks: int, num_total_blocks: int) -> None:
         if self.rank != 0:
-            return 
+            return
         
         self.num_hit_blocks += num_hit_blocks
         self.num_total_blocks += num_total_blocks
     
     def _print_hit_info(self) -> None:
         if self.rank != 0:
-            return 
+            return
         
         cur_time = time.perf_counter()
         if cur_time - self.last_log_time < self._LOG_INTERVAL:
@@ -345,7 +345,7 @@ class EmsAdapter:
 
         self.last_log_time = cur_time
         hit_rate = self.num_hit_blocks / self.num_total_blocks * 100 if self.num_total_blocks != 0 else 0.0
-        logger.info(f"[EMS] ems cache hit rate: {hit_rate:.1f}%, num_hit_blocks: {self.num_hit_blocks},"
+        logger.info(f"[EMS] ems cache hit rate: {hit_rate:.1f}%, num_hit_blocks: {self.num_hit_blocks}, "
                     f"num_total_blocks: {self.num_total_blocks}.")
         
     def _process_exception(self, e):

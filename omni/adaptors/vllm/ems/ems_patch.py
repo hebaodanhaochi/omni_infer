@@ -16,7 +16,7 @@ def _update_waiting_for_remote_kv(self, request: Request) -> bool:
     }
 
     if finished_recving_kv_reqs:
-        logger.debug(f"[EMS] finished_recving_kv_reqs:{finished_recving_kv_reqs}.")
+        logger.debug(f"[EMS] finished_recving_kv_reqs: {finished_recving_kv_reqs}.")
     if request.request_id not in finished_recving_kv_reqs:
         return False
     
@@ -36,5 +36,5 @@ def _update_waiting_for_remote_kv(self, request: Request) -> bool:
     self.finished_recving_kv_req_ids.remove(finished_recving_kv_reqs[request.request_id][1])
     return True
 
-Scheduler.__update_waiting_for_remote_kv = _update_waiting_for_remote_kv
+Scheduler._update_waiting_for_remote_kv = _update_waiting_for_remote_kv
 print("++++++++++++++++++++++patch_ems++++++++++++++++++++++++++++")
