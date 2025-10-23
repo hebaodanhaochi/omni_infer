@@ -244,32 +244,40 @@ def _load_best_practice_config():
 
 
 def _get_best_practice_config(task_config):
-    config_map = _load_best_practice_config()
-
-    best_practice_model_config_path = config_map.get((task_config.model_type,
-        task_config.hardware_platform, task_config.quant_type, task_config.is_pd_disaggregation,
-        task_config.prefill_nodes_num,task_config.decode_nodes_num), None)
-    
-    task_info = f'{task_config.model_type}_{task_config.quant_type}_{task_config.hardware_platform}'
-    if best_practice_model_config_path:
-        if task_config.is_prefill_node:
-            best_practice_model_config_path = best_practice_model_config_path[0]
-        else:  
-            best_practice_model_config_path = best_practice_model_config_path[1]
-
-        best_practice_model_config_path = os.path.join(default_config_path, best_practice_model_config_path)
-
-        if not os.path.exists(best_practice_model_config_path):
-            raise RuntimeError(f"[ERROR] Task {task_info} requires configuration file {best_practice_model_config_path}, but not found.")
+    model_config_path = os.environ.get("MODEL_EXTRA_CFG_PATH", None)
+    if model_config_path:
+        if not os.path.exists(model_config_path):
+            raise RuntimeError(f"[ERROR] User define configuration file {model_config_path} not found.")
         else:
             logger.info(
-                f"The task about {task_info} load configuration file from {best_practice_model_config_path}")
-            config_data = _loader_configs_data(best_practice_model_config_path)
-
+                f"Load configuration file from {model_config_path}")
+            config_data = _loader_configs_data(model_config_path)
     else:
-        config_data = None
-        logger.info(
-            f"The task about {task_info} does not require configuration file, using default configuration.")
+        config_map = _load_best_practice_config()
+
+        best_practice_model_config_path = config_map.get((task_config.model_type,
+            task_config.hardware_platform, task_config.quant_type, task_config.is_pd_disaggregation,
+            task_config.prefill_nodes_num,task_config.decode_nodes_num), None)
+        
+        task_info = f'{task_config.model_type}_{task_config.quant_type}_{task_config.hardware_platform}'
+        if best_practice_model_config_path:
+            if task_config.is_prefill_node:
+                best_practice_model_config_path = best_practice_model_config_path[0]
+            else:  
+                best_practice_model_config_path = best_practice_model_config_path[1]
+
+            best_practice_model_config_path = os.path.join(default_config_path, best_practice_model_config_path)
+
+            if not os.path.exists(best_practice_model_config_path):
+                raise RuntimeError(f"[ERROR] Task {task_info} requires configuration file {best_practice_model_config_path}, but not found.")
+            else:
+                logger.info(
+                    f"The task about {task_info} load configuration file from {best_practice_model_config_path}")
+                config_data = _loader_configs_data(best_practice_model_config_path)
+        else:
+            config_data = None
+            logger.info(
+                f"The task about {task_info} does not require configuration file, using default configuration.")
     
     return config_data
 
