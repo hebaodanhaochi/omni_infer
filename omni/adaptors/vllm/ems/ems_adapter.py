@@ -22,7 +22,7 @@ class EmsAdapter:
     def __init__(self, vllm_config:VllmConfig):
         self.block_size = vllm_config.cache_config.block_size
         self.is_mla = self._is_mla(vllm_config)
-        logger.info(f"[EMS] init ems adapter, is_mla: {self.is_mla}, vllm_config: {vllm_config}")
+        logger.info(f"[EMS] init ems adapter, is_mla: {self.is_mla}, vllm config: {vllm_config}")
         self.context_caching = self._init_context_caching()
         self.status_checker = EmsStatusChecker()
         self.load_futures = {}
@@ -52,15 +52,15 @@ class EmsAdapter:
                         f"zmq_ip=\"{self.zmq_ip}\", zmq_port={self.used_port}).")
         elif self.comm_method == "ipc":
             self.comm_method = CommMethod.IPC
-            logger.info(f"(dp rank {self.local_dp_rank}) rank {self.rank} setup ZMQ communication with )"
+            logger.info(f"(dp rank {self.local_dp_rank}) rank {self.rank} setup ZMQ communication with "
                         f"(comm_method=\"{self.comm_method.name}\", socket_type=\"{self.socket_type.name}\"")
         else:
             self.comm_method = CommMethod.TCP
             logger.error(f"Undefined communication method: \"{self.comm_method}\", "
-                         f"use TCP insted.")
+                         f"use TCP instead.")
             logger.info(f"(dp rank {self.local_dp_rank}) rank {self.rank} setup ZMQ communication with "
                         f"(comm_method=\"{self.comm_method.name}\", socket_type=\"{self.socket_type.name}\", "
-                        f"zmq_ip=\"{self.zmq_ip}\", zmq_port={self.used_port}.) ")
+                        f"zmq_ip=\"{self.zmq_ip}\", zmq_port={self.used_port}).")
         
         self.zmq_comm = ZmqComm(
             ip=self.zmq_ip,
@@ -125,14 +125,14 @@ class EmsAdapter:
 
         for _, kv_caches_layer in kv_caches.items():
             num_kv = len(kv_caches_layer)
-            kv_caches_list:List[torch.Tensor] = [kv_caches_layer[idx] for idx in range(num_kv)]
-            kv_caches_list.append(kv_caches_list)
+            kv_tensor_list:List[torch.Tensor] = [kv_caches_layer[idx] for idx in range(num_kv)]
+            kv_caches_list.append(kv_tensor_list)
         
         try:
             self.context_caching.register_kvcache(kv_caches_list)
-            logger.info(f"[EMS] ems adapter register kv cahches success.")
+            logger.info(f"[EMS] ems adapter register kv caches success.")
         except EmsException as e:
-            logger.error(f"[EMS] ems adapter register kv cahches failed, error: {e}.")
+            logger.error(f"[EMS] ems adapter register kv caches failed, error: {e}.")
             # 初始化和注册失败，直接抛异常，由上层处理
             raise
 
@@ -143,8 +143,8 @@ class EmsAdapter:
         block_ids_np = np.array(block_ids)
         range_arr = np.arange(block_size)
         result_matrix = block_ids_np[:, np.newaxis] * block_size + range_arr
-        flattend_result = result_matrix.ravel()
-        return flattend_result.tolist()
+        flattened_result = result_matrix.ravel()
+        return flattened_result.tolist()
     
     def async_load(self, req_id:str, block_hashes: List[int], block_ids: List[int], num_computed_blocks: int) -> None:
         future = None
@@ -203,7 +203,7 @@ class EmsAdapter:
                     self._update_hit_info(result.success, result.total)
             except EmsException as e:
                 self._process_exception(e)
-                logger.error(f"[EMS] req {req_id} async load failed, error: {e}.")
+                logger.error(f"[EMS] req {req_id} async load result failed, error: {e}.")
             finally:
                 # 考虑apc开启场景， 计算总的compute tokens返回作为最终计算复用的token数量
                 num_total_computed_tokens = num_success_tokens + num_computed_blocks * self.block_size
@@ -217,9 +217,9 @@ class EmsAdapter:
 
     def update_finished_reqs(self, finished_reqs) -> List[Tuple[str, int]]:
         data = {
-            "from_rank": self.rank,
-            "timestamp": time.perf_counter(), 
-            "item": finished_reqs,
+            "from_rank": self.rank,  # 本地rank id
+            "timestamp": time.perf_counter(),   # 数据发送时间
+            "item": finished_reqs,  # 本地finished_reqs结果
         }
 
         if self.rank == 0:
@@ -248,7 +248,7 @@ class EmsAdapter:
     def get_finished_save_reqs(self) -> List[Tuple[str, int]]:
         finished_reqs = []
 
-        for req_id, (future, submit_time) in list(self.load_futures.items()):
+        for req_id, (future, submit_time) in list(self.save_futures.items()):
             if future and not self.context_caching.is_ready(future):
                 continue
 
@@ -261,7 +261,7 @@ class EmsAdapter:
                     num_success_tokens = result.success * self.block_size
             except EmsException as e:
                 self._process_exception(e)
-                logger.error(f"[EMS] req {req_id} async save failed, error: {e}.")
+                logger.error(f"[EMS] req {req_id} async save result failed, error: {e}.")
             finally:
                 finished_reqs.append((req_id, num_success_tokens))
                 del self.save_futures[req_id]
@@ -269,8 +269,8 @@ class EmsAdapter:
         return finished_reqs
     
     def sync_save_reqs(self) -> None:
-        for req_id, (future, submit_time) in list(self.load_futures.items()):
-            if future and not self.context_caching.is_ready(future):
+        for req_id, (future, submit_time) in self.save_futures.items():
+            if future is None:
                 continue
 
             try:
@@ -279,7 +279,7 @@ class EmsAdapter:
                             f"cost time: {round(time.perf_counter() - submit_time, 6)} s.")
             except EmsException as e:
                 self._process_exception(e)
-                logger.error(f"[EMS] req {req_id} async save failed, error: {e}.")
+                logger.error(f"[EMS] req {req_id} async save result failed, error: {e}.")
             
             self.save_futures.clear()
     
@@ -319,8 +319,8 @@ class EmsAdapter:
             return False
         
         if len(block_hashes) == 0 or len(block_hashes) != len(block_ids):
-            logger.error(f"[EMS] req {req_id} block_hashes or block_ids is invalid, "
-                         f"block_hashes len is {len(block_hashes)}, block ids len is {len(block_ids)}.")
+            logger.error(f"[EMS] req {req_id} block hashes or block ids is invalid, "
+                         f"block hashes len is {len(block_hashes)}, block ids len is {len(block_ids)}.")
             return False
         
         return True
@@ -375,7 +375,7 @@ class EmsStatusChecker:
                     logger.debug("EMS health status is ok.")
                 else:
                     logger.info("EMS health status is abnormal.")
-            except EmsException as e:
+            except Exception as e:
                 self._ems_ok = False
                 logger.exception(f"EMS health status exception, {e}")
     

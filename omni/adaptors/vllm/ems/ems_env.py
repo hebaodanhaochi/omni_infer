@@ -11,5 +11,5 @@ class EmsEnv:
     ems_timeout:int = int(os.environ.get("EMS_TIMEOUT", "5000"))
     ems_enable_write_rcache: bool = os.environ.get("EMS_ENABLE_WRITE_RCACHE", "1") == "1"
     ems_enable_read_local_only: bool = os.environ.get("EMS_ENABLE_READ_LOCAL_ONLY", "0") == "1"
-    ems_num_min_reuse_tokens: int = int(os.environ.get("EMS_NUM_MIN_REUSE_TOKEN", "3072"))
-    ems_num_min_load_blocks: int = os.environ.get("EMS_NUM_MIN_LOAD_BLOCKS", "1")
+    ems_num_min_reuse_tokens: int = int(os.environ.get("EMS_NUM_MIN_REUSE_TOKENS", "3072"))
+    ems_num_min_load_blocks: int = int(os.environ.get("EMS_NUM_MIN_LOAD_BLOCKS", "1"))
