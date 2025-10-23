@@ -19,9 +19,15 @@ servingEngineSpec:
     modelURL: "Qwen/QwQ-32B"  # HuggingFace 模型 id # 模型类型标识，用于匹配helm开箱即用最佳模型部署配置默认值
     role: "prefill"
     replicaCount: 1         # p/d分离，角色的实例数
-    requestCPU: 10
-    requestMemory: "50Gi"
-    requestNPU: 16          
+    resources:
+      limits:
+        cpu: "100"
+        memory: 200G
+        huawei.com/Ascend910: "16"
+      requests:
+        cpu: "100"
+        memory: 200G
+        huawei.com/Ascend910: "16" 
     pvcStorage: "50Gi"      # 给模型权重用的本地缓存盘
     pvcAccessMode: ["ReadWriteOnce"]
     vllmConfig:             # 透传给 vLLM 的启动参数
@@ -33,10 +39,19 @@ servingEngineSpec:
     modelURL: "Qwen/QwQ-32B"
     role: "decode"
     replicaCount: 1
+    resources:
+      limits:
+        cpu: "100"
+        memory: 200G
+        huawei.com/Ascend910: "16"
+      requests:
+        cpu: "100"
+        memory: 200G
+        huawei.com/Ascend910: "16" 
 
 routerSpec:
   enableRouter: true      # 是否启用路由，非单体部署启用
-  replicaCount: 1  # 路由的副本数
+  replicaCount: 1         # 路由的副本数
   servicePort: 80
   routingLogic: "disaggregated_prefill_omniinfer" # omniinfer的路由逻辑
   extraArgs: # 路由参数，如global proxy的LB SDK

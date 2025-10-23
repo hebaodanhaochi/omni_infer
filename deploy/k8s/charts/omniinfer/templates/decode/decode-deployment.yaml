@@ -312,14 +312,7 @@ spec:
         securityContext:
           privileged: true
         resources:
-          limits:
-            cpu: "100"
-            memory: 200G
-            huawei.com/Ascend910: "16"
-          requests:
-            cpu: "100"
-            memory: 200G
-            huawei.com/Ascend910: "16"
+          {{- include "omniinfer.resourcesByRole" (dict "role" "decode" "values" .Values) }}
 
       volumes:
       - name: shared-storage

@@ -33,6 +33,29 @@ Usage:
 {{- end -}}
 
 {{/*
+Return the resources configuration for a given role (e.g., "prefill" or "decode") from .Values.servingEngineSpec.modelSpec.
+Usage:
+  {{ include "omniinfer.resourcesByRole" (dict "role" "prefill" "values" .Values) }}
+*/}}
+{{- define "omniinfer.resourcesByRole" -}}
+{{- $role := .role -}}
+{{- $values := .values -}}
+{{- $resources := dict -}}
+{{- range $model := $values.servingEngineSpec.modelSpec -}}
+  {{- if eq $model.role $role -}}
+    {{- $resources = $model.resources -}}
+    {{- break -}} {{/* 取第一个匹配项 */}}
+  {{- end -}}
+{{- end -}}
+{{- if $resources -}}
+{{- toYaml $resources | nindent 10 -}}
+{{- else -}}
+{{- /* 如果没有找到匹配的role，返回空字典 */ -}}
+{{- toYaml (dict) | nindent 10 -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Create a default fully qualified app name.
 We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
 If release name contains chart name it will be used as a full name.
