@@ -1,5 +1,5 @@
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index b0a6841f3..440b2c477 100644
+index b0a6841f3..123db2b75 100644
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
 @@ -925,6 +925,17 @@ class Scheduler(SchedulerInterface):
@@ -9,12 +9,12 @@ index b0a6841f3..440b2c477 100644
 +            # Guided Decoding Adaptation starts
 +            # Since Omni MTP requires spec_token_ids's length to be constant and
 +            # validate_tokens might truncate spec_token_ids, we have to calculate
-+            # the length of spec_token_ids in each step and pad it to original length
-+            if self.vllm_config.speculative_config is not None:
++            # the length of it in each step and pad it to the original length
++            if self.vllm_config.speculative_config is not None and request.sampling_params.guided_decoding is not None:
 +                request.padding_len = self.vllm_config.speculative_config.num_speculative_tokens \
 +                                      - len(request.spec_token_ids)
-+            if request.padding_len > 0:
-+                request.spec_token_ids.extend([0] * request.padding_len)
++                if request.padding_len > 0:
++                    request.spec_token_ids.extend([0] * request.padding_len)
 +            # Guided Decoding Adaptation ends
 +
              # Get prompt logprobs for this request.
