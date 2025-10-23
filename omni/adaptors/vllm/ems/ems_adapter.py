@@ -243,7 +243,7 @@ class EmsAdapter:
             except Exception as e:
                 logger.error(f"(dp rank {self.local_dp_rank}) [ZMQ] (rank {self.rank}) "
                              f"socket.send_pyobj() failed, error: {e}.")
-                return finished_reqs
+            return finished_reqs
     
     def get_finished_save_reqs(self) -> List[Tuple[str, int]]:
         finished_reqs = []
@@ -281,7 +281,7 @@ class EmsAdapter:
                 self._process_exception(e)
                 logger.error(f"[EMS] req {req_id} async save result failed, error: {e}.")
             
-            self.save_futures.clear()
+        self.save_futures.clear()
     
     def _init_context_caching(self) -> "ContextCache_v1":
         tp_group = get_tp_group()
@@ -303,7 +303,7 @@ class EmsAdapter:
             Ems.init(ems_config)
             context_caching = Ems.get_cc()
         except EmsException as e:
-            logger.error(f"[EMS] init ems failed, error: {e}. ")
+            logger.error(f"[EMS] init ems failed, error: {e}.")
             # 初始化和注册失败，直接抛异常，由上层处理
             raise
 

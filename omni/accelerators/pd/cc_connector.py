@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Optional, Tuple, List
 
-import llm_datadist  # type:ignore
+import llm_datadist  # type: ignore
 import torch
 from vllm.attention.backends.abstract import AttentionMetadata
 from vllm.config import VllmConfig
@@ -43,7 +43,7 @@ class CcConnectorMetadata(KVConnectorMetadata):
 
 
 class CcConnector(KVConnectorBase_V1):
-    def __init__(self, vllm_config:VllmConfig, role:KVConnectorRole):
+    def __init__(self, vllm_config: VllmConfig, role: KVConnectorRole):
         if role == KVConnectorRole.SCHEDULER:
             self.connector_scheduler = CcConnectorScheduler(vllm_config)
             self.connector_worker = None
@@ -114,7 +114,7 @@ class CcConnectorScheduler:
             return 0, False
         
         block_hashes = self._cal_block_hashes(request.prompt_token_ids, self.block_size)[
-            num_computed_blocks: num_total_blocks]
+            num_computed_blocks:num_total_blocks]
         req_meta = CcReqMeta(req_id=request.request_id,
                              num_computed_blocks=num_computed_blocks,
                              num_total_blocks=num_total_blocks,
@@ -168,14 +168,14 @@ class CcConnectorScheduler:
                 continue
 
             block_hashes = self._cal_block_hashes(new_req.prompt_token_ids, self.block_size)[
-                           num_computed_blocks: num_total_blocks]
+                           num_computed_blocks:num_total_blocks]
             block_ids = new_req.block_ids[0][num_computed_blocks:num_total_blocks]
             req_meta = CcReqMeta(req_id=new_req.req_id,
-                             num_computed_blocks=num_computed_blocks,
-                             num_total_blocks=num_total_blocks,
-                             block_hashes=block_hashes,
-                             block_ids=block_ids,
-                             operation=OperationType.Save)
+                                 num_computed_blocks=num_computed_blocks,
+                                 num_total_blocks=num_total_blocks,
+                                 block_hashes=block_hashes,
+                                 block_ids=block_ids,
+                                 operation=OperationType.Save)
             logger.debug(f"req {new_req.req_id} need save, meta: {req_meta}.")
             connector_meta.add_requests(req_meta)
         
@@ -215,7 +215,7 @@ class CcConnectorScheduler:
 
         for block_id in range(num_blocks):
             block_hash = self._cal_block_hash(token_ids[block_id * block_size:(block_id + 1) * block_size],
-                                                prev_block_hash)
+                                              prev_block_hash)
             result.append(block_hash)
             prev_block_hash = block_hash
 
