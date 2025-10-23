@@ -100,6 +100,19 @@ Usage:
 {{- $servicePort -}}
 {{- end -}}
 
+{{- define "omniinfer.modelPathByRole" -}}
+{{- $role := .role -}}
+{{- $values := .values -}}
+{{- $modelPath := "" -}}
+{{- range $model := $values.servingEngineSpec.modelSpec -}}
+  {{- if eq $model.role $role -}}
+    {{- $modelPath = $model.modelPath -}}
+    {{- break -}}
+  {{- end -}}
+{{- end -}}
+{{- $modelPath -}}
+{{- end -}}
+
 {{- define "omniinfer.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

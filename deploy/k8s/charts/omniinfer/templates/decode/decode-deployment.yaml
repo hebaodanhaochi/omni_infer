@@ -247,9 +247,9 @@ spec:
         - name: SHARED_PATH
           value: "/shared"
         - name: LOG_PATH
-          value: "/data/log_path"
+          value: {{ .Values.mount.log.path | quote }}
         - name: MODEL_PATH
-          value: "/data/models/QwQ-32B"
+          value: {{ include "omniinfer.modelPathByRole" (dict "role" "decode" "values" .Values) | quote}}
         - name: MODEL_LEN_MAX_DECODE
           value: "62144"
         # --- 需要根据实际部署情况设置的环境变量 ---
@@ -319,7 +319,7 @@ spec:
         emptyDir: {}
       - name: data-volume # 模型、日志等存储
         hostPath: # 或者使用 PVC
-          path: /data
+          path: {{ .Values.mount.data.hostPath }}
           type: DirectoryOrCreate
       # 挂载必要的系统路径
       - name: device-davinci-manager

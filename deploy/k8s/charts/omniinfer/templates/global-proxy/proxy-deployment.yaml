@@ -237,7 +237,7 @@ spec:
         - name: SHARED_PATH
           value: "/shared"
         - name: LOG_PATH
-          value: "/data/log_path"
+          value: {{ .Values.mount.log.path | quote }}
         # Proxy configuration
         - name: PROXY_NODE_PORT
           value: {{ .Values.routerSpec.proxyPort | quote }}
@@ -266,7 +266,7 @@ spec:
         - name: proxy-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: log-storage # 挂载日志路径
-          mountPath: /data/log_path
+          mountPath: {{ .Values.mount.log.path | quote }}
       volumes:
       - name: shared-storage
         persistentVolumeClaim:
@@ -302,13 +302,7 @@ spec:
       # Mount for logs (example using hostPath; adapt as needed)
       - name: log-storage
         hostPath: # Or use PVC
-          path: /data/log_path # Path on the host
+          path: {{ .Values.mount.log.path }} # Path on the host
           type: DirectoryOrCreate
-      # Mount for models (example using hostPath; adapt as needed)
-      # - name: model-storage
-      #   hostPath: # Or use PVC
-      #     path: /data/models # Path on the host
-      #     type: DirectoryOrCreate
-      # Mount workspace for ranktable and logs
       - name: proxy-workspace
         emptyDir: {} # 或者使用 PVC 以持久化 ranktable

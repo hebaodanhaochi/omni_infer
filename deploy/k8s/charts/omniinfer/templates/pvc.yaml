@@ -9,8 +9,8 @@ spec:
   accessModes: {{ .Values.nfs.pvcAccessMode }}
   persistentVolumeReclaimPolicy: Retain
   nfs:
-    server: 7.150.8.27
-    path: /data/shared
+    server: {{ .Values.nfs.server }}
+    path: {{ .Values.nfs.path }}
     readOnly: false
 
 ---

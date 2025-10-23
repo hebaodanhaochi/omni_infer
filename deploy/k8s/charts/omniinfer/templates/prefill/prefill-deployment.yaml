@@ -242,9 +242,9 @@ spec:
         - name: RANKTABLE_SAVE_PATH
           value: "/tmp/ranktable_save_path"
         - name: LOG_PATH
-          value: "/data/log_path"
+          value: {{ .Values.mount.log.path | quote }}
         - name: MODEL_PATH
-          value: "/data/models/QwQ-32B"
+          value: {{ include "omniinfer.modelPathByRole" (dict "role" "prefill" "values" .Values) | quote}}
         - name: MODEL_LEN_MAX_PREFILL
           value: "62144"
         - name: PREFILL_SERVER_LIST
@@ -313,7 +313,7 @@ spec:
         emptyDir: {} # 或者使用一个持久卷，如果需要跨重启访问
       - name: data-volume # 模型、日志等存储
         hostPath: # 或者使用 PVC
-          path: /data
+          path: {{ .Values.mount.data.hostPath }}
           type: DirectoryOrCreate
       # 挂载必要的系统路径
       - name: device-davinci-manager
