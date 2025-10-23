@@ -9,7 +9,7 @@
           ASCEND_OPP_PATH: /usr/local/Ascend/latest/opp
           ASCEND_TOOLKIT_HOME: /usr/local/Ascend/latest
           ASCEND_GLOBAL_LOG_LEVEL: 3
-          CODE_PATH: /workspace/omniinfer
+          CODE_PATH: /home/omniinfer
           DECODE_POD_NUM: 1
           DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
           GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -91,7 +91,7 @@
           ASCEND_RT_VISIBLE_DEVICES: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
           ASCEND_TOOLKIT_HOME: /usr/local/Ascend/latest
           AUTO_USE_UC_MEMORY: 1
-          CODE_PATH: /workspace/omniinfer
+          CODE_PATH: /home/omniinfer
           DECODE_POD_NUM: 1
           GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
           GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -162,7 +162,7 @@
       C:
         env:
           LOG_PATH: "/tmp/omni_logs"
-          CODE_PATH: "/workspace/omniinfer"
+          CODE_PATH: "/home/omniinfer"
           API_PORT: 7000
           ROLE: "proxy"
         args:

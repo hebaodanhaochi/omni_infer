@@ -534,7 +534,7 @@ def omni_cli_start(
         start_server_cmd = f"""
 # Exec the command
 cd {_double_quotes(code_path)}/tools/scripts
-if [[ -e "/usr/local/Ascend/ascend-toolkit" ]]; then python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json; else python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json; fi 
+if [[ -e "/usr/local/Ascend/ascend-toolkit" ]]; then python /home/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json; else python /home/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json; fi 
 echo "cd {_double_quotes(code_path)}/tools/scripts" >> {log_path}/omni_cli.log
 {python_bin} {entry_py} {args_line} >> {log_path}/omni_cli.log 2>&1 &
 echo "{python_bin} {entry_py} {args_line} >> {log_path}/omni_cli.log 2>&1 &" >> {log_path}/omni_cli.log
@@ -811,8 +811,8 @@ show_spinner() {
             # Handle docker cp for all hosts that need it
             container_name = host_vars.get("container_name", "")
             if container_name:
-                tf.write(f"echo \"{INFO} Docker cp code to container on {host}, from {code_path}/omniinfer to {container_name}:/workspace/\"\n")
-                tf.write(f"{ssh_prefix} {host_addr} \"docker cp {code_path}/omniinfer {container_name}:/workspace/\" >/dev/null 2>&1\n")
+                tf.write(f"echo \"{INFO} Docker cp code to container on {host}, from {code_path}/omniinfer to {container_name}:/home/\"\n")
+                tf.write(f"{ssh_prefix} {host_addr} \"docker cp {code_path}/omniinfer {container_name}:/home/\" >/dev/null 2>&1\n")
                 tf.write(f"echo \"{INFO} Container copy completed\"\n\n")
             else:
                 tf.write(f"echo \"{WARNING} Missing container_name for host {host}\"\n\n")
@@ -888,8 +888,8 @@ def install_code(
         sed -i s#https://pypi.tuna.tsinghua.edu.cn/simple#https://mirrors.tools.huawei.com/pypi/simple#g /root/.config/pip/pip.conf
         sed -i s#pypi.tuna.tsinghua.cn#mirrors.tools.huawei.com#g /root/.config/pip/pip.conf
         pip install setuptools_scm
-        cd /workspace/omniinfer/infer_engines
-        git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm
+        cd /home/omniinfer/infer_engines
+        git config --global --add safe.directory /home/omniinfer/infer_engines/vllm
         bash bash_install_code.sh
         pip uninstall vllm -y
         pip uninstall omni_infer -y
@@ -1015,7 +1015,7 @@ def get_default_deploy_path(current_cmd):
 
             print(f"{INFO} Created default inventory file at: {deploy_path}")
         else:
-            raise FileNotFoundError("server_profiles.yml not found, please confirm the workspace or reinitialize using add_node")
+            raise FileNotFoundError("server_profiles.yml not found, please confirm the home or reinitialize using add_node")
     # Save as absolute path
     deploy_path = deploy_path.resolve()
     return deploy_path

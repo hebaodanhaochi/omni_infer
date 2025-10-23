@@ -21,7 +21,7 @@ pip install omni_cli-0.4.0-py3-none-any.whl --force-reinstall --no-build-isolati
 
 ## 快速开始
 
-omni_cli 会在命令执行路径创建配置文件，并依赖该配置文件。不同用户、模型请在不同路径下执行。add_node第一次执行时会创建该配置文件。以下内容以deepseek 1p1d 三机部署为例，使用镜像容器中已经安装的omniinfer和vllm，依赖于容器中/workspace/omniinfer的拉起脚本。
+omni_cli 会在命令执行路径创建配置文件，并依赖该配置文件。不同用户、模型请在不同路径下执行。add_node第一次执行时会创建该配置文件。以下内容以deepseek 1p1d 三机部署为例，使用镜像容器中已经安装的omniinfer和vllm，依赖于容器中/home/omniinfer的拉起脚本。
 
 1. 添加节点
 
@@ -305,7 +305,7 @@ omni_cli 会在命令执行路径创建配置文件，并依赖该配置文件�
 
 3. omni_cli install_code
 
-    功能：执行安装流程，将容器中/workspace/omniinfer代码采用editable模式安装，替换容器中自带omni_infer和vllm。对于同一个容器，只需执行一次，后续仅同步代码 sync_code 即可
+    功能：执行安装流程，将容器中/home/omniinfer代码采用editable模式安装，替换容器中自带omni_infer和vllm。对于同一个容器，只需执行一次，后续仅同步代码 sync_code 即可
 
     参数说明：
 
@@ -323,7 +323,7 @@ omni_cli 会在命令执行路径创建配置文件，并依赖该配置文件�
 
 4. omni_cli sync_code --code_path
 
-    功能：将指定路径源代码同步到所有节点对应的容器中的/workspace/omniinfer。
+    功能：将指定路径源代码同步到所有节点对应的容器中的/home/omniinfer。
 
     参数说明：
 

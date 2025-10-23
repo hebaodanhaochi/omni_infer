@@ -81,7 +81,7 @@
       export ASCEND_GLOBAL_LOG_LEVEL=3
       prefill_server_list=$(echo "$PREFILL_SERVER_LIST" | awk '$1=$1' | tr -d ',')
       KV_PARALLEL_SIZE=$((PREFILL_POD_NUM + 1))
-      MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_prefill.json"
+      MODEL_EXTRA_CFG_PATH="/home/omniinfer/tests/test_config/test_config_prefill.json"
       EXTRA_ARGS='--max-num-batched-tokens 30000 --enforce-eager --enable-expert-parallel --disable-log-requests --max-num-seqs 16 --no-enable-prefix-caching'
       GPU_UTIL=0.92
       VLLM_ENABLE_MC2=1
@@ -94,13 +94,13 @@
       # install omni_placement
       pip uninstall omni_placement -y
 
-      cd /workspace/omniinfer/tools/scripts
+      cd /home/omniinfer/tools/scripts
       
       export MOONCAKE_CONFIG_PATH=$MOONCAKE_CONFIG_PATH
       export LMCACHE_CONFIG_FILE=$LMCACHE_MOONCAKE_CONFIG_PATH
       kv_role="kv_both"
 
-      bash /workspace/omniinfer/tools/scripts/pd_run.sh \
+      bash /home/omniinfer/tools/scripts/pd_run.sh \
         --local-decode-server-ip-list "$SERVER_IP_LIST" \
         --global-decode-server-ip-list "$SERVER_IP_LIST" \
         --prefill-pod-num ${PREFILL_POD_NUM} \
@@ -145,7 +145,7 @@
           [{{ key }}]={{ value }}{% if not loop.last %} {% endif %}
           {% endfor %}
       )
-      MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_decode.json"
+      MODEL_EXTRA_CFG_PATH="/home/omniinfer/tests/test_config/test_config_decode.json"
       EXTRA_ARGS='--enable-expert-parallel --disable-log-requests --max-num-seqs 32 --no-enable-prefix-caching'
       GPU_UTIL=0.92
       ADDITIONAL_CONFIG='{"graph_model_compile_config": {"level":1}}'
@@ -159,14 +159,14 @@
       # install omni_placement
       pip uninstall omni_placement -y
       
-      python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json
+      python /home/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json
 
-      cd /workspace/omniinfer/tools/scripts
+      cd /home/omniinfer/tools/scripts
 
       export MOONCAKE_CONFIG_PATH=$MOONCAKE_CONFIG_PATH
       export LMCACHE_CONFIG_FILE=$LMCACHE_MOONCAKE_CONFIG_PATH
 
-      bash /workspace/omniinfer/tools/scripts/pd_run.sh \
+      bash /home/omniinfer/tools/scripts/pd_run.sh \
         --local-decode-server-ip-list "$DECODE_SERVER_IP_LIST_BY_GROUP" \
         --global-decode-server-ip-list "$DECODE_SERVER_IP_LIST_BY_GROUP" \
         --prefill-pod-num ${PREFILL_POD_NUM} \
@@ -221,7 +221,7 @@
         done
       done
 
-      cd /workspace/omniinfer/tools/scripts
+      cd /home/omniinfer/tools/scripts
       bash global_proxy.sh \
         --listen-port "$PROXY_NODE_PORT" \
         --prefill-servers-list "$prefill_result" \
@@ -340,25 +340,25 @@
       -d $DOCKER_NAME_C
       /bin/bash -c $SCRIPTS_PATH/run_proxy_server.sh
 
-    docker_cp_prefill_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_P:/workspace/"
-    docker_cp_decode_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_D:/workspace/"
+    docker_cp_prefill_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_P:/home/"
+    docker_cp_decode_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_D:/home/"
     docker_cp_proxy_code_cmd: >
-      [ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_C:/workspace/;}
+      [ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_C:/home/;}
     docker_update_proxy_code_cmd: >
       {{ docker_exec_cmd }}
       -e KV_CONNECTOR=$KV_CONNECTOR
       $DOCKER_NAME_C
-      /bin/bash -c '[ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { source ~/.bashrc && cd /workspace/omniinfer/omni/adaptors/lmcache/script && bash install.sh &> ${LOG_PATH}/install.log;}'
+      /bin/bash -c '[ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { source ~/.bashrc && cd /home/omniinfer/omni/adaptors/lmcache/script && bash install.sh &> ${LOG_PATH}/install.log;}'
     docker_update_prefill_code_cmd: >
       {{ docker_exec_cmd }}
       -e KV_CONNECTOR=$KV_CONNECTOR
       $DOCKER_NAME_P
-      /bin/bash -c '. ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps --no-build-isolation && cd ../../ && pip install -e . --no-deps --no-build-isolation && pip uninstall numpy -y && pip install numpy==1.26 --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}/pip.log && [ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { source ~/.bashrc && cd /workspace/omniinfer/omni/adaptors/lmcache/script && bash install.sh &> ${LOG_PATH}/install.log;}'
+      /bin/bash -c '. ~/.bashrc && cd /home/omniinfer/infer_engines && git config --global --add safe.directory /home/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps --no-build-isolation && cd ../../ && pip install -e . --no-deps --no-build-isolation && pip uninstall numpy -y && pip install numpy==1.26 --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}/pip.log && [ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { source ~/.bashrc && cd /home/omniinfer/omni/adaptors/lmcache/script && bash install.sh &> ${LOG_PATH}/install.log;}'
     docker_update_decode_code_cmd: >
       {{ docker_exec_cmd }}
       -e KV_CONNECTOR=$KV_CONNECTOR
       $DOCKER_NAME_D
-      /bin/bash -c '. ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps --no-build-isolation && cd ../../ && pip install -e . --no-deps --no-build-isolation && pip uninstall numpy -y && pip install numpy==1.26 --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}/pip.log && [ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { source ~/.bashrc && cd /workspace/omniinfer/omni/adaptors/lmcache/script && bash install.sh &> ${LOG_PATH}/install.log;}'
+      /bin/bash -c '. ~/.bashrc && cd /home/omniinfer/infer_engines && git config --global --add safe.directory /home/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps --no-build-isolation && cd ../../ && pip install -e . --no-deps --no-build-isolation && pip uninstall numpy -y && pip install numpy==1.26 --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}/pip.log && [ "${KV_CONNECTOR}" != "LMCacheConnectorV1" ] || { source ~/.bashrc && cd /home/omniinfer/omni/adaptors/lmcache/script && bash install.sh &> ${LOG_PATH}/install.log;}'
     docker_start_etcd_cmd: >
       {{ docker_exec_cmd }}
       -e KV_CONNECTOR=$KV_CONNECTOR
@@ -1284,20 +1284,20 @@
 
         - name: Ensure bind_cpu.sh is executable in the container
           ansible.builtin.shell:
-            cmd: docker exec $DOCKER_NAME_P chmod +x /workspace/omniinfer/tools/scripts/bind_cpu.sh
+            cmd: docker exec $DOCKER_NAME_P chmod +x /home/omniinfer/tools/scripts/bind_cpu.sh
           environment:
             DOCKER_NAME_P: "{{ ACTUAL_DOCKER_NAME_P }}"
           when: "existing_containers.stdout == '' and 'P' in group_names"
 
         - name: Ensure bind_cpu.sh is executable in the container
           ansible.builtin.shell:
-            cmd: docker exec $DOCKER_NAME_D chmod +x /workspace/omniinfer/tools/scripts/bind_cpu.sh
+            cmd: docker exec $DOCKER_NAME_D chmod +x /home/omniinfer/tools/scripts/bind_cpu.sh
           environment:
             DOCKER_NAME_D: "{{ ACTUAL_DOCKER_NAME_D }}"
           when: "existing_containers.stdout == '' and 'D' in group_names"
         
         - name: Prefill cpu_pin
-          command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c /workspace/omniinfer/tools/scripts/bind_cpu.sh"
+          command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c /home/omniinfer/tools/scripts/bind_cpu.sh"
           environment:
             DOCKER_NAME_P: "{{ ACTUAL_DOCKER_NAME_P }}"
             SCRIPTS_PATH: "{{ ansible_env.SCRIPTS_PATH }}"
@@ -1308,7 +1308,7 @@
             - "proc_bind_enabled | default(false)"
         
         - name: Decode cpu_pin
-          command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c /workspace/omniinfer/tools/scripts/bind_cpu.sh"
+          command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c /home/omniinfer/tools/scripts/bind_cpu.sh"
           environment:
             DOCKER_NAME_D: "{{ ACTUAL_DOCKER_NAME_D }}"
             SCRIPTS_PATH: "{{ ansible_env.SCRIPTS_PATH }}"
@@ -1351,7 +1351,7 @@
     
     - name: Ensure bind_cpu.sh is executable in the container
       ansible.builtin.shell:
-        cmd: docker exec $DOCKER_NAME_P chmod +x /workspace/omniinfer/tools/scripts/bind_cpu.sh
+        cmd: docker exec $DOCKER_NAME_P chmod +x /home/omniinfer/tools/scripts/bind_cpu.sh
       environment:
         DOCKER_NAME_P: "{{ ACTUAL_DOCKER_NAME_P }}"
       when: "'P' in group_names"
@@ -1363,7 +1363,7 @@
 
     - name: Ensure bind_cpu.sh is executable in the container
       ansible.builtin.shell:
-        cmd: docker exec $DOCKER_NAME_D chmod +x /workspace/omniinfer/tools/scripts/bind_cpu.sh
+        cmd: docker exec $DOCKER_NAME_D chmod +x /home/omniinfer/tools/scripts/bind_cpu.sh
       environment:
         DOCKER_NAME_D: "{{ ACTUAL_DOCKER_NAME_D }}"
       when: "'D' in group_names"
@@ -1374,7 +1374,7 @@
         - delete_node
     
     - name: Prefill cpu_pin
-      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c /workspace/omniinfer/tools/scripts/bind_cpu.sh"
+      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c /home/omniinfer/tools/scripts/bind_cpu.sh"
       environment:
         DOCKER_NAME_P: "{{ ACTUAL_DOCKER_NAME_P }}"
         SCRIPTS_PATH: "{{ ansible_env.SCRIPTS_PATH }}"
@@ -1390,7 +1390,7 @@
         - delete_node
     
     - name: Decode cpu_pin
-      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c /workspace/omniinfer/tools/scripts/bind_cpu.sh"
+      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c /home/omniinfer/tools/scripts/bind_cpu.sh"
       environment:
         DOCKER_NAME_D: "{{ ACTUAL_DOCKER_NAME_D }}"
         SCRIPTS_PATH: "{{ ansible_env.SCRIPTS_PATH }}"

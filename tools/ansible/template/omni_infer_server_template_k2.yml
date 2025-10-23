@@ -84,7 +84,7 @@
 
       rm -rf ${PREFILL_RANKTABLE_SAVE_PATH}
       mkdir -p ${PREFILL_RANKTABLE_SAVE_PATH}
-      python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py --mode gen --prefill-server-list "${PREFILL_SERVER_LIST}" --api-server --save-dir ${PREFILL_RANKTABLE_SAVE_PATH}
+      python /home/omniinfer/tools/scripts/pd_ranktable_tools.py --mode gen --prefill-server-list "${PREFILL_SERVER_LIST}" --api-server --save-dir ${PREFILL_RANKTABLE_SAVE_PATH}
 
     generate_decode_ranktable_cmd: |
       #!/bin/bash
@@ -93,7 +93,7 @@
 
       rm -rf ${DECODE_RANKTABLE_SAVE_PATH}
       mkdir -p ${DECODE_RANKTABLE_SAVE_PATH}
-      python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py --mode gen --decode-server-list ${DECODE_SERVER_LIST} --save-dir ${DECODE_RANKTABLE_SAVE_PATH}
+      python /home/omniinfer/tools/scripts/pd_ranktable_tools.py --mode gen --decode-server-list ${DECODE_SERVER_LIST} --save-dir ${DECODE_RANKTABLE_SAVE_PATH}
 
     generate_global_ranktable_cmd: |
       #!/bin/bash
@@ -129,7 +129,7 @@
         mkdir -p "${RANKTABLE_SAVE_PATH}/global/collect_files_p/${ip_address}"
 
         if [ "$comma_count" -ge 1 ]; then
-          python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+          python /home/omniinfer/tools/scripts/pd_ranktable_tools.py \
           --mode merge-local \
           --local-ranktable-list ${part} \
           --save-dir ${RANKTABLE_SAVE_PATH}/global/collect_files_p/${ip_address}
@@ -152,7 +152,7 @@
       api_server_files=$(ls collect_files_p/api/*.json | head -1)
 
       if [ $DECODE_POD_NUM -gt 1 ]; then
-        python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+        python /home/omniinfer/tools/scripts/pd_ranktable_tools.py \
         --mode merge-local \
         --local-ranktable-list ${decode_ranktable_list} \
         --save-dir ${RANKTABLE_SAVE_PATH}/global/collect_files_d
@@ -162,7 +162,7 @@
         decode_local_ranktable_merge="${decode_ranktable_list}"
       fi
 
-      python /workspace/omniinfer/tools/scripts/pd_ranktable_tools.py \
+      python /home/omniinfer/tools/scripts/pd_ranktable_tools.py \
         --mode merge-all \
         --api-server-list ${api_server_files} \
         --prefill-server-list ${prefill_local_ranktable_merge} \
@@ -180,7 +180,7 @@
       export CPU_AFFINITY_CONF=2
       prefill_server_list=$(echo "$PREFILL_SERVER_LIST" | awk '$1=$1' | tr -d ',')
       KV_PARALLEL_SIZE=$((PREFILL_POD_NUM + 1))
-      MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_prefill_k2.json"
+      MODEL_EXTRA_CFG_PATH="/home/omniinfer/tests/test_config/test_config_prefill_k2.json"
       EXTRA_ARGS='--max-num-batched-tokens 65600 --enforce-eager --enable-expert-parallel --disable-log-requests --max-num-seqs 32 --no-enable-prefix-caching'
       GPU_UTIL=0.85
       ADDITIONAL_CONFIG='{"enable_omni_attn": false, "omni_attn_config": {"sink": 2, "recent": 6, "beta": 0.4}, "multi_rank_pull_kv": false,"enable_omni_placement":true,"omni_placement_config":{"pattern_path":"","max_moe_layer_num":60,"enable_dynamic":true,"max_redundant_per_expert":1,"max_redundant_per_rank":0,"enable_rank_round_robin":false,"enable_dump":true,"dump_dir":"/home/profiling/dump_data"}}'
@@ -210,8 +210,8 @@
       # install omni_placement
       pip uninstall omni_placement -y
 
-      cd /workspace/omniinfer/tools/scripts
-      PROFILING_NAMELIST=/workspace/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
+      cd /home/omniinfer/tools/scripts
+      PROFILING_NAMELIST=/home/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml bash /home/omniinfer/tools/scripts/pd_run.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \
         --local-decode-server-ip-list "$SERVER_IP_LIST" \
@@ -264,7 +264,7 @@
           [{{ key }}]={{ value }}{% if not loop.last %} {% endif %}
           {% endfor %}
       )
-      MODEL_EXTRA_CFG_PATH="/workspace/omniinfer/tests/test_config/test_config_decode_k2.json"
+      MODEL_EXTRA_CFG_PATH="/home/omniinfer/tests/test_config/test_config_decode_k2.json"
       EXTRA_ARGS='--enable-expert-parallel --disable-log-requests --max-num-seqs 45 --no-enable-prefix-caching --preemption-mode swap'
       GPU_UTIL=0.85
       ADDITIONAL_CONFIG='{"graph_model_compile_config": {"level":1, "use_ge_graph_cached":true}, "enable_omni_attn": false, "omni_attn_config": {"sink": 2, "recent": 6, "beta": 0.4}, "multi_rank_pull_kv": false,"enable_omni_placement":true,"omni_placement_config":{"pattern_path":"","max_moe_layer_num":60,"enable_dynamic":true,"max_redundant_per_expert":10,"max_redundant_per_rank":1,"enable_rank_round_robin":true,"enable_dump":true,"dump_dir":"/home/profiling/dump_data"}}'
@@ -279,13 +279,13 @@
       pip uninstall omni_placement -y
 
       if [[ -e "/usr/local/Ascend/ascend-toolkit" ]]; then
-        python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json
+        python /home/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json
       else
-        python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json
+        python /home/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json
       fi
 
-      cd /workspace/omniinfer/tools/scripts
-      PROFILING_NAMELIST=/workspace/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml bash /workspace/omniinfer/tools/scripts/pd_run.sh \
+      cd /home/omniinfer/tools/scripts
+      PROFILING_NAMELIST=/home/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml bash /home/omniinfer/tools/scripts/pd_run.sh \
         --global-rank-table-path "${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json" \
         --rank-table-path ${LOCAL_RANKTABLE_FLIE} \
         --local-decode-server-ip-list "$SERVER_IP_LIST" \
@@ -341,7 +341,7 @@
         done
       done
 
-      cd /workspace/omniinfer/tools/scripts
+      cd /home/omniinfer/tools/scripts
       bash global_proxy.sh \
         --listen-port "$PROXY_NODE_PORT" \
         --prefill-servers-list "$prefill_result" \
@@ -448,12 +448,12 @@
       -d $DOCKER_NAME_C
       /bin/bash -c $SCRIPTS_PATH/run_proxy_server.sh
 
-    docker_cp_prefill_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_P:/workspace/"
-    docker_cp_decode_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_D:/workspace/"
+    docker_cp_prefill_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_P:/home/"
+    docker_cp_decode_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_D:/home/"
     docker_update_prefill_code_cmd: |
-      {{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c 'if [[ -e /usr/local/Ascend/ascend-toolkit ]]; then export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest; else export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; fi && . ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps && cd ../../ && pip install -e . --no-deps  > ${LOG_PATH}/{{ inventory_hostname }}/pip.log'
+      {{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c 'if [[ -e /usr/local/Ascend/ascend-toolkit ]]; then export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest; else export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; fi && . ~/.bashrc && cd /home/omniinfer/infer_engines && git config --global --add safe.directory /home/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps && cd ../../ && pip install -e . --no-deps  > ${LOG_PATH}/{{ inventory_hostname }}/pip.log'
     docker_update_decode_code_cmd: |
-      {{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c 'if [[ -e /usr/local/Ascend/ascend-toolkit ]]; then export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest; else export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; fi && . ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps && cd ../../ && pip install -e . --no-deps > ${LOG_PATH}/{{ inventory_hostname }}/pip.log'
+      {{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c 'if [[ -e /usr/local/Ascend/ascend-toolkit ]]; then export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest; else export ASCEND_TOOLKIT_HOME=/usr/local/Ascend/latest; fi && . ~/.bashrc && cd /home/omniinfer/infer_engines && git config --global --add safe.directory /home/omniinfer/infer_engines/vllm && cd vllm && git checkout -f && cd .. && bash bash_install_code.sh && pip uninstall vllm -y && pip uninstall omni_infer -y && cd vllm && SETUPTOOLS_SCM_PRETEND_VERSION=0.9.0 VLLM_TARGET_DEVICE=empty pip install -e . --no-deps && cd ../../ && pip install -e . --no-deps > ${LOG_PATH}/{{ inventory_hostname }}/pip.log'
 
   tasks:
     - name: generate container name.
@@ -1092,7 +1092,7 @@
         - proc_bind
     
     - name: Prefill cpu_pin
-      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c /workspace/omniinfer/tools/scripts/bind_cpu.sh"
+      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c /home/omniinfer/tools/scripts/bind_cpu.sh"
       environment:
         DOCKER_NAME_P: "{{ ACTUAL_DOCKER_NAME_P }}"
         SCRIPTS_PATH: "{{ ansible_env.SCRIPTS_PATH }}"
@@ -1105,7 +1105,7 @@
         - proc_bind
     
     - name: Decode cpu_pin
-      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c /workspace/omniinfer/tools/scripts/bind_cpu.sh"
+      command: /bin/bash -c "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c /home/omniinfer/tools/scripts/bind_cpu.sh"
       environment:
         DOCKER_NAME_D: "{{ ACTUAL_DOCKER_NAME_D }}"
         SCRIPTS_PATH: "{{ ansible_env.SCRIPTS_PATH }}"

@@ -115,7 +115,7 @@
       dp=$(echo -n "$DECODE_DATA_PARALLEL_SIZE" | tr -cd ',' | wc -c)
       ((dp++))
 
-      python3 /workspace/omniinfer/tools/scripts/start_api_servers_sgl.py \
+      python3 /home/omniinfer/tools/scripts/start_api_servers_sgl.py \
         --model-path ${MODEL_PATH} \
         --device npu \
         --trust-remote-code \
@@ -170,7 +170,7 @@
         done
       done
 
-      bash /workspace/omniinfer/omni/accelerators/sched/global_proxy/global_proxy.sh \
+      bash /home/omniinfer/omni/accelerators/sched/global_proxy/global_proxy.sh \
         --listen-port "$PROXY_NODE_PORT" \
         --prefill-servers-list "$prefill_result" \
         --decode-servers-list "$decode_result" \
@@ -234,10 +234,10 @@
       -d $DOCKER_NAME_C
       /bin/bash -c $SCRIPTS_PATH/run_proxy_server.sh
 
-    docker_cp_prefill_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_P:/workspace/"
-    docker_cp_decode_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_D:/workspace/"
-    docker_update_prefill_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c '. ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/sglang && cd sglang && git checkout -f && cd .. && bash bash_install_sglang.sh && pip uninstall sglang -y && pip uninstall omniinfer -y && cd sglang/python && pip install -e . --no-deps --no-build-isolation && cd ../../../ && pip install -e . --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}_pip.log'"
-    docker_update_decode_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c '. ~/.bashrc && cd /workspace/omniinfer/infer_engines && git config --global --add safe.directory /workspace/omniinfer/infer_engines/sglang && cd sglang && git checkout -f && cd .. && bash bash_install_sglang.sh && pip uninstall sglang -y && pip uninstall omniinfer -y && cd sglang/python && pip install -e . --no-deps --no-build-isolation && cd ../../../ && pip install -e . --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}_pip.log'"
+    docker_cp_prefill_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_P:/home/"
+    docker_cp_decode_code_cmd: "docker cp {{ ansible_env.CODE_PATH }}/omniinfer $DOCKER_NAME_D:/home/"
+    docker_update_prefill_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_P /bin/bash -c '. ~/.bashrc && cd /home/omniinfer/infer_engines && git config --global --add safe.directory /home/omniinfer/infer_engines/sglang && cd sglang && git checkout -f && cd .. && bash bash_install_sglang.sh && pip uninstall sglang -y && pip uninstall omniinfer -y && cd sglang/python && pip install -e . --no-deps --no-build-isolation && cd ../../../ && pip install -e . --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}_pip.log'"
+    docker_update_decode_code_cmd: "{{ docker_exec_cmd }} $DOCKER_NAME_D /bin/bash -c '. ~/.bashrc && cd /home/omniinfer/infer_engines && git config --global --add safe.directory /home/omniinfer/infer_engines/sglang && cd sglang && git checkout -f && cd .. && bash bash_install_sglang.sh && pip uninstall sglang -y && pip uninstall omniinfer -y && cd sglang/python && pip install -e . --no-deps --no-build-isolation && cd ../../../ && pip install -e . --no-deps --no-build-isolation > ${LOG_PATH}/{{ inventory_hostname }}_pip.log'"
 
   tasks:
     - name: generate container name.

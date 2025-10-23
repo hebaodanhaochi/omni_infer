@@ -15,7 +15,7 @@ all:
           container_name: ds18p1d_c0
           env:
             API_PORT: 7200
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             LOG_PATH: /tmp/log_path
             ROLE: proxy
     D:
@@ -95,7 +95,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -214,7 +214,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -333,7 +333,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -452,7 +452,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -571,7 +571,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -690,7 +690,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -809,7 +809,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -928,7 +928,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1047,7 +1047,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1166,7 +1166,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1285,7 +1285,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1404,7 +1404,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1523,7 +1523,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1642,7 +1642,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1761,7 +1761,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -1880,7 +1880,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -2000,7 +2000,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -2119,7 +2119,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             DECODE_SERVER_LIST: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
@@ -2237,7 +2237,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -2355,7 +2355,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -2473,7 +2473,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -2591,7 +2591,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -2709,7 +2709,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -2827,7 +2827,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -2945,7 +2945,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3063,7 +3063,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3181,7 +3181,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3299,7 +3299,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3417,7 +3417,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3535,7 +3535,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3653,7 +3653,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3771,7 +3771,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -3889,7 +3889,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -4007,7 +4007,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -4125,7 +4125,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json
@@ -4243,7 +4243,7 @@ all:
             ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE: 1
             ATB_WORKSPACE_MEM_ALLOC_GLOBAL: 0
             AUTO_USE_UC_MEMORY: 1
-            CODE_PATH: /workspace/omniinfer
+            CODE_PATH: /home/omniinfer
             DECODE_POD_NUM: 1
             GLOBAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             GLOBAL_RANK_TABLE_FILE_PATH: ${RANKTABLE_SAVE_PATH}/global/global_ranktable_merge.json

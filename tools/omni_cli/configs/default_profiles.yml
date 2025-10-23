@@ -26,7 +26,7 @@ profiles:
           TP_SOCKET_IFNAME: enp23s0f3
           HOST_IP: ""
           VLLM_USE_V1: 1
-          CODE_PATH: "/workspace/omniinfer"
+          CODE_PATH: "/home/omniinfer"
           LOG_PATH: "/tmp/omni_logs"
           GLOBAL_DECODE_SERVER_IP_LIST: "${SERVER_IP_LIST}"
           PREFILL_TENSOR_PARALLEL_SIZE: 16
@@ -105,7 +105,7 @@ profiles:
           TP_SOCKET_IFNAME: enp23s0f3
           HOST_IP: ""
           VLLM_USE_V1: 1
-          CODE_PATH: "/workspace/omniinfer"
+          CODE_PATH: "/home/omniinfer"
           LOG_PATH: "/tmp/omni_logs"
           GLOBAL_DECODE_SERVER_IP_LIST: "${SERVER_IP_LIST}"
           ROLE: "decode"
@@ -162,7 +162,7 @@ profiles:
       C:
        env:
         LOG_PATH: "/tmp/omni_logs"
-        CODE_PATH: "/workspace/omniinfer"
+        CODE_PATH: "/home/omniinfer"
         API_PORT: 7000
         ROLE: "proxy"
        args:
