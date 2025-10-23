@@ -55,7 +55,7 @@ class CcConnector(KVConnectorBase_V1):
     # Scheduler-side methods
     # ===============================
 
-    def get_num_new_matched_tokens(self, request: "Request",  num_computed_tokens: int) -> tuple[int, bool]:
+    def get_num_new_matched_tokens(self, request: "Request", num_computed_tokens: int) -> tuple[int, bool]:
         return self.connector_scheduler.get_num_new_matched_tokens(request, num_computed_tokens)
     
     def update_state_after_alloc(self, request: "Request", blocks: "KVCacheBlocks", num_external_tokens: int):
@@ -71,7 +71,7 @@ class CcConnector(KVConnectorBase_V1):
     # Worker-side methods
     # ===============================
 
-    def register_kv_caches(self, kv_caches: dict[str, torch.Tensor]):
+    def register_kv_caches(self, kv_caches: Tuple[torch.Tensor]):
         self.connector_worker.register_kv_caches(kv_caches)
 
     def get_finished(self, finished_req_ids: set[str]) -> tuple[Optional[set[str]], Optional[set[str]]]:
@@ -83,7 +83,7 @@ class CcConnector(KVConnectorBase_V1):
     def wait_for_layer_load(self, layer_name: str) -> None:
         pass
 
-    def save_kv_layer(self, layer_name: str, kv_layer: torch.Tensor, attn_metadata: "AttentionMetadata", 
+    def save_kv_layer(self, layer_name: str, kv_layer: torch.Tensor, attn_metadata: "AttentionMetadata",
                       **kwargs) -> None:
         pass
 
@@ -92,7 +92,7 @@ class CcConnector(KVConnectorBase_V1):
 
 
 class CcConnectorScheduler:
-    def __init__(self, vllm_config:VllmConfig):
+    def __init__(self, vllm_config: VllmConfig):
         logger.info(f"[EMS] CcConnectorScheduler init.")
         self.block_size = vllm_config.cache_config.block_size
 
@@ -108,7 +108,7 @@ class CcConnectorScheduler:
         num_computed_blocks = num_computed_tokens // self.block_size
         num_total_blocks = (len(request.prompt_token_ids) - 1) // self.block_size
 
-        if not self.__need_load(num_computed_blocks, num_total_blocks):
+        if not self._need_load(num_computed_blocks, num_total_blocks):
             logger.debug(f"req {request.request_id} no need to load, num_computed_blocks: {num_computed_blocks}, "
                          f"num_total_blocks: {num_total_blocks}.")
             return 0, False
@@ -138,9 +138,9 @@ class CcConnectorScheduler:
         
         req_meta = self.meta_load_reqs[request.request_id]
         num_block_ids = len(blocks.get_block_ids()[0])
-        # 如果开启chunked prefill，分配 的block数量会小于num_total_blocks
+        # 如果开启chunked prefill，分配的block数量会小于num_total_blocks
         if req_meta.num_total_blocks > num_block_ids:
-            logger.debug(f"req {request.request_id} block ids num ({num_block_ids}) less than"
+            logger.debug(f"req {request.request_id} block ids num ({num_block_ids}) less than "
                          f"total blocks ({req_meta.num_total_blocks}).")
             req_meta.num_total_blocks = num_block_ids
         req_meta.block_ids = blocks.get_block_ids()[0][req_meta.num_computed_blocks:req_meta.num_total_blocks]
@@ -163,7 +163,7 @@ class CcConnectorScheduler:
             num_total_blocks = num_total_tokens // self.block_size
 
             if not self._need_save(num_computed_blocks, num_total_blocks):
-                logger.debug(f"[EMS] req {new_req.req_id} no need to save, num_computed_blocks: {num_computed_blocks},"
+                logger.debug(f"[EMS] req {new_req.req_id} no need to save, num_computed_blocks: {num_computed_blocks}, "
                              f"num_total_blocks: {num_total_blocks}.")
                 continue
 

@@ -120,12 +120,12 @@ class EmsAdapter:
         time.sleep(1)
         self.zmq_comm.terminate()
     
-    def register_kv_caches(self, kv_caches:dict[str, Tuple[torch.Tensor]]) -> None:
+    def register_kv_caches(self, kv_caches: dict[str, Tuple[torch.Tensor]]) -> None:
         kv_caches_list: List[List[torch.Tensor]] = []
 
         for _, kv_caches_layer in kv_caches.items():
             num_kv = len(kv_caches_layer)
-            kv_tensor_list:List[torch.Tensor] = [kv_caches_layer[idx] for idx in range(num_kv)]
+            kv_tensor_list: List[torch.Tensor] = [kv_caches_layer[idx] for idx in range(num_kv)]
             kv_caches_list.append(kv_tensor_list)
         
         try:
@@ -137,7 +137,7 @@ class EmsAdapter:
             raise
 
     def _cal_block_offsets(self, block_ids: List[int], block_size: int) -> List[int]:
-        return [block_size]  * len(block_ids)
+        return [block_size] * len(block_ids)
     
     def _cal_block_slot_mapping(self, block_ids: List[int], block_size: int) -> List[int]:
         block_ids_np = np.array(block_ids)
@@ -146,7 +146,7 @@ class EmsAdapter:
         flattened_result = result_matrix.ravel()
         return flattened_result.tolist()
     
-    def async_load(self, req_id:str, block_hashes: List[int], block_ids: List[int], num_computed_blocks: int) -> None:
+    def async_load(self, req_id: str, block_hashes: List[int], block_ids: List[int], num_computed_blocks: int) -> None:
         future = None
         submit_time = time.perf_counter()
 
@@ -166,7 +166,7 @@ class EmsAdapter:
 
         self.load_futures[req_id] = (future, submit_time, num_computed_blocks)
     
-    def async_save(self, req_id:str, block_hashes: List[int], block_ids: List[int]) -> None:
+    def async_save(self, req_id: str, block_hashes: List[int], block_ids: List[int]) -> None:
         future = None
         submit_time = time.perf_counter()
 
@@ -174,7 +174,7 @@ class EmsAdapter:
             self.save_futures[req_id] = (future, submit_time)
             return 
         
-        option = CcKvOption(write_rcache=EmsEnv.ems_enable_write_rcache, read_local_only= EmsEnv.ems_enable_read_local_only, timeout=EmsEnv.ems_timeout)
+        option = CcKvOption(write_rcache=EmsEnv.ems_enable_write_rcache, read_local_only=EmsEnv.ems_enable_read_local_only, timeout=EmsEnv.ems_timeout)
         offsets = self._cal_block_offsets(block_ids, self.block_size)
         slot_mapping = self._cal_block_slot_mapping(block_ids, self.block_size)
         try:
@@ -205,7 +205,7 @@ class EmsAdapter:
                 self._process_exception(e)
                 logger.error(f"[EMS] req {req_id} async load result failed, error: {e}.")
             finally:
-                # 考虑apc开启场景， 计算总的compute tokens返回作为最终计算复用的token数量
+                # 考虑apc开启场景， 计算总的computed tokens返回作为最终计算复用的token数量
                 num_total_computed_tokens = num_success_tokens + num_computed_blocks * self.block_size
                 finished_reqs.append((req_id, num_total_computed_tokens))
                 del self.load_futures[req_id]
@@ -241,7 +241,7 @@ class EmsAdapter:
             try:
                 self.zmq_comm.send(data)
             except Exception as e:
-                logger.error(f"(dp rank {self.local_dp_rank}) [ZMQ] (rank {self.rank})"
+                logger.error(f"(dp rank {self.local_dp_rank}) [ZMQ] (rank {self.rank}) "
                              f"socket.send_pyobj() failed, error: {e}.")
                 return finished_reqs
     
