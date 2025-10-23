@@ -155,6 +155,7 @@ class DeepseekDecoderLayer(nn.Module):
         self.is_nextn = is_nextn
         self.quant_symbol = quant_config is not None
         self.use_super_kernel = os.environ.get("USE_SUPER_KERNEL", "0") == "1"
+        self.use_mla_prolog = os.environ.get("USE_MLA_PROLOG", "0") == "1"
 
         self.is_layer_sparse = is_nextn or (
                 self.config.n_routed_experts is not None
@@ -228,7 +229,7 @@ class DeepseekDecoderLayer(nn.Module):
                 hidden_states = self.input_layernorm(hidden_states)
             else:
                 hidden_states, residual = self.input_layernorm(
-                    hidden_states, residual, quant_symbol=self.quant_symbol
+                    hidden_states, residual, quant_symbol=self.quant_symbol and not self.use_mla_prolog
                 )
 
         hidden_states = self.self_attn(
