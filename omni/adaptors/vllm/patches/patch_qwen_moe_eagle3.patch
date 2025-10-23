@@ -35,6 +35,7 @@ index 403b540..6d100ff 100644
 @@ -717,9 +717,69 @@ def get_kv_cache_config(vllm_config: VllmConfig,
          return _get_kv_cache_config_uniform_type(vllm_config, kv_cache_spec,
                                                   available_memory)
+    
 +    if is_kv_cache_class_uniform(kv_cache_spec):
 +        return _get_kv_cache_config_different_type(vllm_config, kv_cache_spec, 
 +                                                   available_memory)
@@ -100,6 +101,7 @@ index 403b540..6d100ff 100644
  
  def unify_kv_cache_configs(kv_cache_configs: list[KVCacheConfig]):
      """
+     Make the KV cache configurations for each worker consistent, so that all
 diff --git a/vllm/v1/worker/block_table.py b/vllm/v1/worker/block_table.py
 index 576086e..1a75b26 100644
 --- a/vllm/v1/worker/block_table.py
