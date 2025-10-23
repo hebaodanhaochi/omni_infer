@@ -30,6 +30,8 @@ servingEngineSpec:
         cpu: "100"
         memory: 200G
         huawei.com/Ascend910: "16"
+    apiPort: 9010
+    servicePort: 9010
     vllmConfig: {}
     env: {}
   - name: "decode_qwq_32b"
@@ -45,6 +47,8 @@ servingEngineSpec:
         cpu: "100"
         memory: 200G
         huawei.com/Ascend910: "16"
+    apiPort: 9100
+    servicePort: 9100
     vllmConfig: {}
     env: {}
 
@@ -52,13 +56,10 @@ servingEngineSpec:
 routerSpec: 
   enableRouter: true      # 是否启用路由，非单体部署启用
   replicaCount: 1         # 路由的副本数
+  proxyPort: 8888
   servicePort: 80
-  routingLogic: "disaggregated_prefill_omniinfer" # omniinfer的路由逻辑
-  extraArgs: # 路由参数，如global proxy的LB SDK
-    - "--prefill-model-labels"
-    - "llama-prefill"
-    - "--decode-model-labels"
-    - "llama-decode"
+  routingLogic: "pd_score_balance" # omniinfer的路由逻辑
+  extraArgs: [] # 路由参数，如global proxy的LB SDK
 
 # 安全上下文配置
 securityContext:
@@ -71,63 +72,7 @@ model:
   path: "/data/models"
   name: "default-model"
 
-
-proxy:
-  enabled: true
-  replicas: 1
-  resources:
-    limits:
-      cpu: "2"
-      memory: "4Gi"
-    requests:
-      cpu: "500m"
-      memory: "1Gi"
-  service:
-    type: LoadBalancer
-    port: 7000
-    targetPort: 7000
-  readinessProbe:
-    initialDelaySeconds: 5
-    periodSeconds: 5
-    timeoutSeconds: 3
-    failureThreshold: 3
-  livenessProbe:
-    initialDelaySeconds: 15
-    periodSeconds: 10
-    timeoutSeconds: 5
-    failureThreshold: 3
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 3
-    targetCPUUtilizationPercentage: 80
-    targetMemoryUtilizationPercentage: 80
-    behavior:
-      scaleDown:
-        stabilizationWindowSeconds: 300
-        policies:
-        - type: Percent
-          value: 100
-          periodSeconds: 15
-      scaleUp:
-        stabilizationWindowSeconds: 60
-        policies:
-        - type: Percent
-          value: 100
-          periodSeconds: 15
-        - type: Pods
-          value: 1
-          periodSeconds: 15
-
-# Network and communication
-network:
-  # PD communication port
-  masterPort: 8080
-  # API server port
-  apiPort: 7000
-
 # Node selectors and tolerations for NPU nodes
 nodeSelector:
-  accelerator: npu
-  node-role.kubernetes.io/worker: 910B-worker
-  kubernetes.io/hostname: arm-k8s-910b-worker1
+  accelerator: huawei-Ascend910
+  accelerator-type: module-910c-16 # A3

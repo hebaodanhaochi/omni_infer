@@ -53,6 +53,11 @@ df -h # 查看是否挂在成功
 
 下载helm [release版本](https://github.com/helm/helm/releases)，如v3.19.0 Linux arm64版本。
 
+```bash
+cd deploy/k8s/charts/omniinfer
+helm upgrade --install omniinfer .
+```
+
 ## 验证
 
 验证1P1D分离的部署最小原型，部署QwQ-23B，打通流程，调用推理服务。
@@ -91,7 +96,9 @@ prefill-service        ClusterIP      10.104.21.50    <none>        9010/TCP    
 用户helm配置部署验证，调测 helm charts
 
 ```bash
+helm lint your-chart-directory/
 helm template my-app . -f values.yaml  --dry-run --debug
+helm template my-app . -f values.yaml  --show-only templates/prefill/prefill-deployment.yaml # 只查看一个文件的模板渲染结果
 ```
 
 2、完善omniinfer k8s部署形态、安全、监控等支持

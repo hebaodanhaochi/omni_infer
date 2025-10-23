@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: global-proxy-deployment
+  labels: {{ include "omniinfer.chart" . }}
 spec:
   {{- if .Values.routerSpec.enableRouter }}
   replicas: {{ .Values.routerSpec.replicaCount | default 0 | int }}
@@ -181,8 +182,7 @@ spec:
           mountPath: /usr/bin/hccn_tool
         - name: npu-driver
           mountPath: /usr/local/Ascend/driver
-        securityContext:
-          privileged: true
+        securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
 
       containers:
       # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)
@@ -240,15 +240,15 @@ spec:
           value: "/data/log_path"
         # Proxy configuration
         - name: PROXY_NODE_PORT
-          value: "8888" # Example port
+          value: {{ .Values.routerSpec.proxyPort | quote }}
         - name: PREFILL_API_SERVER_LIST
           value: "prefill-service:9010" # K8s Service name:port
         - name: DECODE_API_SERVER_LIST
           value: "decode-service:9100" # K8s Service name:port
         - name: PREFILL_LB_SDK
-          value: "pd_score_balance"
+          value: {{ .Values.routerSpec.routingLogic | quote }}
         - name: DECODE_LB_SDK
-          value: "pd_score_balance"
+          value: {{ .Values.routerSpec.routingLogic | quote }}
         # Proxy runtime configuration
         - name: PROXY_LOG_LEVEL
           value: "notice"
@@ -312,17 +312,3 @@ spec:
       # Mount workspace for ranktable and logs
       - name: proxy-workspace
         emptyDir: {} # 或者使用 PVC 以持久化 ranktable
----
-# Service for Proxy Pod
-apiVersion: v1
-kind: Service
-metadata:
-  name: global-proxy-service
-spec:
-  selector:
-    app: global-proxy
-  ports:
-    - protocol: TCP
-      port: 8888 # 对应 PROXY_NODE_PORT
-      targetPort: 8888 # 服务端口
-  type: LoadBalancer # 或 ClusterIP/NodePort 根据需要

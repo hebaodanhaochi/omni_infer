@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: prefill-deployment
+  labels: {{ include "omniinfer.chart" . }}
   annotations:
     sp-block: "16"
 spec:
@@ -36,9 +37,7 @@ spec:
                     values:
                       - decode
               topologyKey: kubernetes.io/hostname
-      nodeSelector:
-        accelerator: huawei-Ascend910
-        # accelerator-type: module-910c-16
+      nodeSelector: {{- toYaml .Values.nodeSelector | nindent 8 }}
       initContainers:
       # 1.1 生成 prefill 本地 ranktable
       - name: generate-local-ranktable
@@ -103,8 +102,7 @@ spec:
           mountPath: /usr/bin/hccn_tool
         - name: npu-driver
           mountPath: /usr/local/Ascend/driver
-        securityContext:
-          privileged: true
+        securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
       # 1.2. 等待全局 ranktable
       - name: wait-for-global-ranktable
         image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
@@ -303,8 +301,7 @@ spec:
         - name: dcmi
           mountPath: /usr/local/dcmi
           readOnly: true
-        securityContext:
-          privileged: true
+        securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
         resources:
           {{- include "omniinfer.resourcesByRole" (dict "role" "prefill" "values" .Values) }}
 
@@ -343,16 +340,3 @@ spec:
         hostPath:
           path: /usr/bin/hccn_tool
           type: File
----
-# Service for Prefill Pods
-apiVersion: v1
-kind: Service
-metadata:
-  name: prefill-service
-spec:
-  selector:
-    app: prefill
-  ports:
-    - protocol: TCP
-      port: 9010
-      targetPort: 9010
