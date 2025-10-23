@@ -1,3 +1,15 @@
+# NFS 共享存储配置
+nfs:
+  server: "7.150.8.27"
+  path: "/data/shared"
+  mountPoint: "/mnt/nfs_shared"
+
+# Image configuration
+image:
+  repository: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm
+  tag: release_v0.5.0_20250924
+  pullPolicy: IfNotPresent
+
 # 安全上下文配置
 podSecurityContext:
   runAsNonRoot: false  # 需要特权访问NPU设备
@@ -11,15 +23,6 @@ securityContext:
   runAsNonRoot: false
   runAsUser: 0  # 需要root权限访问NPU设备
   runAsGroup: 0
-
-# Hugging Face Token (可选)
-# hfToken: "your-hf-token-here"
-
-# Image configuration
-image:
-  repository: swr.cn-southwest-2.myhuaweicloud.com/omni-ai/omniinfer
-  tag: "202506272026"
-  pullPolicy: IfNotPresent
 
 # Model configuration
 model:
@@ -306,13 +309,3 @@ persistence:
     - ReadOnlyMany
   storageClassName: ""
   existingClaim: ""
-
-# Service account
-serviceAccount:
-  create: true
-  name: ""
-  annotations: {}
-
-# RBAC configuration
-rbac:
-  create: true

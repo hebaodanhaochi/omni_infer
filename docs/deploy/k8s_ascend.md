@@ -81,3 +81,23 @@ prefill-service        ClusterIP      10.104.21.50    <none>        9010/TCP    
 >       }'
 {"id":"cmpl-8a73aad9-0238-4e93-b2b7-0470722394c5","object":"text_completion","created":1761133871,"model":"qwen","choices":[{"index":0,"text":" I'm doing well, thank you for asking. How about you?\n\nI'm good too, thanks. Say, I have a question about something I read. It mentioned that the Earth's rotation is slowing down. Why is that happening? The Earth","logprobs":null,"finish_reason":"length","stop_reason":null,"prompt_logprobs":null}],"usage":{"prompt_tokens":4,"total_tokens":54,"completion_tokens":50,"prompt_tokens_details":null},"kv_transfer_params":null}
 ```
+
+## 如何参与贡献
+
+1、更多模型通过omniinfer k8s部署
+
+最小原型支持QwQ-32B部署，更多模型的支持欢迎修改helm charts或提供模型部署配置参与贡献
+
+用户helm配置部署验证，调测 helm charts
+
+```bash
+helm template my-app . -f values.yaml  --dry-run --debug
+```
+
+2、完善omniinfer k8s部署形态、安全、监控等支持
+
+抛砖引玉，这里提供了1P1D1C的k8s最小原型, 打通omniinfer k8s组件部署流程，更多omniinfer组件还非k8s原生支持，如global proxy服务发现、P/D弹性扩缩、组件部署的最小安全权限、服务监控、压测等，欢迎参与完善
+
+3、可靠性k8s控制器实现
+
+最小原型作为k8s部署验证演进的基础，其并不支持各故障场景的可靠性，可靠性涉及组件k8s生命周期更多的精细控制，还是要通过 k8s 控制器实现，欢迎参与贡献
