@@ -14,7 +14,7 @@
         "omni_placement_config_path": "../../tests/ep_qwen3_235b_w8a8c16_a3_2p1d_p.yaml",
         "control_accept_rate": -1,
         "enable_prefill_micro_batch": false,
-        "experts_pruning": false
+        "experts_pruning": false,
         "enable_scale_parallel": true
     }
 }
