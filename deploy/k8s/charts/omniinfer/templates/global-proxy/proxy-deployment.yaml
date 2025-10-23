@@ -3,7 +3,11 @@ kind: Deployment
 metadata:
   name: global-proxy-deployment
 spec:
-  replicas: 1
+  {{- if .Values.routerSpec.enableRouter }}
+  replicas: {{ .Values.routerSpec.replicaCount | default 0 | int }}
+  {{- else }}
+  replicas: 0
+  {{- end }}
   selector:
     matchLabels:
       app: global-proxy

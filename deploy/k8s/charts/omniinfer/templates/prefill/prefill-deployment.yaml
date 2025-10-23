@@ -5,7 +5,7 @@ metadata:
   annotations:
     sp-block: "16"
 spec:
-  replicas: 1
+  replicas: {{ include "omniinfer.replicaCountByRole" (dict "role" "prefill" "values" .Values) }}
   selector:
     matchLabels:
       app: prefill

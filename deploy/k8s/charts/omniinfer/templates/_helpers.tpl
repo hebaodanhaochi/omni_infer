@@ -26,7 +26,7 @@ Usage:
 {{- range $model := $values.servingEngineSpec.modelSpec -}}
   {{- if eq $model.role $role -}}
     {{- $replicaCount = printf "%.0f" $model.replicaCount -}}
-    {{- break -}}
+    {{- break -}} {{/* 取第一个匹配项，通常每个 role 只应有一个 */}}
   {{- end -}}
 {{- end -}}
 {{- $replicaCount -}}

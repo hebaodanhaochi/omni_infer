@@ -5,7 +5,7 @@ metadata:
   annotations:
     sp-block: "16"
 spec:
-  replicas: 1  # 与ConfigMap中的decode-replicas保持一致
+  replicas: {{ include "omniinfer.replicaCountByRole" (dict "role" "decode" "values" .Values) }}
   selector:
     matchLabels:
       app: decode
