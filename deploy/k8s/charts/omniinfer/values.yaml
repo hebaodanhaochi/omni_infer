@@ -3,12 +3,48 @@ nfs:
   server: "7.150.8.27"
   path: "/data/shared"
   mountPoint: "/mnt/nfs_shared"
+  # 在安装前，清理上一次的共享存储ranktable目录
+  cleanupOnInstall: true
 
-# Image configuration
+# 镜像配置
+# 当前用的单体部署的镜像包，没有针对组件分别构建镜像，以下组件部署都用的这个镜像
 image:
   repository: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm
   tag: release_v0.5.0_20250924
   pullPolicy: IfNotPresent
+
+servingEngineSpec:
+  modelSpec:
+  - name: "prefill_qwq_32b"        # 自定义的实例别名
+    modelURL: "Qwen/QwQ-32B"  # HuggingFace 模型 id # 模型类型标识，用于匹配helm开箱即用最佳模型部署配置默认值
+    role: "prefill"
+    replicaCount: 1         # p/d分离，角色的实例数
+    requestCPU: 10
+    requestMemory: "50Gi"
+    requestNPU: 16          
+    pvcStorage: "50Gi"      # 给模型权重用的本地缓存盘
+    pvcAccessMode: ["ReadWriteOnce"]
+    vllmConfig:             # 透传给 vLLM 的启动参数
+      enableChunkedPrefill: true
+      enablePrefixCaching: true
+      maxModelLen: 32000
+      extraArgs: ["--disable-log-requests"]
+  - name: "decode_qwq_32b"
+    modelURL: "Qwen/QwQ-32B"
+    role: "decode"
+    replicaCount: 1
+
+routerSpec:
+  enableRouter: true      # 是否启用路由，非单体部署启用
+  replicaCount: 1  # 路由的副本数
+  servicePort: 80
+  routingLogic: "disaggregated_prefill_omniinfer" # omniinfer的路由逻辑
+  extraArgs: # 路由参数，如global proxy的LB SDK
+    - "--prefill-model-labels"
+    - "llama-prefill"
+    - "--decode-model-labels"
+    - "llama-decode"
+
 
 # 安全上下文配置
 podSecurityContext:

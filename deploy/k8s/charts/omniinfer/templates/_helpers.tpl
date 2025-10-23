@@ -15,6 +15,24 @@ Defaults:
 {{- end -}}
 
 {{/*
+Return the replica count for a given role (e.g., "prefill" or "decode") from .Values.servingEngineSpec.modelSpec.
+Usage:
+  {{ include "omniinfer.replicaCountByRole" (dict "role" "prefill" "values" .Values) }}
+*/}}
+{{- define "omniinfer.replicaCountByRole" -}}
+{{- $role := .role -}}
+{{- $values := .values -}}
+{{- $replicaCount := "0" -}}
+{{- range $model := $values.servingEngineSpec.modelSpec -}}
+  {{- if eq $model.role $role -}}
+    {{- $replicaCount = printf "%.0f" $model.replicaCount -}}
+    {{- break -}}
+  {{- end -}}
+{{- end -}}
+{{- $replicaCount -}}
+{{- end -}}
+
+{{/*
 Create a default fully qualified app name.
 We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
 If release name contains chart name it will be used as a full name.
