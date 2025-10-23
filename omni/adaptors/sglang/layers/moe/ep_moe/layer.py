@@ -595,7 +595,6 @@ class FusedMoE(DeepEPMoE):
             topk_ids = topk_ids_logical_to_physical(topk_ids, layer_idx_moe=self.moe_layer_idx, expert_mapping=self.expert_mapping)
 
         # Forced load balance
-        #to do: get best_ep from model_extra_config
         import os
         best_ep=(model_extra_config.operator_opt_config.best_ep == 'True')
         if best_ep:
