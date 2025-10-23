@@ -17,11 +17,12 @@ index 0d3cde0..5cbea31 100644
 +++ b/vllm/v1/core/kv_cache_manager.py
 @@ -63,9 +63,9 @@ class KVCacheManager:
          enable_kv_cache_events: bool = False,
+         combine_block_num: int = 1,
      ) -> None:
 -        assert len(kv_cache_config.kv_cache_groups) == 1, (
 -            "KVCacheManager does not support hybrid models with more than 1 "
 -            "kv cache group")
-+        if len(kv_cache_config.kv_cache_groups) == 1 and \ 
++        if len(kv_cache_config.kv_cache_groups) > 1 and \ 
 +            len(set(type(group.kv_cache_spec) for group in kv_cache_config.kv_cache_groups)) != 1:
 +            raise ValueError("KVCacheManager does not support hybrid types of Attentionspec with more than 1 "
          kv_cache_spec = kv_cache_config.kv_cache_groups[0].kv_cache_spec
@@ -45,10 +46,10 @@ index 403b540..6d100ff 100644
 +
 +
 +def _get_kv_cache_config_different_type(vllm_config: VllmConfig,
-+                                        kv_cache_spec: dict[str, KVCacheSpec]),
++                                        kv_cache_spec: dict[str, KVCacheSpec],
 +                                        available_memory: int) -> KVCacheConfig:
-+    block_size = {layer.block_size for layer in kv_cache_spec.values()}
-+    if len(block_size) > 1:
++    block_sizes = {layer.block_size for layer in kv_cache_spec.values()}
++    if len(block_sizes) > 1:
 +        raise ValueError("Hybrid models with different block size are not support yet")
 +    
 +    page_sizes = {layer.page_size_bytes for layer in kv_cache_spec.values()}
