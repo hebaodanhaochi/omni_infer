@@ -15,7 +15,7 @@ spec:
       initContainers:
       # 1.1. 等待prefill/decode实例级 ranktable 生成完成
       - name: wait-for-all-ranktable
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
         command: ["/bin/bash", "-c"]
         args:
         - |
@@ -57,7 +57,7 @@ spec:
 
       # 1.2 生成全局级 global ranktable
       - name: generate-global-ranktable
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
         command: ["/bin/bash", "-c"]
         args:
         - |
@@ -183,7 +183,7 @@ spec:
       containers:
       # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)
       - name: global-proxy-main
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
         command: ["/bin/bash", "-c"]
         args:
         - |

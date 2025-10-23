@@ -42,7 +42,7 @@ spec:
       initContainers:
       # 1.1 生成 prefill 本地 ranktable
       - name: generate-local-ranktable
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
         command: ["/bin/bash", "-c"]
         args:
         - |
@@ -107,7 +107,7 @@ spec:
           privileged: true
       # 1.2. 等待全局 ranktable
       - name: wait-for-global-ranktable
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
         command: ["/bin/bash", "-c"]
         args:
         - |
@@ -134,7 +134,7 @@ spec:
       containers:
       # 2. 主容器启动 vLLM prefill 服务 (对应 Ansible 中的 docker_start_vllm_cmd_p)
       - name: prefill-main
-        image: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:release_v0.5.0_20250924
+        image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
         command: ["/bin/bash", "-c"]
         args:
         - |

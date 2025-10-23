@@ -1,9 +1,18 @@
 {{/*
-Expand the name of the chart.
+Return the full image name in the format "repository:tag".
+Usage: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
+Parameters:
+  - index 0: image repository (e.g. "registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm")
+  - index 1: image tag (e.g. "release_v0.5.0_20250924")
+Defaults:
+  - repository defaults to empty string
+  - tag defaults to "latest"
 */}}
-{{- define "omniinfer.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
-{{- end }}
+{{- define "omniinfer.image" -}}
+{{- $repository := default "" (index . 0) -}}
+{{- $tag := default "latest" (index . 1) -}}
+{{- printf "%s:%s" $repository $tag -}}
+{{- end -}}
 
 {{/*
 Create a default fully qualified app name.
