@@ -207,7 +207,8 @@ class PanguUltraMoEDecoderLayer(nn.Module):
             residual: Optional[torch.Tensor],
             layer_id: Optional[int] = None,
             next_attention_weights: Optional[dict] = None,
-            next_input_layernorm: Optional[nn.Module] = None
+            next_input_layernorm: Optional[nn.Module] = None,
+            stream1: torch.npu.Stream = None           
     ) -> torch.Tensor:
         if isinstance(attn_metadata, dict):
             attn_metadata = attn_metadata[self.layer_name]
@@ -230,6 +231,7 @@ class PanguUltraMoEDecoderLayer(nn.Module):
             hidden_states=hidden_states,
             kv_cache=kv_cache,
             attn_metadata=attn_metadata,
+            stream1=stream1
         )
 
         if enable_superkernel:
@@ -433,6 +435,7 @@ class PanguUltraMoEModel(nn.Module):
             attn_metadata: AttentionMetadata,
             intermediate_tensors: Optional[IntermediateTensors],
     ) -> Union[torch.Tensor, IntermediateTensors]:
+        stream1 = torch.npu.Stream()
         if get_pp_group().is_first_rank:
             hidden_states = self.get_input_embeddings(input_ids)
             residual = None
@@ -470,7 +473,8 @@ class PanguUltraMoEModel(nn.Module):
                                             residual,
                                             layer_id,
                                             next_attention_weights,
-                                            next_input_layernorm)
+                                            next_input_layernorm,
+                                            stream1)
 
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({

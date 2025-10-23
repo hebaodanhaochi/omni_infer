@@ -7,6 +7,7 @@
     "operator_optimization_config": {
         "enable_kv_rmsnorm_rope_cache": true,
         "prefill_moe_all_to_all": true,
+        "prefill_mla_all_to_all": true,
         "best_ep": false,
         "merge_qkv": false,
         "gmm_nz": true,
