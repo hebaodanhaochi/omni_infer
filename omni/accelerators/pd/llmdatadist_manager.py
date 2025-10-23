@@ -407,7 +407,7 @@ def maybe_split_kv_caches_for_spec_layers(flatten_kv_caches):
             shape_dict[str(cache.shape)].append(cache)
 
         if len(shape_dict) > 1 or need_split:
-            flatten_kv_caches_split.extend(shape_dict.values)
+            flatten_kv_caches_split.extend(shape_dict.values())
             need_split = True
 
     if len(flatten_kv_caches_split) == 0:
