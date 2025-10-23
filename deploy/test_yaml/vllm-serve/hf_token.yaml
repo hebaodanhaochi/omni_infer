@@ -1,8 +1,0 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: hf-token-secret
-  namespace: default
-type: Opaque
-data:
-  token: "aGZfVU5rbW9LSHZuTXFkWnB2TFR6dUx4YkRZU2RuWEhUeVJDag=="

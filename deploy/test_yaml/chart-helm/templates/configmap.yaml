@@ -1,9 +1,0 @@
-{{- if .Values.configs }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: "{{ .Release.Name }}-configs"
-  namespace: {{ .Release.Namespace | default "default" }}
-data:
-  {{- .Values.configs | toYaml | nindent 2 }}
-{{- end }}
