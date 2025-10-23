@@ -50,12 +50,12 @@ class EmsConnector(KVConnectorBase_V1):
     # Worker-side methods
     # ===============================
 
-    def register_kv_caches(self, kv_caches: dict[str, torch.Tensor]):
+    def register_kv_caches(self, kv_caches: Tuple[torch.Tensor]):
         for connector in self._connectors:
             connector.register_kv_caches(kv_caches)
 
-    def bind_connector_metadata(self, connector_metada: KVConnectorMetadata) -> None:
-        for connector, connector_meta in zip(self._connectors, connector_metada.metadata):
+    def bind_connector_metadata(self, connector_metadata: KVConnectorMetadata) -> None:
+        for connector, connector_meta in zip(self._connectors, connector_metadata.metadata):
             connector.bind_connector_metadata(connector_meta)
     
     def clear_connector_metadata(self) -> None:
