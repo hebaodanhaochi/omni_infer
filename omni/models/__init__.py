@@ -57,6 +57,10 @@ def register_model():
         "omni.models.qwen.qwen2_eagle3:Eagle3Qwen2ForCausalLM")
 
     ModelRegistry.register_model(
+        "Eagle3LlamaForCausalLMEagle3",
+        "omni.models.qwen.qwen2_eagle3:Eagle3Qwen2ForCausalLM")
+
+    ModelRegistry.register_model(
         "Qwen3ForCausalLM",
         "omni.models.qwen.qwen3:Qwen3ForCausalLM")
 
