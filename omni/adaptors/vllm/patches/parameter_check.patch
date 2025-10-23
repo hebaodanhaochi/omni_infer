@@ -163,7 +163,7 @@ index 65c019d78..b2f414889 100644
 +        
 +        if 'npu' in vllm_plugins.split(','):
 +            if self.n != 1:
-+                raise ValueError(f"n must be at least 1 in npu_version, got {self.n}.")
++                raise ValueError(f"n must be equal to 1 in npu_version, got {self.n}.")
 +        else:
 +            if self.n < 1:
 +                raise ValueError(f"n must be at least 1, got {self.n}.")
