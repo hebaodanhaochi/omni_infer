@@ -4,9 +4,8 @@ metadata:
   name: nfs-pv
 spec:
   capacity:
-    storage: 10Gi  # 逻辑大小，NFS 实际不限制
-  accessModes:
-    - ReadWriteMany # NFS 支持多读多写
+    storage: {{ .Values.nfs.pvcStorage }}
+  accessModes: {{ .Values.nfs.pvcAccessMode }}
   persistentVolumeReclaimPolicy: Retain
   nfs:
     server: 7.150.8.27
@@ -20,9 +19,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: ranktable-pvc
 spec:
-  accessModes:
-    - ReadWriteMany
+  accessModes: {{ .Values.nfs.pvcAccessMode }}
   resources:
     requests:
-      storage: 1Gi # 应 <= PV 的 capacity
+      storage: {{ .Values.nfs.pvcStorage }} # 应 <= PV 的 capacity
   # 注意：不指定 storageClassName，使用静态绑定

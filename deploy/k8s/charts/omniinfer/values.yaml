@@ -5,14 +5,16 @@ nfs:
   mountPoint: "/mnt/nfs_shared"
   # 在安装前，清理上一次的共享存储ranktable目录
   cleanupOnInstall: true
+  pvcStorage: "1Gi"      # NFS PV容量逻辑大小，NFS 实际不限制
+  pvcAccessMode: ["ReadWriteMany"] # NFS 支持多读多写
 
 # 镜像配置
 # 当前用的单体部署的镜像包，没有针对组件分别构建镜像，以下组件部署都用的这个镜像
 image:
   repository: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm
   tag: release_v0.5.0_20250924
-  pullPolicy: IfNotPresent
 
+# Prefill/Decode configuration
 servingEngineSpec:
   modelSpec:
   - name: "prefill_qwq_32b"        # 自定义的实例别名
@@ -27,14 +29,9 @@ servingEngineSpec:
       requests:
         cpu: "100"
         memory: 200G
-        huawei.com/Ascend910: "16" 
-    pvcStorage: "50Gi"      # 给模型权重用的本地缓存盘
-    pvcAccessMode: ["ReadWriteOnce"]
-    vllmConfig:             # 透传给 vLLM 的启动参数
-      enableChunkedPrefill: true
-      enablePrefixCaching: true
-      maxModelLen: 32000
-      extraArgs: ["--disable-log-requests"]
+        huawei.com/Ascend910: "16"
+    vllmConfig: {}
+    env: {}
   - name: "decode_qwq_32b"
     modelURL: "Qwen/QwQ-32B"
     role: "decode"
@@ -47,9 +44,12 @@ servingEngineSpec:
       requests:
         cpu: "100"
         memory: 200G
-        huawei.com/Ascend910: "16" 
+        huawei.com/Ascend910: "16"
+    vllmConfig: {}
+    env: {}
 
-routerSpec:
+# Global Proxy configuration
+routerSpec: 
   enableRouter: true      # 是否启用路由，非单体部署启用
   replicaCount: 1         # 路由的副本数
   servicePort: 80
@@ -60,19 +60,10 @@ routerSpec:
     - "--decode-model-labels"
     - "llama-decode"
 
-
 # 安全上下文配置
-podSecurityContext:
-  runAsNonRoot: false  # 需要特权访问NPU设备
-  fsGroup: 2000
-
 securityContext:
-  capabilities:
-    drop:
-    - ALL
-  readOnlyRootFilesystem: false
-  runAsNonRoot: false
-  runAsUser: 0  # 需要root权限访问NPU设备
+  privileged: true # 需要特权访问NPU设备
+  runAsUser: 0
   runAsGroup: 0
 
 # Model configuration
@@ -80,209 +71,7 @@ model:
   path: "/data/models"
   name: "default-model"
 
-# Pre-fill service configuration
-prefill:
-  enabled: true
-  replicas: 1
-  hostNetwork: true  # 使用hostNetwork以确保NPU通信
-  hostIPC: true
-  resources:
-    limits:
-      huawei.com/ascend910c: 1
-    requests:
-      huawei.com/ascend910c: 1
-  env:
-    - name: GLOO_SOCKET_IFNAME
-      value: "lo"
-    - name: VLLM_USE_V1
-      value: "1"
-    - name: VLLM_WORKER_MULTIPROC_METHOD
-      value: "fork"
-    - name: VLLM_ENABLE_MC2
-      value: "0"
-    - name: USING_LCCL_COM
-      value: "0"
-    - name: VLLM_LOGGING_LEVEL
-      value: "DEBUG"
-    - name: ASCEND_RT_VISIBLE_DEVICES
-      value: "0"
-    - name: http_proxy
-      value: ""
-    - name: https_proxy
-      value: ""
-    - name: HTTP_PROXY
-      value: ""
-    - name: HTTPS_PROXY
-      value: ""
-    - name: no_proxy
-      value: "localhost,127.0.0.1,.cluster.local"
-    - name: NO_PROXY
-      value: "localhost,127.0.0.1,.cluster.local"
-  service:
-    type: ClusterIP
-    port: 8300
-  readinessProbe:
-    initialDelaySeconds: 20
-    periodSeconds: 10
-    timeoutSeconds: 5
-    failureThreshold: 3
-  livenessProbe:
-    initialDelaySeconds: 60
-    periodSeconds: 30
-    timeoutSeconds: 10
-    failureThreshold: 3
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 5
-    targetCPUUtilizationPercentage: 80
-    targetMemoryUtilizationPercentage: 80
-    behavior:
-      scaleDown:
-        stabilizationWindowSeconds: 300
-        policies:
-        - type: Percent
-          value: 100
-          periodSeconds: 15
-      scaleUp:
-        stabilizationWindowSeconds: 60
-        policies:
-        - type: Percent
-          value: 100
-          periodSeconds: 15
-        - type: Pods
-          value: 2
-          periodSeconds: 15
-  args:
-    - "--host"
-    - "0.0.0.0"
-    - "--port"
-    - "8300"
-    - "--model"
-    - "$(MODEL_PATH)"
-    - "--tensor-parallel-size"
-    - "1"
-    - "--dtype"
-    - "bfloat16"
-    - "--max-model-len"
-    - "4096"
-    - "--trust_remote_code"
-    - "--gpu_memory_utilization"
-    - "0.9"
-    - "--enforce-eager"
-    - "--block_size"
-    - "128"
-    - "--served-model-name"
-    - "$(MODEL_NAME)"
-    - "--distributed-executor-backend"
-    - "mp"
-    - "--max-num-batched-tokens"
-    - "20000"
-    - "--max-num-seqs"
-    - "128"
 
-# Decode service configuration
-decode:
-  enabled: true
-  replicas: 1
-  hostNetwork: true  # 使用hostNetwork以确保NPU通信
-  hostIPC: true
-  resources:
-    limits:
-      huawei.com/ascend910c: 1
-    requests:
-      huawei.com/ascend910c: 1
-  env:
-    - name: GLOO_SOCKET_IFNAME
-      value: "lo"
-    - name: VLLM_USE_V1
-      value: "1"
-    - name: VLLM_WORKER_MULTIPROC_METHOD
-      value: "fork"
-    - name: VLLM_ENABLE_MC2
-      value: "0"
-    - name: USING_LCCL_COM
-      value: "0"
-    - name: VLLM_LOGGING_LEVEL
-      value: "DEBUG"
-    - name: ASCEND_RT_VISIBLE_DEVICES
-      value: "0"
-    - name: http_proxy
-      value: ""
-    - name: https_proxy
-      value: ""
-    - name: HTTP_PROXY
-      value: ""
-    - name: HTTPS_PROXY
-      value: ""
-    - name: no_proxy
-      value: "localhost,127.0.0.1,.cluster.local"
-    - name: NO_PROXY
-      value: "localhost,127.0.0.1,.cluster.local"
-  service:
-    type: ClusterIP
-    port: 8301
-  readinessProbe:
-    initialDelaySeconds: 20
-    periodSeconds: 10
-    timeoutSeconds: 5
-    failureThreshold: 3
-  livenessProbe:
-    initialDelaySeconds: 60
-    periodSeconds: 30
-    timeoutSeconds: 10
-    failureThreshold: 3
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 5
-    targetCPUUtilizationPercentage: 80
-    targetMemoryUtilizationPercentage: 80
-    behavior:
-      scaleDown:
-        stabilizationWindowSeconds: 300
-        policies:
-        - type: Percent
-          value: 100
-          periodSeconds: 15
-      scaleUp:
-        stabilizationWindowSeconds: 60
-        policies:
-        - type: Percent
-          value: 100
-          periodSeconds: 15
-        - type: Pods
-          value: 2
-          periodSeconds: 15
-  args:
-    - "--host"
-    - "0.0.0.0"
-    - "--port"
-    - "8301"
-    - "--model"
-    - "$(MODEL_PATH)"
-    - "--tensor-parallel-size"
-    - "1"
-    - "--dtype"
-    - "bfloat16"
-    - "--max-model-len"
-    - "4096"
-    - "--trust_remote_code"
-    - "--gpu_memory_utilization"
-    - "0.9"
-    - "--enforce-eager"
-    - "--block_size"
-    - "128"
-    - "--served-model-name"
-    - "$(MODEL_NAME)"
-    - "--distributed-executor-backend"
-    - "mp"
-    - "--max-num-batched-tokens"
-    - "20000"
-    - "--max-num-seqs"
-    - "128"
-
-# Global Proxy configuration
 proxy:
   enabled: true
   replicas: 1
@@ -342,21 +131,3 @@ nodeSelector:
   accelerator: npu
   node-role.kubernetes.io/worker: 910B-worker
   kubernetes.io/hostname: arm-k8s-910b-worker1
-
-tolerations:
-  - key: "npu"
-    operator: "Equal"
-    value: "available"
-    effect: "NoSchedule"
-  - key: "huawei.com/Ascend910"
-    operator: "Exists"
-    effect: "NoSchedule"
-
-# Persistence configuration
-persistence:
-  enabled: true
-  size: 100Gi
-  accessModes:
-    - ReadOnlyMany
-  storageClassName: ""
-  existingClaim: ""
