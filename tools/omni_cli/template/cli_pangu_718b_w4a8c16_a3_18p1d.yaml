@@ -35,7 +35,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -165,7 +165,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -295,7 +295,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -425,7 +425,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -555,7 +555,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -685,7 +685,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -815,7 +815,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -945,7 +945,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1075,7 +1075,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1205,7 +1205,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1335,7 +1335,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1465,7 +1465,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1595,7 +1595,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1725,7 +1725,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1855,7 +1855,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -1985,7 +1985,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -2115,7 +2115,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -2245,7 +2245,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: false
+                enable_dynamic: false
                 max_redundant_per_expert: 30
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -2374,7 +2374,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -2503,7 +2503,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -2632,7 +2632,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -2761,7 +2761,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -2890,7 +2890,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3019,7 +3019,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3148,7 +3148,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3277,7 +3277,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3406,7 +3406,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3535,7 +3535,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3664,7 +3664,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3793,7 +3793,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -3922,7 +3922,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -4051,7 +4051,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -4180,7 +4180,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -4309,7 +4309,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -4438,7 +4438,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -4567,7 +4567,7 @@ all:
               omni_placement_config:
                 pattern_path: "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.npy"
                 max_moe_layer_num: 58
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false

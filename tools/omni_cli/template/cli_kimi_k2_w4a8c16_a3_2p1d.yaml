@@ -35,7 +35,7 @@ all:
               omni_placement_config:
                 pattern_path: null
                 max_moe_layer_num: 60
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 10
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -165,7 +165,7 @@ all:
               omni_placement_config:
                 pattern_path: null
                 max_moe_layer_num: 60
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 10
                 max_redundant_per_rank: 1
                 enable_rank_round_robin: true
@@ -294,7 +294,7 @@ all:
               omni_placement_config:
                 pattern_path: null
                 max_moe_layer_num: 60
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
@@ -425,7 +425,7 @@ all:
               omni_placement_config:
                 pattern_path: null
                 max_moe_layer_num: 60
-                enale_dynamic: true
+                enable_dynamic: true
                 max_redundant_per_expert: 1
                 max_redundant_per_rank: 0
                 enable_rank_round_robin: false
