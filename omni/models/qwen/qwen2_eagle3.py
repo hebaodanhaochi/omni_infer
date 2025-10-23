@@ -187,8 +187,9 @@ class Eagle3Qwen2Model(Qwen2Model):
         input_embeds = self.embed_tokens(input_ids)
         hidden_states = self.fc(torch.cat(hidden_states, dim=-1))
         assert hidden_states.shape[-1] == input_embeds.shape[-1]
+        if hidden_states.shape[0] < input_embeds.shape[0]:
+            hidden_states = get_tp_group().all_gather(hidden_states, dim=0)
         residual = None
-
         if self.full_cos is not None:
             cos = torch.index_select(self.full_cos, dim=0, index=positions)  # cos.shape [num_tokens, head_size]
             sin = torch.index_select(self.full_sin, dim=0, index=positions)
