@@ -117,7 +117,7 @@ diff --git a/vllm/v1/worker/gpu_model_runner.py b/vllm/v1/worker/gpu_model_runne
 index 9b848fa..19fd54a 100644
 --- a/vllm/v1/worker/gpu_model_runner.py
 +++ b/vllm/v1/worker/gpu_model_runner.py
-@@ -440,6 +440,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+@@ -440,7 +440,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
              if not req_data.resumed_from_preemption:
                  # Append the new blocks to the existing block IDs.
                  for i in range(len(self.kv_cache_config.kv_cache_groups)):
@@ -126,3 +126,4 @@ index 9b848fa..19fd54a 100644
 +                        req_state.block_ids[i].extend(req_data.new_block_ids[i])
              else:
                  # The request is resumed from preemption.
+                 # Replace the existing block IDs with the new ones.
