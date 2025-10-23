@@ -151,7 +151,7 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
         )
 
         current_layers_names = []
-        for i, kv_cache_group in enumerate(self.runner.kv_cache_cofig.kv_cache_groups):
+        for i, kv_cache_group in enumerate(self.runner.kv_cache_config.kv_cache_groups):
             if kv_cache_spec == kv_cache_group.kv_cache_spec:
                 current_layers_names = kv_cache_group.layer_names
         self.is_spec_metadata = hasattr(self.runner, "drafter") \
