@@ -1,6 +1,6 @@
 # 支持 k8s ascend 集群部署
 
-当前提供一个最简原型支持 omniinfer 在 k8s 上部署，作为演进的基础。
+当前提供一个最小原型支持 omniinfer 在 k8s 上部署，作为演进的基础。
 
 采用1P(POD) + 1D(POD) + 1C(POD)，即 Prefill实例、Decode实例、Global Proxy实例都采用1个POD部署。
 
@@ -11,11 +11,33 @@ helm repo add omniinfer https://${HELM_REPO_URL}/omniai/omniinfer
 helm install omniinfer # -f user-values-config.yaml # 用户修改部分配置
 ```
 
+卸载
+```bash
+helm uninstall omniinfer
+```
+
 ## 安装依赖
 
-1、预先已部署好一个 k8s ascend 集群
+1、部署好一个 k8s ascend 集群
 
 包含组件kubectl命令行管理组件
+
+可基于MindCluster，用Ascend Deployer工具批量安装集群调度组件[参考]
+
+硬件建议规格
+
+- ARM服务器：鲲鹏920芯片，64核以上配置
+- NPU卡：昇腾910C，A3每节点16die
+- 内存：256GB以上，支持NPU显存需求
+- 存储：NVMe SSD用于模型存储
+
+软件版本建议
+
+- Kubernetes: 1.28+
+- Ascend Device Plugin: v6.0.0+
+- 操作系统: OpenEuler 22.03+（ARM版本）
+
+配置好镜像仓库、网络代理等；
 
 2、NFS 共享存储安装与配置：
 
@@ -28,6 +50,8 @@ df -h # 查看是否挂在成功
 ```
 
 3、安装 helm，执行 omniinfer 部署
+
+下载helm [release版本](https://github.com/helm/helm/releases)，如v3.19.0 Linux arm64版本。
 
 ## 验证
 
