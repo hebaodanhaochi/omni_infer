@@ -338,12 +338,18 @@ class DeepseekMLA(nn.Module):
                     [self.q_lora_rank, self.kv_lora_rank + self.qk_rope_head_dim], dim=-1
                 )
                 latent_cache = latent_cache.contiguous()
+                latent_cache = get_attention_tp_group().all_gather(latent_cache, dim=0)
+                q = self.q_a_layernorm(q)
             else:
-                q = self.q_a_proj(hidden_states)[0]
                 latent_cache = self.kv_a_proj_with_mqa(hidden_states)[0]
-            latent_cache = get_attention_tp_group().all_gather(latent_cache, dim=0)
-
-            q = self.q_a_layernorm(q)
+                q_stream = torch.npu.Stream()
+                q_stream.wait_stream(torch.npu.current_stream())
+                latent_cache = get_attention_tp_group().all_gather(latent_cache, dim=0)
+                with torch.npu.stream(q_stream):
+                    q = self.q_a_proj(hidden_states)[0]
+                    q = self.q_a_layernorm(q)
+                torch.npu.current_stream().wait_stream(q_stream)
+                q_stream.wait_stream(torch.npu.current_stream())
             if self.quant_symbol:
                 q_quant, q_scale = torch_npu.npu_dynamic_quant(q)
                 # Quantizing before all_gather can reduce communication overhead.

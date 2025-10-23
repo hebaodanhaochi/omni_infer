@@ -430,7 +430,9 @@ class DeepseekV3ForCausalLM(nn.Module):
         if forward_batch.is_extend_in_batch :
             last_index = torch.cumsum(forward_batch.extend_seq_lens, dim=0) - 1
             pruned_states = hidden_states[last_index]
-        else :
+            if not forward_batch.capture_hidden_mode.need_capture():
+                hidden_states = None
+        else:
             pruned_states = hidden_states
         logits = self.compute_lmhead(pruned_states)
         return LogitsProcessorOutput(
