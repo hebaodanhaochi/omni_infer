@@ -10,5 +10,5 @@ spec:
     app: prefill
   ports:
     - protocol: TCP
-      port: {{ include "omniinfer.apiPortByRole" (dict "role" "prefill" "values" .Values) }}
-      targetPort: {{ include "omniinfer.servicePortByRole" (dict "role" "prefill" "values" .Values) }}
+      port: {{ include "omniinfer.servicePortByRole" (dict "role" "prefill" "values" .Values) }}
+      targetPort: {{ include "omniinfer.apiPortByRole" (dict "role" "prefill" "values" .Values) }}
