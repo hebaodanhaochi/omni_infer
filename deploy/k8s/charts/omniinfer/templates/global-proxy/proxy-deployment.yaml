@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: global-proxy-deployment
-  labels: {{ include "omniinfer.chart" . }}
+  labels: {{- include "omniinfer.labels" . | nindent 4 }}
 spec:
   {{- if .Values.routerSpec.enableRouter }}
   replicas: {{ .Values.routerSpec.replicaCount | default 0 | int }}
@@ -182,7 +182,7 @@ spec:
           mountPath: /usr/bin/hccn_tool
         - name: npu-driver
           mountPath: /usr/local/Ascend/driver
-        securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
+        securityContext: {{- toYaml .Values.securityContext | nindent 10 }}
 
       containers:
       # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)

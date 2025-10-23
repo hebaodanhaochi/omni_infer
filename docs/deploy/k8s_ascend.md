@@ -54,7 +54,7 @@ df -h # 查看是否挂在成功
 下载helm [release版本](https://github.com/helm/helm/releases)，如v3.19.0 Linux arm64版本。
 
 ```bash
-cd deploy/k8s/charts/omniinfer
+cd deploy/k8s/charts/omniinfer # Chart.yaml所在目录
 helm upgrade --install omniinfer .
 ```
 

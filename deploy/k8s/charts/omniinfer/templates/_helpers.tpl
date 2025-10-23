@@ -100,6 +100,10 @@ Usage:
 {{- $servicePort -}}
 {{- end -}}
 
+{{- define "omniinfer.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
 {{/*
 Create chart name and version as used by the chart label.
 */}}
@@ -116,7 +120,7 @@ helm.sh/chart: {{ include "omniinfer.chart" . }}
 {{- if .Chart.Version }}
 app.kubernetes.io/version: {{ .Chart.Version | quote }}
 {{- end }}
-app.kubernetes.io/managed-by: {{ .Chart.Service }}
+app.kubernetes.io/managed-by: Helm
 {{- end }}
 
 {{/*

@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: prefill-deployment
-  labels: {{ include "omniinfer.chart" . }}
+  labels: {{- include "omniinfer.labels" . | nindent 4 }}
   annotations:
     sp-block: "16"
 spec:
@@ -102,7 +102,7 @@ spec:
           mountPath: /usr/bin/hccn_tool
         - name: npu-driver
           mountPath: /usr/local/Ascend/driver
-        securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
+        securityContext: {{- toYaml .Values.securityContext | nindent 10 }}
       # 1.2. 等待全局 ranktable
       - name: wait-for-global-ranktable
         image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
@@ -301,7 +301,7 @@ spec:
         - name: dcmi
           mountPath: /usr/local/dcmi
           readOnly: true
-        securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
+        securityContext: {{- toYaml .Values.securityContext | nindent 10 }}
         resources:
           {{- include "omniinfer.resourcesByRole" (dict "role" "prefill" "values" .Values) }}
 

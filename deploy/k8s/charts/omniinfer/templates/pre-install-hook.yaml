@@ -27,7 +27,7 @@ spec:
       containers:
       - name: clean-ranktable-container
         image: {{ include "omniinfer.image" (list .Values.image.repository .Values.image.tag) | quote }}
-        securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
+        securityContext: {{- toYaml .Values.securityContext | nindent 10 }}
         command: ["/bin/sh", "-c"]
         args:
         - |
