@@ -15,33 +15,34 @@ diff --git a/vllm/v1/core/kv_cache_manager.py b/vllm/v1/core/kv_cache_manager.py
 index 0d3cde0..5cbea31 100644
 --- a/vllm/v1/core/kv_cache_manager.py
 +++ b/vllm/v1/core/kv_cache_manager.py
-@@ -63,8 +63,8 @@ class KVCacheManager:
+@@ -63,9 +63,9 @@ class KVCacheManager:
          enable_kv_cache_events: bool = False,
      ) -> None:
 -        assert len(kv_cache_config.kv_cache_groups) == 1, (
 -            "KVCacheManager does not support hybrid models with more than 1 "
+-            "kv cache group")
 +        if len(kv_cache_config.kv_cache_groups) == 1 and \ 
 +            len(set(type(group.kv_cache_spec) for group in kv_cache_config.kv_cache_groups)) != 1:
 +            raise ValueError("KVCacheManager does not support hybrid types of Attentionspec with more than 1 "
-             "kv cache group")
          kv_cache_spec = kv_cache_config.kv_cache_groups[0].kv_cache_spec
          self.block_size = kv_cache_spec.block_size
+         self.num_gpu_blocks = kv_cache_config.num_blocks
 diff --git a/vllm/v1/core/kv_cache_utils.py b/vllm/v1/core/kv_cache_utils.py
 index 403b540..6d100ff 100644
 --- a/vllm/v1/core/kv_cache_utils.py
 +++ b/vllm/v1/core/kv_cache_utils.py
-@@ -708,9 +708,65 @@ def get_kv_cache_config(vllm_config: VllmConfig,
-         # each layer.
+@@ -717,9 +717,69 @@ def get_kv_cache_config(vllm_config: VllmConfig,
          return _get_kv_cache_config_uniform_type(vllm_config, kv_cache_spec,
                                                   available_memory)
 +    if is_kv_cache_class_uniform(kv_cache_spec):
-+        return _get_kv_cache_config_different_type(vllm_config, kv_cache_spec, available_memory)
- 
++        return _get_kv_cache_config_different_type(vllm_config, kv_cache_spec, 
++                                                   available_memory)
      raise NotImplementedError
  
 +def is_kv_cache_class_uniform(kv_cache_spec: dict[str, KVCacheSpec]) -> bool:
 +    layer_type = set(type(layer) for layer in kv_cache_spec.values())
 +    return len(layer_type) == 1
++
 +
 +def _get_kv_cache_config_different_type(vllm_config: VllmConfig,
 +                                        kv_cache_spec: dict[str, KVCacheSpec]),
@@ -51,12 +52,14 @@ index 403b540..6d100ff 100644
 +        raise ValueError("Hybrid models with different block size are not support yet")
 +    
 +    page_sizes = {layer.page_size_bytes for layer in kv_cache_spec.values()}
++
 +    same_size_kv_cache_spec = {}
 +    for page_size in page_sizes:
-+        same_size_kv_cache_spec.setdefault(page_size, {layer_name: layer for layer_name, 
-+            layer in kv_cache_spec.items() if layer.page_size_bytes == page_size})
++        same_size_kv_cache_spec.setdefault(page_size, {layer_name: layer for layer_name, layer in kv_cache_spec.items() if layer.page_size_bytes == page_size})
++
 +    model_page_sizes = sum(page_size * len(sub_kv_cache_spec) \ 
 +                        for page_size, sub_kv_cache_spec in same_size_kv_cache_spec.items())
++
 +    num_blocks = int(available_memory // model_page_sizes)
 +    num_blocks = max(num_blocks, 0)
 +
@@ -88,7 +91,7 @@ index 403b540..6d100ff 100644
 +        num_blocks=num_blocks, 
 +        tensors=merged_tensors,
 +        kv_cache_groups=create_kv_cache_group_specs(kv_cache_spec,
-+                                                    merged_grouped_layer_names)
++                                                    merged_grouped_layer_names),
 +        )
 +    return kv_cache_config
 +
@@ -115,7 +118,8 @@ index 9b848fa..19fd54a 100644
              if not req_data.resumed_from_preemption:
                  # Append the new blocks to the existing block IDs.
                  for i in range(len(self.kv_cache_config.kv_cache_groups)):
+-                 req_state.block_ids[i].extend(req_data.new_block_ids[i])
 +                    if i < len(req_state.block_ids):
-                     req_state.block_ids[i].extend(req_data.new_block_ids[i])
++                        req_state.block_ids[i].extend(req_data.new_block_ids[i])
              else:
                  # The request is resumed from preemption.
