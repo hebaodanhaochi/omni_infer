@@ -88,3 +88,71 @@ index b3e65917d..6d37cd316 100644
          # Copy the prompt token ids and output token ids.
          num_prompt_tokens = len(request.prompt_token_ids)
          self.num_prompt_tokens[req_index] = num_prompt_tokens
+index dc38daa38..d398332b4 100644
+--- a/vllm/sampling_params.py
++++ b/vllm/sampling_params.py
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ """Sampling parameters for text generation."""
+ import copy
++import json as JSON
+ from dataclasses import dataclass
+ from enum import Enum, IntEnum
+ from functools import cached_property
+@@ -449,6 +450,56 @@ class SamplingParams(
+                 RequestOutputKind.DELTA):
+             raise ValueError("best_of must equal n to use output_kind=DELTA")
+
++        if self.guided_decoding is not None and \
++                self.guided_decoding.backend is not None and \
++                self.guided_decoding.backend != "xgrammar":
++            raise ValueError("Not support any backend except xgrammar")
++        if self.guided_decoding is not None and \
++                self.guided_decoding.choice is not None:
++            if not isinstance(self.guided_decoding.choice, list):
++                raise ValueError("guided decoding choice must be a list.")
++            if len(self.guided_decoding.choice) == 0:
++                raise ValueError("guided decoding choice can not be an empty [].")
++            else:
++                for choice in self.guided_decoding.choice:
++                    if not isinstance(choice, str):
++                        raise ValueError(f"Invalid guided decoding choice value:{choice}, it's not a str.")
++        if self.guided_decoding is not None and \
++                self.guided_decoding.json is not None:
++            guided_decoding_json = self.guided_decoding.json
++            if isinstance(guided_decoding_json, str):
++                if len(guided_decoding_json) == 0:
++                    raise ValueError("guided json can not be empty.")
++                if guided_decoding_json.isdigit():
++                    raise ValueError("guided json can not be digit.")
++                guided_decoding_dict = None
++                try:
++                    guided_decoding_dict = JSON.loads(guided_decoding_json)
++                except (JSON.JSONDecodeError, TypeError):
++                    raise ValueError("guided decoding json is invalid json format")
++                finally:
++                    if guided_decoding_dict is not None and \
++                            len(guided_decoding_dict) == 0:
++                        raise ValueError("guided decoding json can not be an empty {}.")
++
++            if isinstance(guided_decoding_json, dict):
++                if len(guided_decoding_json) == 0:
++                    raise ValueError("guided decoding json can not be an empty {}.")
++
++            if not isinstance(guided_decoding_json, str) and \
++                    not isinstance(guided_decoding_json, dict):
++                raise ValueError("guided decoding json must be str or dict type.")
++
++        if self.guided_decoding is not None and \
++                self.guided_decoding.regex is not None:
++            raise ValueError("guided regex is not supported in guided decoding.")
++        if self.guided_decoding is not None and \
++                self.guided_decoding.whitespace_pattern is not None:
++            raise ValueError("guided whitespace_pattern is not supported in guided decoding.")
++        if self.guided_decoding is not None and \
++                self.guided_decoding.grammar is not None:
++            raise ValueError("guided grammar is not supported in guided decoding.")
++
+     def _verify_greedy_sampling(self) -> None:
+         if self.n > 1:
+             raise ValueError("n must be 1 when using greedy sampling, "
