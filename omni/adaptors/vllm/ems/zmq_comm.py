@@ -1,5 +1,5 @@
 from typing import Any
-import tempfile  # 如果要使用IPC方式，需要/tmp路径
+import tempfile  # 如果使用IPC方式，需要/tmp路径
 import zmq
 from enum import Enum
 

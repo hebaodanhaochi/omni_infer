@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Optional, Tuple, List
 
-import llm_datadist # type:ignore
+import llm_datadist  # type:ignore
 import torch
 from vllm.attention.backends.abstract import AttentionMetadata
 from vllm.config import VllmConfig
@@ -71,7 +71,7 @@ class CcConnector(KVConnectorBase_V1):
     # Worker-side methods
     # ===============================
 
-    def register_kv_caches(self, kv_caches: Tuple[torch.Tensor]):
+    def register_kv_caches(self, kv_caches: dict[str, Tuple[torch.Tensor]]):
         self.connector_worker.register_kv_caches(kv_caches)
 
     def get_finished(self, finished_req_ids: set[str]) -> tuple[Optional[set[str]], Optional[set[str]]]:
@@ -169,7 +169,7 @@ class CcConnectorScheduler:
 
             block_hashes = self._cal_block_hashes(new_req.prompt_token_ids, self.block_size)[
                            num_computed_blocks: num_total_blocks]
-            block_ids = new_req.block_ids[0][num_computed_blocks: num_total_blocks]
+            block_ids = new_req.block_ids[0][num_computed_blocks:num_total_blocks]
             req_meta = CcReqMeta(req_id=new_req.req_id,
                              num_computed_blocks=num_computed_blocks,
                              num_total_blocks=num_total_blocks,
@@ -181,7 +181,7 @@ class CcConnectorScheduler:
         
         return connector_meta
     
-    def request_finished(self, request: "Request", block_ids: list[int],) -> tuple[bool, Optional[dict[str, Any]]]:
+    def request_finished(self, request: "Request", block_ids: list[int], ) -> tuple[bool, Optional[dict[str, Any]]]:
         if request.request_id in self.processed_requests:
             self.processed_requests.remove(request.request_id)
         
@@ -189,7 +189,7 @@ class CcConnectorScheduler:
         return False, None
     
     def _need_load(self, num_computed_blocks: int, num_total_blocks: int) -> bool:
-        # 长度小于ems_num_min_reuse_tokens, 不load
+        # 长度小于ems_num_min_reuse_tokens，不load
         if num_total_blocks * self.block_size < EmsEnv.ems_num_min_reuse_tokens:
             return False
         # load block数量小于ems_num_min_load_blocks， 不load
@@ -198,7 +198,7 @@ class CcConnectorScheduler:
         
         return True
     
-    def _need_save(self,  num_computed_blocks: int, num_total_blocks: int) -> bool:
+    def _need_save(self, num_computed_blocks: int, num_total_blocks: int) -> bool:
         # 长度小于ems_num_min_reuse_tokens, 不save
         if num_total_blocks * self.block_size < EmsEnv.ems_num_min_reuse_tokens:
             return False
@@ -214,7 +214,7 @@ class CcConnectorScheduler:
         num_blocks = len(token_ids) // block_size
 
         for block_id in range(num_blocks):
-            block_hash = self._cal_block_hash(token_ids[block_id * block_size: (block_id + 1) * block_size],
+            block_hash = self._cal_block_hash(token_ids[block_id * block_size:(block_id + 1) * block_size],
                                                 prev_block_hash)
             result.append(block_hash)
             prev_block_hash = block_hash
@@ -224,13 +224,13 @@ class CcConnectorScheduler:
     def _cal_block_hash(self, block_token_ids: List[int], prev_block_hash: int) -> int:
         return hash((prev_block_hash, *block_token_ids))
     
-class CcConnectorWorker:  
+class CcConnectorWorker:
     SPLITTER = "+@-"
 
-    def __init__(self, vllm_config:VllmConfig):
+    def __init__(self, vllm_config: VllmConfig):
         self.ems_adapter = EmsAdapter(vllm_config)
 
-    def register_kv_caches(self, kv_caches:dict[str, Tuple[torch.Tensor]]):
+    def register_kv_caches(self, kv_caches: dict[str, Tuple[torch.Tensor]]):
         return self.ems_adapter.register_kv_caches(kv_caches)
     
     def start_load_kv(self, metadata: CcConnectorMetadata):

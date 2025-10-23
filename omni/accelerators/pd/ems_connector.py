@@ -21,7 +21,7 @@ class EmsConnectorMetadata(KVConnectorMetadata):
 
 class EmsConnector(KVConnectorBase_V1):
 
-    def __init__(self, vllm_config:VllmConfig, role:KVConnectorRole):
+    def __init__(self, vllm_config: VllmConfig, role: KVConnectorRole):
         self._cc_connector = CcConnector(vllm_config, role)
         self._pd_connector = LLMDataDistConnector(vllm_config, role)
         self._connectors: list[KVConnectorBase_V1] = [self._cc_connector, self._pd_connector]
@@ -30,7 +30,7 @@ class EmsConnector(KVConnectorBase_V1):
     # Scheduler-side methods
     # ===============================
 
-    def get_num_new_matched_tokens(self, request: "Request",  num_computed_tokens: int) -> tuple[int, bool]:
+    def get_num_new_matched_tokens(self, request: "Request", num_computed_tokens: int) -> tuple[int, bool]:
         self._pd_connector.get_num_new_matched_tokens(request, num_computed_tokens)
         return self._cc_connector.get_num_new_matched_tokens(request, num_computed_tokens)
     
@@ -50,7 +50,7 @@ class EmsConnector(KVConnectorBase_V1):
     # Worker-side methods
     # ===============================
 
-    def register_kv_caches(self, kv_caches: Tuple[torch.Tensor]):
+    def register_kv_caches(self, kv_caches: dict[str, Tuple[torch.Tensor]]):
         for connector in self._connectors:
             connector.register_kv_caches(kv_caches)
 
@@ -70,7 +70,7 @@ class EmsConnector(KVConnectorBase_V1):
         for connector in self._connectors:
             connector.wait_for_layer_load(layer_name)
 
-    def save_kv_layer(self, layer_name: str, kv_layer: torch.Tensor, attn_metadata: "AttentionMetadata", 
+    def save_kv_layer(self, layer_name: str, kv_layer: torch.Tensor, attn_metadata: "AttentionMetadata",
                       **kwargs) -> None:
         for connector in self._connectors:
             connector.save_kv_layer(layer_name, kv_layer, attn_metadata, **kwargs)
