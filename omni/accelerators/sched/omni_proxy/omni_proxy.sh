@@ -12,6 +12,7 @@ prefill_endpoints=""
 decode_endpoints=""
 log_file="/tmp/nginx_error.log"
 log_level="notice"
+access_log_file="/tmp/nginx_access.log"
 omni_proxy_pd_policy="sequential"
 omni_proxy_model_path=""
 omni_proxy_max_batch_num_token="32000"
@@ -21,6 +22,7 @@ omni_proxy_prefill_starvation_timeout="400"
 
 dry_run=false
 stop=false
+reload=false
 rollback=false
 
 print_help() {
@@ -36,6 +38,7 @@ print_help() {
     echo "  --decode-endpoints <list>       Comma-separated backend servers for decode"
     echo "  --log-file <path>               Log file path (default: /tmp/nginx_error.log)"
     echo "  --log-level <LEVEL>             Log level (default: notice)"
+    echo "  --access-log-file <path>        Access log file path (default: /tmp/nginx_access.log)"
     echo "  --omni-proxy-pd-policy <policy> sequential or parallel (default: sequential)"
     echo "  --omni-proxy-model-path <path>  Path to model directory (default: unset)"
     echo "  --omni-proxy-max-batch-num-token <N>      max_batch_num_token (default: 32000)"
@@ -44,6 +47,7 @@ print_help() {
     echo "  --omni-proxy-prefill-starvation-timeout <N> prefill_starvation_timeout (default: 400)"
     echo "  --dry-run                       Only generate nginx config, do not start nginx"
     echo "  --stop                          Stop nginx"
+    echo "  --reload                        Reload nginx config without restarting"
     echo "  --rollback                      Rollback nginx config if backup exists (must be used with --stop)"
     echo "  --help                          Show this help message"
     echo ""
@@ -94,6 +98,10 @@ while [[ $# -gt 0 ]]; do
             log_level="$2"
             shift 2
             ;;
+        --access-log-file)
+            access_log_file="$2"
+            shift 2
+            ;;
         --omni-proxy-pd-policy)
             if [[ "$2" != "sequential" && "$2" != "parallel" ]]; then
                 echo "Error: --omni-proxy-pd-policy must be 'sequential' or 'parallel'"
@@ -130,6 +138,10 @@ while [[ $# -gt 0 ]]; do
             stop=true
             shift 1
             ;;
+        --reload)
+            reload=true
+            shift 1
+            ;;
         --rollback)
             rollback=true
             shift 1
@@ -162,6 +174,25 @@ function start_nginx() {
     fi
     echo "Starting nginx with config $nginx_conf_file..."
     nginx -c "$nginx_conf_file"
+}
+
+function do_reload() {
+    echo "Generating new nginx config for reload..."
+    generate_nginx_conf
+
+    echo "Testing new nginx config..."
+    if ! nginx -t -c "$nginx_conf_file"; then
+        echo "Error: New nginx config is invalid. Aborting reload."
+        rollback_nginx_conf "$nginx_conf_file"
+        exit 1
+    fi
+
+    echo "Reloading nginx with new config..."
+    if ! nginx -s reload; then
+        echo "Error: Failed to reload nginx. Check nginx error logs."
+        exit 1
+    fi
+    echo "Nginx reloaded successfully."
 }
 
 function rollback_nginx_conf() {
@@ -210,11 +241,58 @@ function gen_upstream_block() {
     echo -e "$block"
 }
 
+function gen_access_log() {
+    echo "log_format json_combined escape=json
+    '{'
+        'time:\"\$msec\",'
+        'request_id:\"\$http_x_request_id\",'
+        'request_time:\"\$request_time\",'
+        'upstream_addr:\"\$upstream_addr\",'
+        'connection_info:\"\$connection:\$connection_time\",'
+        'time_iso8601:\"\$time_iso8601\",'
+        'status:\"\$status\",'
+        'upstream_connect_time:\"\$upstream_connect_time\",'
+        'upstream_header_time:\"\$upstream_header_time\",'
+        'upstream_response_time:\"\$upstream_response_time\",'
+        'upstream_bytes_received:\"\$upstream_bytes_received\",'
+        'body_bytes_sent:\"\$body_bytes_sent\",'
+        'promt_tks:\"\$promt_tks\",'
+        'decoded_tks:\"\$decoded_tks\",'
+        'max_tks:\"\$max_tks\",'
+        'max_match:\"\$max_match\",'
+        'rcved:\"\$rcved\",'
+        'cont_rcved:\"\$cont_rcved\",'
+        'tknized:\"\$tknized\",'
+        'apc:\"\$apc\",'
+        'wait_p:\"\$wait_p\",'
+        'p_sched:\"\$p_sched\",'
+        'to_p:\"\$to_p\",'
+        'p_ed:\"\$p_ed\",'
+        'wait_d:\"\$wait_d\",'
+        'd_sched:\"\$d_sched\",'
+        'to_d:\"\$to_d\",'
+        '1st_tk:\"\$1st_tk\",'
+        'tpot:\"\$tpot\",'
+        'ttft:\"\$ttft\",'
+        'latency:\"\$latency\"'
+    '}';
+    access_log ${access_log_file} json_combined;
+    "
+}
+
 function generate_nginx_conf() {
     affinity_masks=$(gen_affinity_masks "$start_core_index" "$core_num")
     # backup config if exists
     if [[ -f "$nginx_conf_file" ]]; then
         \cp -n "$nginx_conf_file" "${nginx_conf_file}_bak"
+    fi
+
+    # Ensure log_file directory exists
+    if [[ -n "$log_file" ]]; then
+        log_dir=$(dirname "$log_file")
+        if [[ ! -d "$log_dir" ]]; then
+            mkdir -p "$log_dir"
+        fi
     fi
 
     cat > "$nginx_conf_file" <<EOF
@@ -241,6 +319,7 @@ events {
 }
 
 http {
+    $(gen_access_log)
     proxy_http_version 1.1;
     tcp_nodelay on;
     client_max_body_size 10M;
@@ -287,6 +366,11 @@ EOF
             default_type text/plain;
         }
 
+        location = /omni_proxy/health {
+            omni_proxy_health_status on;
+            default_type application/json; 
+        }
+
         location ~ ^/prefill_sub(?<orig>/.*)\$ {
             internal;
             proxy_pass http://prefill_endpoints\$orig\$is_args\$args;
@@ -324,7 +408,9 @@ function do_stop() {
 }
 
 function main() {
-    if [ "$stop" = false ]; then
+    if [ "$reload" = true ]; then
+        do_reload
+    elif [ "$stop" = false ]; then
         do_start
     else
         do_stop
