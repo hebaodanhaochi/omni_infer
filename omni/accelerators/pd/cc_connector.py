@@ -4,7 +4,7 @@ from typing import Any, Optional, Tuple, List
 
 import llm_datadist # type:ignore
 import torch
-from vllm.attention.backends.abstract import AttentinoMetadata
+from vllm.attention.backends.abstract import AttentionMetadata
 from vllm.config import VllmConfig
 from vllm.distributed.kv_transfer.kv_connector.v1.base import (KVConnectorBase_V1, KVConnectorMetadata, KVConnectorRole)
 from vllm.forward_context import ForwardContext
@@ -61,7 +61,7 @@ class CcConnector(KVConnectorBase_V1):
     def update_state_after_alloc(self, request: "Request", blocks: "KVCacheBlocks", num_external_tokens: int):
         return self.connector_scheduler.update_state_after_alloc(request, blocks, num_external_tokens)
 
-    def build_connector_metadata(self, scheduler_output: SchedulerOutput) -> KVConnectorMetadata:
+    def build_connector_meta(self, scheduler_output: SchedulerOutput) -> KVConnectorMetadata:
         return self.connector_scheduler.build_connector_meta(scheduler_output)
 
     def request_finished(self, request: "Request", block_ids: list[int]) -> tuple[bool, Optional[dict[str, Any]]]:
@@ -99,7 +99,7 @@ class CcConnectorScheduler:
         self.processed_requests: set[str] = set()
         self.meta_load_reqs: dict[str, CcReqMeta] = {}
     
-    def get_num_new_matched_tokens(self, request: Request, num_computed_tokens: int) -> tuple[int, bool]:
+    def get_num_new_matched_tokens(self, request: "Request", num_computed_tokens: int) -> tuple[int, bool]:
         if request.request_id in self.processed_requests:
             logger.debug(f"req {request.request_id} already in processed requests.")
             return 0, False
@@ -211,7 +211,7 @@ class CcConnectorScheduler:
     def _cal_block_hashes(self, token_ids: List[int], block_size) -> List[int]:
         result: List[int] = []
         prev_block_hash = 0
-        num_blocks = len(token_ids) // self.block_size
+        num_blocks = len(token_ids) // block_size
 
         for block_id in range(num_blocks):
             block_hash = self._cal_block_hash(token_ids[block_id * block_size: (block_id + 1) * block_size],
@@ -225,7 +225,7 @@ class CcConnectorScheduler:
         return hash((prev_block_hash, *block_token_ids))
     
 class CcConnectorWorker:  
-    SPLITER = "+@-"
+    SPLITTER = "+@-"
 
     def __init__(self, vllm_config:VllmConfig):
         self.ems_adapter = EmsAdapter(vllm_config)
@@ -252,7 +252,7 @@ class CcConnectorWorker:
     def get_finished(self, finished_req_ids: set[str]) -> tuple[Optional[set[str]], Optional[set[str]]]:
         finished_load_reqs = self.ems_adapter.get_finished_load_reqs()
 
-        all_done_recving: set[str] = {f"{req_id}{self.SPLITER}{num_success_tokens}"
+        all_done_recving: set[str] = {f"{req_id}{self.SPLITTER}{num_success_tokens}"
                                       for req_id, num_success_tokens in finished_load_reqs}
         all_done_sending: set[str] = set()
 

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
 import torch
-from vllm.attention.backends.abstract import AttentinoMetadata
+from vllm.attention.backends.abstract import AttentionMetadata
 from vllm.config import VllmConfig
 from vllm.distributed.kv_transfer.kv_connector.v1.base import (KVConnectorBase_V1, KVConnectorMetadata, KVConnectorRole)
 from vllm.forward_context import ForwardContext
@@ -38,8 +38,8 @@ class EmsConnector(KVConnectorBase_V1):
         for connector in self._connectors:
             connector.update_state_after_alloc(request, blocks, num_external_tokens)
 
-    def build_connector_metadata(self, scheduler_output: SchedulerOutput) -> KVConnectorMetadata:
-        return EmsConnectorMetadata(metadata=tuple(c.build_connector_metadata(scheduler_output) for c in self._connectors))
+    def build_connector_meta(self, scheduler_output: SchedulerOutput) -> KVConnectorMetadata:
+        return EmsConnectorMetadata(metadata=tuple(c.build_connector_meta(scheduler_output) for c in self._connectors))
 
     def request_finished(self, request: "Request", block_ids: list[int]) -> tuple[bool, Optional[dict[str, Any]]]:
         # CcConnector的返回值没有实际意义，无需处理
@@ -55,8 +55,8 @@ class EmsConnector(KVConnectorBase_V1):
             connector.register_kv_caches(kv_caches)
 
     def bind_connector_metadata(self, connector_metada: KVConnectorMetadata) -> None:
-        for connector, connector_metada in zip(self._connectors, connector_metada.metadata):
-            connector.bind_connector_metadata(connector_metada)
+        for connector, connector_meta in zip(self._connectors, connector_metada.metadata):
+            connector.bind_connector_metadata(connector_meta)
     
     def clear_connector_metadata(self) -> None:
         for connector in self._connectors:

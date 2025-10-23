@@ -12,7 +12,7 @@ def _update_waiting_for_remote_kv(self, request: Request) -> bool:
     finished_recving_kv_reqs = {
         req_id: (int(num_success_tokens), item)
         for item in self.finished_recving_kv_req_ids
-        for req_id, num_success_tokens in [item.split(CcConnectorWorker.SPLITER)]
+        for req_id, num_success_tokens in [item.split(CcConnectorWorker.SPLITTER)]
     }
 
     if finished_recving_kv_reqs:
@@ -33,8 +33,8 @@ def _update_waiting_for_remote_kv(self, request: Request) -> bool:
     request.num_computed_tokens = num_computed_tokens
 
     # Return that we are ready.
-    self.finished_recving_kv_req_ids.remove(request.request_id)
+    self.finished_recving_kv_req_ids.remove(finished_recving_kv_reqs[request.request_id][1])
     return True
 
 Scheduler.__update_waiting_for_remote_kv = _update_waiting_for_remote_kv
-print("++++++++++++++++++++++++patch_ems+++++++++++++++++++++++++++")
+print("++++++++++++++++++++++patch_ems++++++++++++++++++++++++++++")
