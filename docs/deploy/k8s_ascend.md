@@ -11,6 +11,8 @@ helm repo add omniinfer https://${HELM_REPO_URL}/omniai/omniinfer
 helm install omniinfer # -f user-values-config.yaml # 用户修改部分配置
 ```
 
+部署前，确保依赖已安装
+
 卸载
 ```bash
 helm uninstall omniinfer
@@ -42,20 +44,47 @@ helm uninstall omniinfer
 2、NFS 共享存储安装与配置：
 
 ```bash
+IP_A=XXX # 机器A的IP（NFS 服务器）
+mkdir -p /data/shared
+vim /etc/exports # 添加`/data/shared *(rw,sync,no_root_squash,no_subtree_check)`
+systemctl start nfs-server
+
+# 在其他机器执行
 yum install nfs-utils -y
 mkdir -p /mnt/nfs_shared # 本地挂载点
-mount -t nfs 机器A的IP:/data/shared /mnt/nfs_shared
+mount -t nfs ${IP_A}:/data/shared /mnt/nfs_shared
 df -h # 查看是否挂在成功
-# showmount -e 机器A的IP
+# showmount -e ${IP_A}
 ```
 
-3、安装 helm，执行 omniinfer 部署
+3、准备模型数据
+
+下载到如 /data/models 目录下；
+
+```bash
+# ls /data/models/
+QwQ-32B
+```
+
+或者通过NFS挂载
+
+```bash
+# df -h
+Filesystem                  Size  Used Avail Use% Mounted on
+7.150.8.27:/data/shared     3.0T  2.7T  147G  95% /mnt/nfs_shared
+7.150.8.27:/data/models     3.0T  2.7T  147G  95% /data/models
+```
+
+4、安装 helm，执行 omniinfer 部署
 
 下载helm [release版本](https://github.com/helm/helm/releases)，如v3.19.0 Linux arm64版本。
 
 ```bash
 cd deploy/k8s/charts/omniinfer # Chart.yaml所在目录
-helm upgrade --install omniinfer .
+helm install omniinfer . \
+  --set mount.data.hostPath=/data \
+  --set mount.model.path=/data/models \
+  --set mount.log.path=/data/log_path
 ```
 
 ## 验证
