@@ -1620,13 +1620,13 @@ static ngx_int_t omni_proxy_post_config(ngx_conf_t *cf)
     }
     *h = ngx_http_omni_proxy_metrics_handler;
 
-    return NGX_OK;
-
     h = ngx_array_push(&cmcf->phases[NGX_HTTP_CONTENT_PHASE].handlers);
     if (h == NULL) {
         return NGX_ERROR;
     }
     *h = ngx_http_omni_proxy_health_status_handler;
+    
+    return NGX_OK;
 }
 
 static void ngx_omni_tokenizer_pipe_handler(ngx_event_t *ev)
