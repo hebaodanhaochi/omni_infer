@@ -185,10 +185,7 @@ class Eagle3Qwen2Model(Qwen2Model):
         attn_metadata: AttentionMetadata,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         input_embeds = self.embed_tokens(input_ids)
-        hidden_states = self.fc(torch.cat(hidden_states, dim=-1))
-        assert hidden_states.shape[-1] == input_embeds.shape[-1]
-        if hidden_states.shape[0] < input_embeds.shape[0]:
-            hidden_states = get_tp_group().all_gather(hidden_states, dim=0)
+
         residual = None
 
         if self.full_cos is not None:
@@ -291,6 +288,13 @@ class Eagle3Qwen2ForCausalLM(Qwen2ForCausalLM, GraphCompileConfiguration):
         ), float('-inf'))
         logits_new[:, self.draft_id_to_target_id] = logits
         return logits_new
+
+    def combine_hidden_states(
+        self,
+        hidden_states: torch.Tensor,
+    ) -> torch.Tensor:
+        # combine multiple auxiliary hidden states returned by eagle3
+        return self.model.fc(torch.cat(hidden_states, dim=-1))
 
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]):
         model_weights = {}
