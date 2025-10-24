@@ -408,8 +408,8 @@ def maybe_split_kv_caches_for_spec_layers(flatten_kv_caches):
             flatten_kv_caches_split.extend(shape_dict.values())
             need_split = True
         
-        if len(flatten_kv_caches_split) == 0:
-            return flatten_kv_caches
-        else:
-            return flatten_kv_caches_split
+    if len(flatten_kv_caches_split) == 0:
+        return flatten_kv_caches
+    else:
+        return flatten_kv_caches_split
 RankLinkInfo = namedtuple("RankLinkInfo", ["comm_name", "comm_id", "cluster_rank_info"])
