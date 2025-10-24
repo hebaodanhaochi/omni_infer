@@ -843,10 +843,18 @@ class NPUModelRunner(GPUModelRunner):
             cost_bitmask = start_4 - start_3
             cost_disc = start_5 - start_4
             cost_sampler = start_6 - start_5
-            cost_output = time.time() - start_6
-            cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_output
-            logger.info(f" ***** execute model cost:{cost:.6f}={cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}+{cost_sampler:.6f}+{cost_disc:.6f}+{cost_output:.6f}")
-        spec_token_ids = None if spec_tokens_tensor is None else spec_tokens_tensor.tolist()
+            cost_drafter = start_7 - start_6
+            cost_output = time.time() - start_7
+            cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_drafter + cost_output
+            logger.info(f" ***** execute model cost:{cost:.6f}="
+                        f"{cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}"
+                        f"+{cost_disc:.6f}+{cost_sampler:.6f}+{cost_drafter:.6f}+{cost_output:.6f}")
+
+        spec_token_ids = None if spec_tokens_tensor is None else self.rejection_sampler.parse_output(
+            spec_tokens_tensor,
+            self.input_batch.vocab_size,
+        )
+
         logprobs_tensors = sampler_output.logprobs_tensors
         logprobs_lists = logprobs_tensors.tolists() if logprobs_tensors is not None else None
         for sampled_token_ids in sampled_token_ids_list:
@@ -865,24 +873,6 @@ class NPUModelRunner(GPUModelRunner):
                 cached_sampled_token_ids = valid_sampled_token_ids
             else:
                 _ = [x.extend(y) for x, y in zip(cached_sampled_token_ids, valid_sampled_token_ids)]
-
-            cost_upd_states = start_1 - start
-            cost_proc_reqs = start_2 - start_1
-            cost_logits = start_3 - start_2
-            cost_bitmask = start_4 - start_3
-            cost_disc = start_5 - start_4
-            cost_sampler = start_6 - start_5
-            cost_drafter = start_7 - start_6
-            cost_output = time.time() - start_7
-            cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_drafter + cost_output
-            logger.info(f" ***** execute model cost:{cost:.6f}="
-                        f"{cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}"
-                        f"+{cost_disc:.6f}+{cost_sampler:.6f}+{cost_drafter:.6f}+{cost_output:.6f}")
-
-        spec_token_ids = None if spec_tokens_tensor is None else self.rejection_sampler.parse_output(
-            spec_tokens_tensor,
-            self.input_batch.vocab_size,
-        )
 
         # Mask out the sampled tokens that should not be sampled.
         for i in discard_sampled_tokens_req_indices:
