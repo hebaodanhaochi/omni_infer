@@ -56,6 +56,7 @@ typedef struct omni_request_metrics_s
     ngx_msec_t time_first_token;
     ngx_msec_t tpot;
     ngx_msec_t ttft;
+    ngx_uint_t http_status;  
 } omni_request_metrics_t;
 
 typedef struct omni_request_s
@@ -200,7 +201,7 @@ typedef struct omni_global_state_s
     ngx_atomic_t ttft_count;
     ngx_atomic_t tpot_buckets[OMNI_TPOT_BUCKETS_COUNT];
     ngx_atomic_t tpot_sum_ms;
-    ngx_atomic_t tpot_count
+    ngx_atomic_t tpot_count;
     ngx_atomic_t e2e_buckets[OMNI_E2E_BUCKETS_COUNT];
     ngx_atomic_t e2e_sum_ms;
     ngx_atomic_t e2e_count;

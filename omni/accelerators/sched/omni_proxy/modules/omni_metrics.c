@@ -310,7 +310,7 @@ static u_char *export_histogram_series(u_char *p, u_char *end,
     // HELP/TYPE
     p = ngx_snprintf(p, end - p, "# HELP %s %s\n", metric_name, help);
     p = ngx_snprintf(p, end - p, "# TYPE %s histogram\n", metric_name);
-    // 累积计数
+    // accumulate
     ngx_uint_t cumulative = 0;
     for (ngx_uint_t i = 0; i < nbuckets - 1; i++)
     {
@@ -319,10 +319,10 @@ static u_char *export_histogram_series(u_char *p, u_char *end,
         double le = ((double)bounds_ms[i]) / 1000.0;
         p = ngx_snprintf(p, end - p, "%s_bucket{engine=\"0\",model_name=\"%s\",le=\"%.3f\"} %ui\n", metric_name, model, le, cumulative);
     }
-    // +Inf 桶
+    // +Inf bucket
     p = ngx_snprintf(p, end - p, "%s_bucket{engine=\"0\",model_name=\"%s\",le=\"+Inf\"} %uA\n", metric_name, model, count);
 
-    // sum / count（秒）
+    // sum / count（sec）
     p = ngx_snprintf(p, end - p, "%s_sum %.6f\n", metric_name, ((double)sum_ms) / 1000.0);
     p = ngx_snprintf(p, end - p, "%s_count %uA\n", metric_name, count);
 
