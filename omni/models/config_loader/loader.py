@@ -38,8 +38,8 @@ class TaskConfig:
     is_pd_disaggregation: bool = True
     is_prefill_node: bool = True # decode_node when it's False
     quant_type: str = "w8a8"
-    prefill_nodes_num: int = 0
-    decode_nodes_num: int = 0
+    prefill_node_num: int = 0
+    decode_node_num: int = 0
     enable_omni_placement: bool = False
     decode_gear_list: list[int] = field(default_factory = lambda: [1])
     enable_chunked_prefill: bool = False
@@ -235,7 +235,7 @@ def _load_best_practice_config():
     configs_data = _loader_configs_data(best_practice_configs_path)
     
     config_map = {
-        (c["model"], c["hardware"], c["precision"], c["pd_disaggregation"],c["prefill_nodes_num"],c["decode_nodes_num"]): \
+        (c["model"], c["hardware"], c["precision"], c["pd_disaggregation"],c["prefill_node_num"],c["decode_node_num"]): \
         (c["prefill_config_file"], c["decode_config_file"])
         for c in configs_data
     }
@@ -248,7 +248,7 @@ def _get_best_practice_config(task_config):
 
     best_practice_model_config_path = config_map.get((task_config.model_name,
         task_config.hardware_platform, task_config.quant_type, task_config.is_pd_disaggregation,
-        task_config.prefill_nodes_num,task_config.decode_nodes_num), None)
+        task_config.prefill_node_num,task_config.decode_node_num), None)
     
     task_info = f'{task_config.model_name}_{task_config.quant_type}_{task_config.hardware_platform}'
     if best_practice_model_config_path:

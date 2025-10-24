@@ -10,8 +10,6 @@
         "best_ep": false,
         "merge_qkv": false,
         "gmm_nz": true,
-        "use_omni_placement": true,
-        "omni_placement_config_path": "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_p.yaml",
         "control_accept_rate": -1,
         "enable_prefill_micro_batch": false
     }

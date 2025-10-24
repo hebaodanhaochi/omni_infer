@@ -2,7 +2,6 @@
     "model_parallel_config": {
         "dense_mlp_tp_size": 1,
         "o_proj_tp_size": 1,
-        "dp_size": 288,
         "redundancy_shared_expert_num": 32
     },
     "operator_optimization_config": {
@@ -13,11 +12,9 @@
         "merge_qkv": false,
         "gmm_nz": true,
         "decode_moe_dispatch_combine": true,
-        "use_omni_placement": true,
-        "omni_placement_config_path": "../../tests/test_config/ep_pangu_718b_w4a8c16_a3_18p1d_d.yaml",
         "use_super_kernel": true,
         "use_mlaprolog": false,
-        "opt_w2_scale_cast": true,
+        "cast_w2_scale_f32": true,
         "control_accept_rate": -1,
         "shared_experts_to_gmm": true,
         "mla_multistream_limit_core": "",
