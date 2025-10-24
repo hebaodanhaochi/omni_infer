@@ -66,13 +66,14 @@ df -h # 查看是否挂在成功
 QwQ-32B
 ```
 
-或者通过NFS挂载
+建议每台机器都通过NFS挂载，方便调度到任何一台机器上
 
 ```bash
-# df -h
-Filesystem                  Size  Used Avail Use% Mounted on
-7.150.8.27:/data/shared     3.0T  2.7T  147G  95% /mnt/nfs_shared
-7.150.8.27:/data/models     3.0T  2.7T  147G  95% /data/models
+mount -t nfs 7.150.8.27:/data/models /data/models
+df -h
+# Filesystem                  Size  Used Avail Use% Mounted on
+# 7.150.8.27:/data/shared     3.0T  2.7T  147G  95% /mnt/nfs_shared
+# 7.150.8.27:/data/models     3.0T  2.7T  147G  95% /data/models
 ```
 
 4、安装 helm，执行 omniinfer 部署
