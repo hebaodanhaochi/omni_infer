@@ -373,9 +373,17 @@ class PrefillOmniCache(BaseOmniCache):
         pad_slot_id: int,
         orig_slot_mapping: torch.Tensor,
     ):
+        orig_shape = orig_slot_mapping.shape
+        if model_extra_config.parall_config.attn_sp_size > 1:
+            orig_slot_mapping = pad_inputs(
+                orig_slot_mapping,
+                query_lens_list,
+                model_extra_config.parall_config.attn_sp_size * 2,
+                pad_slot_id
+            )
         blocks, slots = orig_slot_mapping // self.block_size, orig_slot_mapping % self.block_size
         ranks, rank_slots = slots // self.rank_block_size, slots % self.node_block_size
-        token_idx = torch.nonzero(ranks == self.tp_rank, as_tuple=True)[0]
+        token_idx = torch.nonzero((ranks == self.tp_rank) & (orig_slot_mapping > 0), as_tuple=True)[0]
         slot_mapping = blocks[token_idx] * self.node_block_size + rank_slots[token_idx]
         num_tokens = token_idx.shape[0]
 
@@ -398,8 +406,8 @@ class PrefillOmniCache(BaseOmniCache):
             slot_mapping.append(padding)
         slot_mapping = torch.cat(slot_mapping, dim=0)
 
-        if slot_mapping.shape != orig_slot_mapping.shape:
-            raise RuntimeError(f"Slot mapping shape mismatch! {slot_mapping.shape=}, {orig_slot_mapping.shape=}.")
+        if slot_mapping.shape != orig_shape:
+            raise RuntimeError(f"Slot mapping shape mismatch! {slot_mapping.shape=}, {orig_shape=}.")
         return self.volatile_table, slot_mapping
 
     def synchronize_h2d(
@@ -747,3 +755,27 @@ class PrefixCopyMeta:
             logger.warning(f"!!! Totally {total_copy_ops} copy operations with {total_copy_blocks} blocks will be executed. ***")
 
         self.num_copy_blocks = total_copy_blocks
+
+
+def pad_inputs(input: torch.Tensor, query_lens: list[int], sp_size: int, pad_value: int):
+    count = 0
+    res = []
+    for len in query_lens:
+        pad_size = (sp_size - len % sp_size) % sp_size
+        tmp_tensor = input[count:count + len]
+        padded_tensor = pad_tensor(tmp_tensor, pad_size, pad_value)
+        res.append(padded_tensor)
+        count += len
+    return torch.cat(res, dim=0)
+
+
+def pad_tensor(tensor, pad_size, pad_value=0):
+    """Pad tensor with specified value along first dimension."""
+    padded_shape = (pad_size, tensor.shape[-1]) if tensor.dim() > 1 else (pad_size,)
+    padding = torch.full(
+        padded_shape,
+        pad_value,
+        dtype=tensor.dtype,
+        device=tensor.device
+    )
+    return torch.cat([tensor, padding])
