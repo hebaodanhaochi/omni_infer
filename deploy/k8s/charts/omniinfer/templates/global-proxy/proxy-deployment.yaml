@@ -184,6 +184,9 @@ spec:
           mountPath: /usr/local/Ascend/driver
         securityContext: {{- toYaml .Values.securityContext | nindent 10 }}
 
+      hostNetwork: true
+      hostIPC: true
+      dnsPolicy: ClusterFirstWithHostNet
       containers:
       # 2. 主容器启动 global_proxy.sh (对应 Ansible 中的 docker_start_proxy_cmd_c 和 run_proxy_cmd)
       - name: global-proxy-main

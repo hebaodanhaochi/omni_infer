@@ -129,6 +129,7 @@ spec:
 
       hostNetwork: true
       hostIPC: true
+      dnsPolicy: ClusterFirstWithHostNet
       containers:
       # 2. 主容器启动 vLLM decode 服务
       - name: decode-main

@@ -129,6 +129,7 @@ spec:
 
       hostNetwork: true
       hostIPC: true
+      dnsPolicy: ClusterFirstWithHostNet
       containers:
       # 2. 主容器启动 vLLM prefill 服务 (对应 Ansible 中的 docker_start_vllm_cmd_p)
       - name: prefill-main
