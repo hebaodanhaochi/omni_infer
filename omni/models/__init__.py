@@ -105,6 +105,9 @@ def register_model():
         "Gemma3ForConditionalGeneration",
         "omni.models.gemma.gemma3_mm:Gemma3ForConditionalGeneration")
 
+    ModelRegistry.register_model(
+        "GlmForCausalLM",
+        "omni.models.glm.glm:GlmForCausalLM")
 
     if (
         int(os.getenv("RANDOM_MODE", default='0')) or
