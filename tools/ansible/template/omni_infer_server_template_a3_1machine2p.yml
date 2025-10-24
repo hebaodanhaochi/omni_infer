@@ -288,6 +288,7 @@
       if [ ${KV_CONNECTOR} == "LMCacheConnectorV1" ]; then
         export MOONCAKE_CONFIG_PATH=$MOONCAKE_CONFIG_PATH
         export LMCACHE_CONFIG_FILE=$LMCACHE_MOONCAKE_CONFIG_PATH
+        export HCCL_INTRA_ROCE_ENABLE=1
       fi
 
       # install omni_placement
@@ -382,8 +383,8 @@
       }
 
     generate_lmcache_mooncake_config_yml: |
-      # 256 Tokens per kV Chunk
-      chunk_size: 256
+      # 128 Tokens per kV Chunk
+      chunk_size: 128
       # Enable CPU memory backend
       local_cpu: false # default
       # 5GB of Pinned CPU memory
