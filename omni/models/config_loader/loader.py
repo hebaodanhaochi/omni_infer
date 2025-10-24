@@ -202,7 +202,7 @@ def parse_hf_config(hf_config):
         weights_type = hf_config.quantization_config["config_groups"]["group_0"]["weights"]["num_bits"]
         input_activations_type = hf_config.quantization_config["config_groups"]["group_0"]["input_activations"]["num_bits"]
         quant_type = f"w{weights_type}a{input_activations_type}"
-        if isinstance(weights_type, dict) and model_name == "kimi-k2":
+        if isinstance(weights_type, dict) and weights_type.get('mlp.experts', None) == 4:
             quant_type = "w4a8"
     else:
         quant_type = "bf16"
