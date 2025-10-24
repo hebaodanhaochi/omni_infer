@@ -98,5 +98,65 @@
       "pd_disaggregation": true,
       "prefill_config_file": "pangu_ultra_moe_a3_prefill_w8a8_4p1d.json",
       "decode_config_file": "pangu_ultra_moe_a3_decode_w8a8_4p1d.json"
+   },
+   {
+      "model": "qwen3-235B",
+      "hardware": "A3",
+      "precision": "w8a8",
+      "prefill_nodes_num": 1,
+      "decode_nodes_num": 1,        
+      "pd_disaggregation": true,
+      "prefill_config_file": "qwen3_235b_a3_prefill_w8a8.json",
+      "decode_config_file": "qwen3_235b_a3_decode_w8a8.json"
+   },
+   {
+      "model": "qwen3-235B",
+      "hardware": "A3",
+      "precision": "w8a8",
+      "prefill_nodes_num": 2,
+      "decode_nodes_num": 1,        
+      "pd_disaggregation": true,
+      "prefill_config_file": "qwen3_235b_a3_prefill_w8a8.json",
+      "decode_config_file": "qwen3_235b_a3_decode_w8a8.json"
+   },
+   {
+      "model": "qwen3-235B",
+      "hardware": "A3",
+      "precision": "w8a8",
+      "prefill_nodes_num": 8,
+      "decode_nodes_num": 1,        
+      "pd_disaggregation": true,
+      "prefill_config_file": "qwen3_235b_a3_prefill_w8a8.json",
+      "decode_config_file": "qwen3_235b_a3_decode_w8a8.json"
+   },
+   {
+      "model": "qwen3-235B",
+      "hardware": "A3",
+      "precision": "bf16",
+      "prefill_nodes_num": 1,
+      "decode_nodes_num": 1,        
+      "pd_disaggregation": true,
+      "prefill_config_file": "qwen3_235b_a3_prefill_bf16.json",
+      "decode_config_file": "qwen3_235b_a3_decode_bf16.json"
+   },
+   {
+      "model": "qwen3-235B",
+      "hardware": "A3",
+      "precision": "bf16",
+      "prefill_nodes_num": 2,
+      "decode_nodes_num": 1,        
+      "pd_disaggregation": true,
+      "prefill_config_file": "qwen3_235b_a3_prefill_bf16.json",
+      "decode_config_file": "qwen3_235b_a3_decode_bf16.json"
+   },
+   {
+      "model": "qwen3-235B",
+      "hardware": "A3",
+      "precision": "bf16",
+      "prefill_nodes_num": 8,
+      "decode_nodes_num": 1,        
+      "pd_disaggregation": true,
+      "prefill_config_file": "qwen3_235b_a3_prefill_bf16.json",
+      "decode_config_file": "qwen3_235b_a3_decode_bf16.json"
    }
 ]
