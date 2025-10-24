@@ -169,13 +169,46 @@ class RotaryEmbeddingTorchNpu(torch.nn.Module):
 
     # adapt chatglm : dim = head_size / 2
     def _forward_chatglm(self, position_ids, query, key):
-        rotary_pos_emb = self.rotary_pos_emb_cache[position_ids]
-        query = query.view(*query.shape[:-1], -1, self.head_size).contiguous()
-        key = key.view(*key.shape[:-1], -1, self.head_size).contiguous()
+        position = position_ids.flatten()
+        num_tokens = position_ids.shape[0]
+        cos_sin = self.cos_sin_cache.index_select(0, position_ids)
+        cos, sin = cos_sin.chunk(2, dim=-1)
 
-        q_embed = self.apply_rotary_pos_emb_glm(query, rotary_pos_emb)
-        k_embed = self.apply_rotary_pos_emb_glm(key, rotary_pos_emb)
-        return q_embed.flatten(-2), k_embed.flatten(-2)
+        query_shape = query.shape
+        query = query.view(num_tokens, -1, self.head_size)
+        query_rot = query[..., :self.rotary_dim]
+        query_pass = query[..., self.rotary_dim:]
+        query_rot = self.apply_rotary_emb_torch(query_rot, cos, sin, self.is_neox_style)
+        query = torch.cat((query_rot, query_pass), dim=-1).reshape(query_shape)
+        if key is not None:
+            key_shape = key.shape
+            key = key.view(num_tokens, -1, self.head_size)
+            key_rot = key[..., :self.rotary_dim]
+            key_pass = key[..., self.rotary_dim:]
+            key_rot = self.apply_rotary_emb_torch(key_rot, cos, sin, self.is_neox_style)
+            key = torch.cat((key_rot, key_pass), dim=-1).reshape(key_shape)
+        return query, key
+
+    def apply_rotary_emb_torch(
+            self,
+            x: torch.Tensor,
+            cos: torch.Tensor,
+            sin: torch.Tensor,
+            is_neox_style: bool,
+    ) -> torch.Tensor:
+        cos = cos.unsqueeze(-2).to(x.dtype)
+        sin = sin.unsqueeze(-2).to(x.dtype)
+        if is_neox_style:
+            x1, x2 = torch.chunk(x, 2, dim=-1)
+        else:
+            x1 = x[..., ::2]
+            x2 = x[..., 1::2]
+        o1 = x1 * cos - x2 * sin
+        o2 = x2 * cos + x1 * sin
+        if is_neox_style:
+            return torch.cat((o1, o2), dim=-1)
+        else:
+            return torch.stack((o1, o2), dim=-1).flatten(-2)
 
     # use ascend_ops to deal with torch_npu.npu_apply_rotary_pos_emb last dim is not 128 bug
     def _forward_ascend_ops_and_small_ops(self, position_ids, query, key):
