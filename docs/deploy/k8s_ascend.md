@@ -59,7 +59,7 @@ df -h # 查看是否挂在成功
 
 3、准备模型数据
 
-下载到如 /data/models 目录下；
+下载到如 /data/models (默认路径)下；
 
 ```bash
 # ls /data/models/

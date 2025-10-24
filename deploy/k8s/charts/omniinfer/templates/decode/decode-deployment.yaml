@@ -293,7 +293,7 @@ spec:
         - name: decode-workspace
           mountPath: /tmp/ranktable_save_path # 对应 Ansible 中的 ranktable_save_path
         - name: data-volume # 模型数据
-          mountPath: /data
+          mountPath: {{ .Values.mount.data.hostPath }}
         # 其他必要驱动和配置文件的挂载
         - name: device-davinci-manager
           mountPath: /dev/davinci_manager
