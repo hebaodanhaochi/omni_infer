@@ -37,7 +37,8 @@ from omni.adaptors.vllm.utils import ASCEND_COMPRESSED_TENSORS
 from .schemes.compressed_tensors_w8a8_int8 import AscendCompressedTensorsW8A8Int8LinearMethod
 from .schemes.compressed_tensors_w4a8_int8 import AscendCompressedTensorsW4A8Int8LinearMethod
 from .compressed_tensors_moe import AscendCompressedTensorsW8A8Int8MoEMethod, AscendCompressedTensorsW4A8Int8MoEMethod
-
+from .compressed_tensors_c8 import AscendCompressedTensorsKVCacheMethod
+from omni.models.config_loader.loader import model_extra_config
 
 @register_quantization_config(ASCEND_COMPRESSED_TENSORS)
 class AscendCompressedTensorsConfig(CompressedTensorsConfig):
@@ -258,6 +259,7 @@ class AscendCompressedTensorsConfig(CompressedTensorsConfig):
 
     def get_quant_method(self, layer: torch.nn.Module,
                          prefix: str) -> Optional["QuantizeMethodBase"]:
+        from vllm.attention.layer import Attention
         if isinstance(layer, LinearBase):
             if self.get_weights_bits(layer=layer, layer_name=prefix) == 16:
                 return AscendUnquantizedLinearMethod()
@@ -271,11 +273,28 @@ class AscendCompressedTensorsConfig(CompressedTensorsConfig):
             moe_method, weight_num_bits = self.get_moe_method(prefix)
             layer.weight_num_bits = weight_num_bits
             return moe_method
+        elif isinstance(layer, Attention) and model_extra_config.operator_opt_config.enable_quant_cache:
+            return AscendCompressedTensorsKVCacheMethod(self)
         return None
 
     def get_scaled_act_names(self) -> List[str]:
         return []
 
+    def get_cache_scale(self, name: str) -> Optional[str]:
+        """
+        Check whether the param name matches the format for k/v cache scales
+        in compressed-tensors. If this is the case, return its equivalent
+        param name expected by vLLM
+
+        :param name: param name
+        :return: matching param name for KV cache scale in vLLM
+        """
+        if name.endswith(".kv_cache_scale") and ".k_proj" in name:
+            return name.replace(".k_proj.kv_cache_scale", ".attn.k_scale")
+        if name.endswith(".kv_cache_scale") and ".v_proj" in name:
+            return name.replace(".v_proj.kv_cache_scale", ".attn.v_scale")
+        # If no matches, return None
+        return None
 
 class AscendCompressedTensorsLinearMethod(CompressedTensorsLinearMethod):
     def apply(self,

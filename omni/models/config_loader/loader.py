@@ -90,6 +90,7 @@ class ModelOperatorOptConfig:
     c8_calib_path: str = None # 计算faquant的scale采集的kv_cache的calib地址，在test_config_prefill.json赋值
     experts_pruning: bool = False
     use_tnd_pa: bool = False  # 稠密模型使用新CANN包FIA算子，以TND+PA格式计算attention
+    enable_quant_cache: bool = False # pangu稠密模型使能C8，目前只支持int8格式下kv_cache的perchannel静态对称量化，模型config.json文件中的'quantization_config'需包含不为null的'kv_cache_scheme'
 
     enable_dsa: bool = False # 使能mla = Indexer + select FA
     max_split_token_ratio_threshold: float = 0.8 # Split hidden_states in prefill if token duplication ratio exceeds threshold, to avoid GMM OOM.

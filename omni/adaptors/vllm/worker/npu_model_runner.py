@@ -212,6 +212,8 @@ class NPUModelRunner(GPUModelRunner):
             else:
                 self.save_hidden_states = True
 
+        if model_extra_config.operator_opt_config.enable_quant_cache:
+            self.kv_cache_dtype = torch.int8
 
     def _init_graph_options(self):
         from vllm.utils import supports_dynamo
