@@ -757,6 +757,7 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
 
         selected_prefill->num_running++;
         selected_prefill->num_tokens += req->metrics.prompt_num_tokens;
+        ngx_atomic_fetch_add(&selected_prefill->comm.ref, 1);
 
         omni_global_phase_change_to(req, PHASE_PREFILL_WAITING_SCHEDULE, PHASE_PREFILL_SCHEDULED);
         omni_req_leave_phase(req, PHASE_PREFILL_WAITING_SCHEDULE);
@@ -767,6 +768,7 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
         {
             req->decode_upstream_endpoint_idx = 0;
             gs->decode_states[selected].num_running++;
+            ngx_atomic_fetch_add(&gs->decode_states[selected].comm.ref, 1);
 
             omni_add_req_to_group(req->slot_index, &gs->groups[PHASE_DECODE_SCHEDULED]);
             omni_req_enter_phase(req, PHASE_DECODE_SCHEDULED);
@@ -807,9 +809,18 @@ void omni_proxy_schedule_decode(omni_global_state_t *gs, ngx_http_omni_loc_conf_
 
         uint32_t least_load = UINT32_MAX;
         uint32_t selected = rand() % gs->num_decode_endpoints;
-        for (int m = gs->last_selected_decode; m < gs->num_decode_endpoints + gs->last_selected_decode; m++)
-        {
-            int j = m % gs->num_decode_endpoints;
+        uint32_t cnt = 0;
+        for (int m = gs->last_selected_decode;
+            m < MAX_DECODE_UPSTREAMS + gs->last_selected_decode && cnt < gs->num_decode_endpoints; m++) {
+            int j = m % MAX_DECODE_UPSTREAMS;
+            omni_upstream_decode_t *decode = &gs->decode_states[j];
+            if (decode->comm.status != STATUS_ENABLE) {
+                if (decode->comm.status == STATUS_UNUSED) {
+                    m = MAX_DECODE_UPSTREAMS; /* skip unuse upstream and start from 0 */
+                }
+                continue;
+            }
+            cnt++;
             if (gs->decode_states[j].num_tokens < least_load && gs->decode_states[j].num_running < olcf->decode_max_num_seqs)
             {
                 least_load = gs->decode_states[j].num_tokens;
@@ -825,6 +836,7 @@ void omni_proxy_schedule_decode(omni_global_state_t *gs, ngx_http_omni_loc_conf_
         gs->last_selected_decode = selected + 1;
         gs->decode_states[selected].num_running++;
         gs->decode_states[selected].num_tokens += req->metrics.prompt_num_tokens;
+        ngx_atomic_fetch_add(&gs->decode_states[selected].comm.ref, 1);
 
         omni_global_phase_change_to(req, PHASE_DECODE_WAITING_SCHEDULE, PHASE_DECODE_SCHEDULED);
         omni_req_leave_phase(req, PHASE_DECODE_WAITING_SCHEDULE);
