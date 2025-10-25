@@ -120,12 +120,6 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
         return 0;
     }
 
-    if (batch_size < exec_time_map_len)
-    {
-        // Return direct static mapping if within predefined table range.
-        return exec_time_map[batch_size];
-    }
-
     if (gs != NULL)
     {
         uint32_t capped_size = batch_size;
@@ -144,7 +138,7 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
         // ---------------------------------------------------------
         if (recent != 0)
         {
-            // If actual batch size > capped size �� extrapolate upward.
+            // If actual batch size > capped size extrapolate upward.
             if (capped_size < batch_size)
             {
                 uint32_t diff = batch_size - capped_size;
@@ -288,7 +282,6 @@ omni_scheduler_estimate_batch_exec_time(omni_global_state_t *gs, uint32_t batch_
 {
     // Default fallback estimation when no valid runtime stats are available.
     ngx_msec_t fallback = omni_scheduler_fallback_exec_time(gs, batch_size);
-    return fallback;
     // ------------------------------------------------------------------------
     // Case 1: Invalid global state or batch size directly use fallback.
     // ------------------------------------------------------------------------
