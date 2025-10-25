@@ -63,9 +63,6 @@ from omni.models.config_loader.loader import model_extra_config
 from omni.layers.moe.fused_moe.fused_moe import fused_experts_moe_dispatch_combine
 from omni.adaptors.vllm.utils import get_attr_by_names
 
-if model_extra_config.task_config.enable_omni_placement:
-    from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
-
 """NPU Stream Switch Names"""
 STREAM_SHARED_EXPERT = 'stream_shared_expert'
 SEQ_SPLIT_LENGTH = 4096
@@ -215,7 +212,7 @@ class DeepseekMoE(nn.Module):
         first_k_dense_replace_names = ['num_dense_layers', 'first_k_dense_replace']
         self.n_shared_experts = get_attr_by_names(config, n_shared_experts_names, 1)
         self.first_k_dense_replace = get_attr_by_names(config, first_k_dense_replace_names, 3)
-        
+        self.n_redundant_experts = 0
         
         self.shared_experts = None
         self.experts = None
@@ -242,6 +239,7 @@ class DeepseekMoE(nn.Module):
                 moe_prefix = f"{prefix}.experts"
                 # omni placement for redundancy route experts
                 if model_extra_config.task_config.enable_omni_placement:
+                    from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
                     self.planner = OmniPlanner(device="npu",
                                             rank=get_world_group().rank_in_group,
                                             world_size=get_world_group().world_size,
@@ -274,6 +272,7 @@ class DeepseekMoE(nn.Module):
                 # omni placement for redundancy shared experts
                 if self.redundancy_shared_expert_num > 0 and model_extra_config.task_config.enable_omni_placement:
                     # The order that first initializing OmniPlanner, then ReplicatedDeepseekMLP, should correspond to the router expert rank initialization order in the layer.py file.
+                    from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
                     self.planner = OmniPlanner(device="npu",
                                             rank=self.global_rank, world_size=self.ep_size,
                                             num_experts=self.n_routed_experts,
@@ -289,7 +288,12 @@ class DeepseekMoE(nn.Module):
                     reduce_results=False,
                     prefix=f"{prefix}.shared_experts",
                 )
-
+            
+            if model_extra_config.task_config.enable_omni_placement:
+                self.n_redundant_experts = self.planner.get_num_of_redundant_experts(moe_layer_idx=self.moe_layer_idx,
+                                                                                    num_expert_per_device_origin=int(self.n_routed_experts / (self.ep_size - model_extra_config.parall_config.redundancy_shared_expert_num)),
+                                                                                    rank_device=get_ep_group().rank_in_group - model_extra_config.parall_config.redundancy_shared_expert_num) * self.ep_size
+            
             if self.experts is not None:
                 self.w13_prefetch_size = model_extra_config.operator_opt_config.expert_gate_up_prefetch * 1024 * 1024
                 self.w2_prefetch_size = 0
@@ -860,7 +864,7 @@ class DeepseekMoE(nn.Module):
                     actual_batch_mask = attn_metadata.decode.mc2_mask \
                                                             .to(torch.int32).view(-1, 1) \
                                                             .repeat(1, self.experts.top_k)
-                    topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * self.n_routed_experts
+                    topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * (self.n_routed_experts + self.n_redundant_experts)
 
                 topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float), pertoken_scale.unsqueeze(-1)), dim=-1)
 
@@ -985,7 +989,7 @@ class DeepseekMoE(nn.Module):
                 actual_batch_mask = attn_metadata.decode.mc2_mask \
                                                         .to(torch.int32).view(-1, 1) \
                                                         .repeat(1, self.experts.top_k)
-                topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * self.n_routed_experts
+                topk_ids = actual_batch_mask * topk_ids + (1 - actual_batch_mask) * (self.n_routed_experts + self.n_redundant_experts)
 
             topk_cat = torch.cat((topk_weights, topk_ids.to(torch.float), pertoken_scale.unsqueeze(-1)), dim=-1)
 
