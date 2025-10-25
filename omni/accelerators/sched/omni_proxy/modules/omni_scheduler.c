@@ -165,7 +165,7 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
         }
 
         // ---------------------------------------------------------
-        // Case 1.2: No recent record for current batch size �� search smaller buckets.
+        // Case 1.2: No recent record for current batch size search smaller buckets.
         // ---------------------------------------------------------
         if (capped_size > 1)
         {
@@ -178,7 +178,7 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                     continue;
                 }
 
-                // If the found probe size < current batch size �� extrapolate upward.
+                // If the found probe size < current batch size extrapolate upward.
                 if (probe < batch_size)
                 {
                     uint32_t diff = batch_size - probe;
@@ -199,7 +199,7 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
         }
 
         // ---------------------------------------------------------
-        // Case 1.3: Still no valid smaller buckets �� search larger buckets.
+        // Case 1.3: Still no valid smaller buckets search larger buckets.
         // ---------------------------------------------------------
         if (capped_size < OMNI_PREFILL_BATCH_STATS_MAX)
         {
@@ -212,7 +212,7 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                     continue;
                 }
 
-                // If probe size < current �� extrapolate upward.
+                // If probe size < current extrapolate upward.
                 if (probe < batch_size)
                 {
                     uint32_t diff = batch_size - probe;
@@ -227,7 +227,7 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                     return (ngx_msec_t)extended;
                 }
 
-                // If probe size > current �� extrapolate downward.
+                // If probe size > current extrapolate downward.
                 if (probe > batch_size)
                 {
                     uint32_t diff = probe - batch_size;
@@ -246,14 +246,14 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                     return reduced;
                 }
 
-                // Exact match �� return it.
+                // Exact match return it.
                 return probe_recent;
             }
         }
     }
 
     // =========================================================
-    // Case 2: No valid statistics �� fallback to static baseline table.
+    // Case 2: No valid statistics fallback to static baseline table.
     // =========================================================
     if (batch_size < exec_time_map_len)
     {
@@ -262,7 +262,7 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
     }
 
     // ---------------------------------------------------------
-    // Case 3: Batch size exceeds static map range �� extrapolate linearly.
+    // Case 3: Batch size exceeds static map range extrapolate linearly.
     // ---------------------------------------------------------
     uint32_t capped = (uint32_t)(exec_time_map_len - 1);
     uint32_t additional = batch_size - capped;
@@ -290,7 +290,7 @@ omni_scheduler_estimate_batch_exec_time(omni_global_state_t *gs, uint32_t batch_
     ngx_msec_t fallback = omni_scheduler_fallback_exec_time(gs, batch_size);
     return fallback;
     // ------------------------------------------------------------------------
-    // Case 1: Invalid global state or batch size �� directly use fallback.
+    // Case 1: Invalid global state or batch size directly use fallback.
     // ------------------------------------------------------------------------
     if (gs == NULL || batch_size == 0)
     {
@@ -308,7 +308,7 @@ omni_scheduler_estimate_batch_exec_time(omni_global_state_t *gs, uint32_t batch_
     omni_prefill_batch_stats_bucket_t *bucket = &gs->prefill_batch_stats.buckets[capped_size];
     if (bucket->count == 0)
     {
-        // No historical data �� fallback.
+        // No historical data fallback.
         return fallback;
     }
 
@@ -385,8 +385,8 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
     // Number of top candidates to consider for randomized selection.
     // Increasing top_k helps distribute load more evenly across prefill nodes.
     // Example:
-    //   top_k = 1 �� deterministic best node (may cause load concentration)
-    //   top_k = 3 �� pick randomly from top-3 candidates within threshold window
+    //   top_k = 1 deterministic best node (may cause load concentration)
+    //   top_k = 3 pick randomly from top-3 candidates within threshold window
     ngx_uint_t top_k = 1;
     ngx_msec_t threshold_ms = OMNI_SCHED_EXEC_TIME_INCREMENT/2;
 
@@ -441,7 +441,7 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
             current_batch->first_response_receive_time,
             wait_time);
 
-        // Log each candidate��s evaluation details.
+        // Log each candidates evaluation details.
         ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
             "[Prefill-Earliest] candidate=%ui executing=%ui last_response_receive_time=%M "
             "num_running=%ui queued=%ui total_wait=%M "
@@ -478,7 +478,7 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
     }
 
     // ------------------------------------------------------------------------
-    // Step 2: No candidates available �� return error.
+    // Step 2: No candidates available return error.
     // ------------------------------------------------------------------------
     if (cand_count == 0)
     {
@@ -557,7 +557,7 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
     }
     else
     {
-        // No candidates within acceptable threshold �� fallback to best only.
+        // No candidates within acceptable threshold fallback to best only.
         ngx_log_error(NGX_LOG_INFO,
                       ngx_cycle->log,
                       0,
