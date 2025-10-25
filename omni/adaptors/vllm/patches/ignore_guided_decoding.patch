@@ -1,0 +1,37 @@
+diff --git a/vllm/entrypoints/openai/protocol.py b/vllm/entrypoints/openai/protocol.py
+index 834b010d9..3b18c2e65 100644
+--- a/vllm/entrypoints/openai/protocol.py
++++ b/vllm/entrypoints/openai/protocol.py
+@@ -490,31 +490,7 @@ class ChatCompletionRequest(OpenAIBaseModel):
+         if prompt_logprobs is None and self.echo:
+             prompt_logprobs = self.top_logprobs
+ 
+-        guided_json_object = None
+-        if self.response_format is not None:
+-            if self.response_format.type == "json_object":
+-                guided_json_object = True
+-            elif self.response_format.type == "json_schema":
+-                json_schema = self.response_format.json_schema
+-                assert json_schema is not None
+-                self.guided_json = json_schema.json_schema
+-            elif self.response_format.type == "structural_tag":
+-                structural_tag = self.response_format
+-                assert structural_tag is not None and isinstance(
+-                    structural_tag, StructuralTagResponseFormat)
+-                s_tag_obj = structural_tag.model_dump(by_alias=True)
+-                self.structural_tag = json.dumps(s_tag_obj)
+-
+-        guided_decoding = GuidedDecodingParams.from_optional(
+-            json=self._get_guided_json_from_tool() or self.guided_json,
+-            regex=self.guided_regex,
+-            choice=self.guided_choice,
+-            grammar=self.guided_grammar,
+-            json_object=guided_json_object,
+-            backend=self.guided_decoding_backend,
+-            whitespace_pattern=self.guided_whitespace_pattern,
+-            structural_tag=self.structural_tag,
+-        )
++        guided_decoding = None
+ 
+         return SamplingParams.from_optional(
+             n=self.n,
