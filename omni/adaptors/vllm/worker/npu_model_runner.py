@@ -1042,7 +1042,7 @@ class NPUModelRunner(GPUModelRunner):
             logger.info("Loading model weights took %.4f GB", m.consumed_memory / float(2**30))
 
         if model_extra_config.task_config.enable_omni_placement:
-            from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
+            from omni_placement.omni_planner import OmniPlanner
             first_k_dense_replace_names = ['num_dense_layers', 'first_k_dense_replace']
             first_k_dense_replace = get_attr_by_names(self.model.config, first_k_dense_replace_names, 3)
             param_dict = dict(self.model.named_parameters())
