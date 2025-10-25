@@ -75,5 +75,14 @@
         "n_routed_experts": 256,
         "n_shared_experts": 1,
         "moe_intermediate_size": 2048
+    },
+    "qwq-32B":{
+        "model_type": "qwen2",
+        "hidden_size": 5120,
+        "num_attention_heads": 40,
+        "max_position_embeddings": 131072,
+        "vocab_size": 152064,
+        "intermediate_size": 27648,
+        "num_hidden_layers": 64
     }
 }
