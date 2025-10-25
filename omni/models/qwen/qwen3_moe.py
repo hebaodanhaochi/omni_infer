@@ -63,6 +63,8 @@ from omni.layers.linear import (RowParallelFlashCommLinear,
                                               QKVParallelFlashCommLinear)
 from omni.layers.rotary_embedding import get_rope
 from omni.layers.attention.backend.attention import AscendAttentionState
+
+from omni.layers.utils import ConditionalTNGScope
 from omni.models.config_loader.loader import model_extra_config
 from omni.adaptors.vllm.utils import get_attr_by_names
 
@@ -234,13 +236,17 @@ class Qwen3MoeAttention(nn.Module):
 
         q_by_head = q.view(*q.shape[:-1], q.shape[-1] // self.head_dim,
                            self.head_dim)
-        q_by_head = self.q_norm(q_by_head)
-        q = q_by_head.view(q.shape)
+        with ConditionalTNGScope(super_kernel=model_extra_config.operator_opt_config.use_super_kernel,
+                                        scope="superkernel_Qwen_attn1"):
+            # 这里开始做 rmsnorm
+            q_by_head = self.q_norm(q_by_head)
+            q = q_by_head.view(q.shape)
 
-        k_by_head = k.view(*k.shape[:-1], k.shape[-1] // self.head_dim,
-                            self.head_dim)
-        k_by_head = self.k_norm(k_by_head)
-        k = k_by_head.view(k.shape)
+            k_by_head = k.view(*k.shape[:-1], k.shape[-1] // self.head_dim,
+                                self.head_dim)
+            # 第二个 rmsnorm
+            k_by_head = self.k_norm(k_by_head)
+            k = k_by_head.view(k.shape)
 
         if attn_metadata is None:
             cos, sin = self.rotary_emb.get_cos_sin(positions)
@@ -248,6 +254,7 @@ class Qwen3MoeAttention(nn.Module):
             cos = attn_metadata.cos
             sin = attn_metadata.sin
 
+        # 这里做ApplyRotaryPosEmb 和 自注意力
         q, k = self.rotary_emb(positions, q, k, cos, sin)
         attn_output = self.attn(q, k, v)
         if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:

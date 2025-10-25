@@ -19,9 +19,8 @@ from vllm.model_executor.layers.quantization.base_config import QuantizeMethodBa
 from vllm.model_executor.utils import set_weight_attrs
 from vllm.platforms import current_platform
 
+from omni.layers.utils import ConditionalTNGScope
 from omni.models.config_loader.loader import model_extra_config
-
-
 
 class FusedMoeWeightScaleSupported(Enum):
     CHANNEL = 'channel'
@@ -473,99 +472,103 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
             scoring_func: str = 'softmax',
             e_score_correction_bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        topk_weights, topk_ids = FusedMoE.select_experts(
-            hidden_states=x,
-            router_logits=router_logits,
-            use_grouped_topk=use_grouped_topk,
-            top_k=top_k,
-            renormalize=renormalize,
-            topk_group=topk_group,
-            num_expert_group=num_expert_group,
-            custom_routing_function=custom_routing_function,
-            scoring_func=scoring_func,
-            e_score_correction_bias=e_score_correction_bias,
-            indices_type=None
-        )
-        topk_ids = topk_ids.int()
-        topk_ids = layer.apply_expert_load_balance(
-            topk_ids=topk_ids,
-            best_topk_ids=None
-        )
-
-        if model_extra_config.operator_opt_config.use_prefetch:
-            flag_expert_prefetch = topk_ids
-            if self.w13_prefetch_size > 0:
-                torch_npu.npu_prefetch(layer.w13_weight, flag_expert_prefetch, self.w13_prefetch_size)
-            if self.w2_prefetch_size > 0:
-                torch_npu.npu_prefetch(layer.w2_weight, flag_expert_prefetch, self.w2_prefetch_size)
-
-        tp_world_size = 1
-        expand_x, dynamic_scales, expand_idx, expert_token_nums, ep_recv_counts, tp_recv_counts, expand_scales = torch_npu.npu_moe_distribute_dispatch_v2(
-            x=x,
-            expert_ids=topk_ids,
-            group_ep=layer.moe_all_to_all_group_name,
-            group_tp=layer.moe_rs_group_name,
-            ep_world_size=layer.all2all_world_size,
-            tp_world_size=tp_world_size,
-            ep_rank_id=layer.all2all_global_rank // tp_world_size,
-            tp_rank_id=layer.all2all_global_rank % tp_world_size,
-            expert_shard_type=0,
-            shared_expert_rank_num=0,
-            moe_expert_num=global_num_experts,
-            scales=None,
-            quant_mode=0,  # 0: 非量化; 1: 静态量化; 2: 动态量化
-            global_bs=0
-        )
-        group_list = expert_token_nums.to(torch.int64)
-        if model_extra_config.task_config.enable_omni_placement:
-            layer.planner.record_activation(
-                layer.moe_layer_idx,
-                group_list,
-                support_multi_stream=model_extra_config.operator_opt_config.moe_multi_stream_tune
+        with ConditionalTNGScope(super_kernel=model_extra_config.operator_opt_config.use_super_kernel,
+                                        scope="superkernel_moe1"):
+            topk_weights, topk_ids = FusedMoE.select_experts(
+                hidden_states=x,
+                router_logits=router_logits,
+                use_grouped_topk=use_grouped_topk,
+                top_k=top_k,
+                renormalize=renormalize,
+                topk_group=topk_group,
+                num_expert_group=num_expert_group,
+                custom_routing_function=custom_routing_function,
+                scoring_func=scoring_func,
+                e_score_correction_bias=e_score_correction_bias,
+                indices_type=None
+            )
+            topk_ids = topk_ids.int()
+            topk_ids = layer.apply_expert_load_balance(
+                topk_ids=topk_ids,
+                best_topk_ids=None
             )
 
-        gate_up_proj = torch_npu.npu_grouped_matmul(
-            [expand_x],
-            [layer.w13_weight],
-            bias=None,
-            group_list=group_list,
-            split_item=3,
-            output_dtype=x.dtype,
-            group_type=0,
-            group_list_type=1
-        )[0]
+            if model_extra_config.operator_opt_config.use_prefetch:
+                flag_expert_prefetch = topk_ids
+                if self.w13_prefetch_size > 0:
+                    torch_npu.npu_prefetch(layer.w13_weight, flag_expert_prefetch, self.w13_prefetch_size)
+                if self.w2_prefetch_size > 0:
+                    torch_npu.npu_prefetch(layer.w2_weight, flag_expert_prefetch, self.w2_prefetch_size)
+
+            tp_world_size = 1
+            expand_x, dynamic_scales, expand_idx, expert_token_nums, ep_recv_counts, tp_recv_counts, expand_scales = torch_npu.npu_moe_distribute_dispatch_v2(
+                x=x,
+                expert_ids=topk_ids,
+                group_ep=layer.moe_all_to_all_group_name,
+                group_tp=layer.moe_rs_group_name,
+                ep_world_size=layer.all2all_world_size,
+                tp_world_size=tp_world_size,
+                ep_rank_id=layer.all2all_global_rank // tp_world_size,
+                tp_rank_id=layer.all2all_global_rank % tp_world_size,
+                expert_shard_type=0,
+                shared_expert_rank_num=0,
+                moe_expert_num=global_num_experts,
+                scales=None,
+                quant_mode=0,  # 0: 非量化; 1: 静态量化; 2: 动态量化
+                global_bs=0
+            )
+            group_list = expert_token_nums.to(torch.int64)
+            if model_extra_config.task_config.enable_omni_placement:
+                layer.planner.record_activation(
+                    layer.moe_layer_idx,
+                    group_list,
+                    support_multi_stream=model_extra_config.operator_opt_config.moe_multi_stream_tune
+                )
+
+            gate_up_proj = torch_npu.npu_grouped_matmul(
+                [expand_x],
+                [layer.w13_weight],
+                bias=None,
+                group_list=group_list,
+                split_item=3,
+                output_dtype=x.dtype,
+                group_type=0,
+                group_list_type=1
+            )[0]
         inter_states = torch_npu.npu_swiglu(
             gate_up_proj
         )
-        hidden_states_ordered_by_experts = torch_npu.npu_grouped_matmul(
-            [inter_states],
-            [layer.w2_weight],
-            bias=None,
-            group_list=group_list,
-            split_item=3,
-            output_dtype=x.dtype,
-            group_type=0,
-            group_list_type=1
-        )[0]
+        with ConditionalTNGScope(super_kernel=model_extra_config.operator_opt_config.use_super_kernel,
+                                        scope="superkernel_moe2"):
+            hidden_states_ordered_by_experts = torch_npu.npu_grouped_matmul(
+                [inter_states],
+                [layer.w2_weight],
+                bias=None,
+                group_list=group_list,
+                split_item=3,
+                output_dtype=x.dtype,
+                group_type=0,
+                group_list_type=1
+            )[0]
 
-        output_combine = torch_npu.npu_moe_distribute_combine_v2(
-            expand_x=hidden_states_ordered_by_experts,
-            expert_ids=topk_ids,
-            assist_info_for_combine=expand_idx,
-            ep_send_counts=ep_recv_counts,
-            tp_send_counts=tp_recv_counts,
-            expert_scales=topk_weights.to(torch.float32),
-            group_ep=layer.moe_all_to_all_group_name,
-            group_tp=layer.moe_rs_group_name,
-            ep_world_size=layer.all2all_world_size,
-            tp_world_size=tp_world_size,
-            ep_rank_id=layer.all2all_global_rank // tp_world_size,
-            tp_rank_id=layer.all2all_global_rank % tp_world_size,
-            expert_shard_type=0,
-            shared_expert_rank_num=0,
-            moe_expert_num=global_num_experts,
-            global_bs=0,
-        )
+            output_combine = torch_npu.npu_moe_distribute_combine_v2(
+                expand_x=hidden_states_ordered_by_experts,
+                expert_ids=topk_ids,
+                assist_info_for_combine=expand_idx,
+                ep_send_counts=ep_recv_counts,
+                tp_send_counts=tp_recv_counts,
+                expert_scales=topk_weights.to(torch.float32),
+                group_ep=layer.moe_all_to_all_group_name,
+                group_tp=layer.moe_rs_group_name,
+                ep_world_size=layer.all2all_world_size,
+                tp_world_size=tp_world_size,
+                ep_rank_id=layer.all2all_global_rank // tp_world_size,
+                tp_rank_id=layer.all2all_global_rank % tp_world_size,
+                expert_shard_type=0,
+                shared_expert_rank_num=0,
+                moe_expert_num=global_num_experts,
+                global_bs=0,
+            )
 
         return output_combine
 
