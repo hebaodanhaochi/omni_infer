@@ -1,8 +1,8 @@
 diff --git a/vllm/entrypoints/openai/protocol.py b/vllm/entrypoints/openai/protocol.py
-index 834b010d9..13bcc690f 100644
+index 834b010d9..c38b6bb06 100644
 --- a/vllm/entrypoints/openai/protocol.py
 +++ b/vllm/entrypoints/openai/protocol.py
-@@ -490,31 +490,35 @@ class ChatCompletionRequest(OpenAIBaseModel):
+@@ -490,31 +490,37 @@ class ChatCompletionRequest(OpenAIBaseModel):
          if prompt_logprobs is None and self.echo:
              prompt_logprobs = self.top_logprobs
  
@@ -33,8 +33,10 @@ index 834b010d9..13bcc690f 100644
 -        )
 +        vllm_plugins = os.getenv('VLLM_PLUGINS', '').strip()
 +        if 'npu' in vllm_plugins.split(','):
++            # for open source omni version, ignore any guided decoding parameters
 +            guided_decoding = None
 +        else:
++            # for other cases, keep all guided decoding parameters
 +            guided_json_object = None
 +            if self.response_format is not None:
 +                if self.response_format.type == "json_object":
@@ -63,3 +65,17 @@ index 834b010d9..13bcc690f 100644
  
          return SamplingParams.from_optional(
              n=self.n,
+diff --git a/vllm/sampling_params.py b/vllm/sampling_params.py
+index b2f414889..1fa88ce39 100644
+--- a/vllm/sampling_params.py
++++ b/vllm/sampling_params.py
+@@ -468,9 +468,6 @@ class SamplingParams(
+         if self.best_of != self._real_n and self.output_kind == (
+                 RequestOutputKind.DELTA):
+             raise ValueError("best_of must equal n to use output_kind=DELTA")
+-        if 'npu' in vllm_plugins.split(','):
+-            if self.guided_decoding is not None:
+-                raise ValueError("guided decoding is not supported.")
+ 
+     def _verify_greedy_sampling(self) -> None:
+         if self.n > 1:
