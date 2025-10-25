@@ -19,6 +19,7 @@
 #
 
 import torch
+import torch_npu
 import torch.nn as nn
 from typing import Optional, List, Dict
 
@@ -29,6 +30,7 @@ from vllm.model_executor.model_loader import get_model
 from vllm.v1.spec_decode.eagle import EagleProposer
 
 from omni.adaptors.vllm.forward_context import set_forward_context
+from omni.layers.sampler import random_choice
 from omni.layers.attention.backend.attention import AscendAttentionState
 
 logger = init_logger(__name__)
@@ -41,7 +43,7 @@ def mark_static_for_graph_default(
     if isinstance(previous_hidden_states, List):
         # for eagle3
         for item in previous_hidden_states:
-            torch._dynamo.mark_static(item)    
+            torch._dynamo.mark_static(item)
     elif previous_hidden_states is not None:
         # for eagle/mtp
         torch._dynamo.mark_static(previous_hidden_states)
@@ -67,8 +69,9 @@ class PostDrafter(EagleProposer):
                                      device=device)
         self.positions = None
         self.hidden_states = None
-        self.arange = None
-
+        self.arange = torch.arange(runner.decode_max_num_tokens, device=device)
+        self.dsa_stream = torch_npu.npu.Stream()
+        self.main_sampler = runner.rejection_sampler.main_sampler
         # TODO check model type
         if self.method not in ('deepseek_mtp', 'eagle', 'eagle3', 'pangu_ultra_moe_mtp'):
             raise ValueError(f"Speculative method should be one of ('deepseek_mtp', 'eagle', 'eagle3', 'pangu_ultra_moe_mtp'), while get {self.method}.")
@@ -96,28 +99,25 @@ class PostDrafter(EagleProposer):
     def verify_and_prepare_inputs(self,
                                   input_ids,
                                   logits,
-                                  logits_indices,
                                   sampling_metadata,
-                                  num_decodes,
+                                  spec_decode_metadata,
                                   num_prefills,
+                                  num_decodes,
                                   chunk_next_tokens: Optional[torch.Tensor] = None,
                                   chunk_next_indices: Optional[torch.Tensor] = None,
-                                  ):
+    ):
         sampler_output, forward_tokens, last_accepted_index, accepted_num = self.rejection_sampler(
-            input_ids=input_ids,
+            metadata=spec_decode_metadata,
+            draft_probs=None,
             logits=logits,
-            logits_indices=logits_indices,
+            input_ids=input_ids,
             sampling_metadata=sampling_metadata,
-            num_decodes=num_decodes,
-            num_prefills=num_prefills,
         )
+
         self.input_ids[:input_ids.numel() - 1] = input_ids[1:]
-        if num_decodes > 0:
-            self.input_ids[last_accepted_index] = forward_tokens.view(-1)[last_accepted_index]
-        elif num_prefills> 0:
-            self.input_ids[logits_indices] = forward_tokens.view(-1)[last_accepted_index]
-            if chunk_next_indices is not None:
-                self.input_ids[chunk_next_indices] = chunk_next_tokens
+        self.input_ids[spec_decode_metadata.logits_indices[last_accepted_index]] = forward_tokens
+        if chunk_next_indices is not None:
+            self.input_ids[chunk_next_indices] = chunk_next_tokens
 
         return sampler_output, last_accepted_index, accepted_num
 
@@ -150,6 +150,7 @@ class PostDrafter(EagleProposer):
                 previous_hidden_states,
                 last_accepted_index,
                 sample_indices,
+                sampling_metadata=None,
                 **kwargs,
     ):
         input_ids = self.input_ids[:num_tokens]
@@ -185,7 +186,7 @@ class PostDrafter(EagleProposer):
                 for i in range(self.speculative_config.num_speculative_tokens):
                     if i >= self.n_predictor:
                         if attn_state == AscendAttentionState.DecodeOnly:
-                            self._simple_advance_step(positions, attn_metadata, self.vllm_config.cache_config.block_size, next(iter(self.model.model.layers.values())))
+                            self._simple_advance_step(positions, attn_metadata, self.vllm_config.cache_config.block_size, next(self.model.model.layers.children()))
                         else:
                             break
                     drafter_logits, next_hidden_states = self.model(
@@ -206,13 +207,24 @@ class PostDrafter(EagleProposer):
                             else:
                                 drafter_logits = self.model.compute_logits(next_hidden_states[sample_indices], None)
                         if self.use_rejection_sampler:
-                            mtp_probs = torch.nn.functional.softmax(drafter_logits[last_accepted_index], dim=-1)
                             batch_size = last_accepted_index.numel()
-                            mtp_topk_token_probs, mtp_topk_token_ids = torch.topk(mtp_probs, self.topk, dim=1)
-                            mtp_topk_token_ids = mtp_topk_token_ids.view(batch_size, -1)
-                            mtp_topk_token_probs = mtp_topk_token_probs.view(batch_size, -1)
-                            self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, i)
-                            draft_forward_tokens = mtp_topk_token_ids[:, 0].view(-1)
+                            output = self.main_sampler.apply_sampling_params(
+                                drafter_logits[last_accepted_index], sampling_metadata, None, input_ids[last_accepted_index])
+                            if isinstance(output, tuple):
+                                mtp_probs, mtp_ids = output
+                            else:
+                                all_sampled_tokens = output.argmax(dim=-1)
+                                mtp_probs = torch.zeros_like(output)
+                                mtp_probs[self.arange[:batch_size], all_sampled_tokens] = 1
+                            if self.topk > 0:
+                                mtp_topk_token_probs = mtp_probs[:, -self.topk:]
+                                mtp_topk_token_ids = mtp_ids[:, -self.topk:]
+                                mtp_selected_indices = random_choice(mtp_topk_token_probs, {}, self.dsa_stream)
+                                self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(mtp_topk_token_ids, mtp_topk_token_probs, mtp_selected_indices, i)
+                                draft_forward_tokens = mtp_topk_token_ids[self.arange[:batch_size], mtp_selected_indices].view(-1)
+                            else:
+                                draft_forward_tokens = random_choice(mtp_probs, {}, self.dsa_stream)
+                                self.rejection_sampler.main_sampler.prob_cache.update_sparse_rejection_sampler(None, mtp_probs, None, i)
                             draft_forward_tokens_list.append(draft_forward_tokens)
                         else:
                             draft_forward_tokens = drafter_logits[last_accepted_index].argmax(dim=-1)
