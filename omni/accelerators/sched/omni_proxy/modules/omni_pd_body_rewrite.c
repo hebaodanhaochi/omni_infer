@@ -266,7 +266,7 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
             need_add_stream_option = 1;
         }
     }
-    earliest_batch
+    else
     {
         need_add_stream_option = 0;
     }
@@ -308,7 +308,7 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
             content_len = stream_options_content_str.len;
             content_data_to_copy = stream_options_content_str.data;
         }
-        earliest_batch
+        else
         {
             content_len = stream_all_content_str.len;
             content_data_to_copy = stream_all_content_str.data;
