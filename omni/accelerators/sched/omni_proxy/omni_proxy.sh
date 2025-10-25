@@ -142,14 +142,14 @@ while [[ $# -gt 0 ]]; do
                     echo "Error: --stream-ops must be 'add', 'set_opt', or 'off'"
                     exit 1
                     ;;
-            earliest_batch
+            esac
             shift 2
             ;;
         --omni-proxy-schedule-algo)
             if [[ "$2" != "default" && "$2" != "earliest_batch" ]]; then
                 echo "Error: --omni-proxy-schedule-algo must be 'default' or 'earliest_batch'"
                 exit 1
-            first_response_receive_time
+            fi
             omni_proxy_schedule_algo="$2"
             shift 2
             ;;
