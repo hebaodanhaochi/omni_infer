@@ -47,6 +47,8 @@ from vllm.model_executor.models.interfaces import SupportsPP
 from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer, is_pp_missing_parameter,
                     make_empty_intermediate_tensors_factory, make_layers,
                     maybe_prefix)
+from vllm.platforms import current_platform
+from vllm.distributed.parallel_state import get_tensor_model_parallel_world_size
 
 from omni.models.qwen.fused_moe import FusedMoE
 from omni.adaptors.vllm.worker.npu_model_runner import GraphCompileConfiguration
@@ -152,15 +154,22 @@ class Qwen3MoeAttention(nn.Module):
             quant_config=quant_config,
             prefix=f"{prefix}.qkv_proj"
         )
-        self.o_proj = RowParallelFlashCommLinear(
-            self.total_num_heads * self.head_dim,
-            hidden_size,
-            tp_size=tp_size,
-            tp_rank=tp_rank,
-            bias=False,
-            quant_config=quant_config,
-            prefix=f"{prefix}.o_proj"
-        )
+        if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
+            self.o_proj = ReplicatedLinear(self.total_num_heads * self.head_dim,
+                                           hidden_size,
+                                           bias=False,
+                                           quant_config=quant_config,
+                                           prefix=f"{prefix}.o_proj")
+        else:
+            self.o_proj = RowParallelFlashCommLinear(
+                self.total_num_heads * self.head_dim,
+                hidden_size,
+                tp_size=tp_size,
+                tp_rank=tp_rank,
+                bias=False,
+                quant_config=quant_config,
+                prefix=f"{prefix}.o_proj"
+            )
 
         if rope_scaling is None:
             rope_scaling = {'factor': '0'}
@@ -213,7 +222,24 @@ class Qwen3MoeAttention(nn.Module):
 
         q, k = self.rotary_emb(positions, q, k, cos, sin)
         attn_output = self.attn(q, k, v)
-        output, _ = self.o_proj(attn_output, reduce_type="RS")
+        if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
+            attn_output = attn_output.reshape(-1)
+            local_s = attn_output.shape[0] // (self.total_num_heads * self.head_dim)
+            all_to_all_attn_output = torch.empty(
+                [attn_output.shape[0]],
+                dtype=attn_output.dtype,
+                device=current_platform.device_type
+            )
+            device_group = get_tp_group().device_group
+            dist.all_to_all_single(all_to_all_attn_output, attn_output, group=device_group)
+            attn_output = all_to_all_attn_output.view(
+                get_tensor_model_parallel_world_size(),
+                local_s,
+                self.num_heads * self.head_dim
+            ).transpose(0, 1).contiguous().view(local_s, -1)
+            output,_ = self.o_proj.forward(attn_output)
+        else:
+            output, _ = self.o_proj(attn_output, reduce_type="RS")
         return output
 
 
