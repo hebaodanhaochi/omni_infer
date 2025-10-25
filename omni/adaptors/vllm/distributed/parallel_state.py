@@ -64,9 +64,8 @@ class GroupCoordinator(GroupCoordinatorGPU):
 
         self.rank = torch.distributed.get_rank()
         self.local_rank = local_rank
-
-        self_device_group = None
-        self_cpu_group = None
+        self.device_group = None
+        self.cpu_group = None
 
         torch_distributed_options = torch_npu._C._distributed_c10d.ProcessGroupHCCL.Options()
         if group_name != "world":
@@ -83,14 +82,11 @@ class GroupCoordinator(GroupCoordinatorGPU):
                 self.ranks = ranks
                 self.world_size = len(ranks)
                 self.rank_in_group = ranks.index(self.rank)
-                self_device_group = device_group
-                self_cpu_group = cpu_group
+                self.device_group = device_group
+                self.cpu_group = cpu_group
 
-        assert self_cpu_group is not None
-        assert self_device_group is not None
-
-        self.cpu_group = self_cpu_group
-        self.device_group = self_device_group
+        assert self.cpu_group is not None
+        assert self.device_group is not None
 
         from vllm.platforms import current_platform
 
