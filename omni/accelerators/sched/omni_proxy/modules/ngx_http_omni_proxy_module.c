@@ -21,6 +21,34 @@ ngx_module_t ngx_http_omni_proxy_module;
 #define TIMER_INTERVAL 1
 #define UUID_STR_LEN 37
 
+enum req_metrics_tokens_var {
+    VAR_PROMPT_NUM_TOKENS,
+    VAR_DECODED_TOKENS,
+    VAR_MAX_TOKENS,
+    VAR_MAX_MATCH_DEPTH,
+};
+
+enum req_metrics_time_var {
+    VAR_TIME_RECEIVED,
+    VAR_TIME_CONTENTS_RECEIVED,
+    VAR_TIME_TOKENIZED,
+    VAR_TIME_APC_UPDATED,
+
+    VAR_TIME_ENTER_WAIT_PREFILL,
+    VAR_TIME_PREFILL_SCHEDULED,
+    VAR_TIME_TO_PREFILL,
+    VAR_TIME_PREFILLED,
+
+    VAR_TIME_ENTER_WAIT_DECODE,
+    VAR_TIME_DECODE_SCHEDULED,
+    VAR_TIME_TO_DECODE,
+
+    VAR_TIME_LATENCY,
+    VAR_TIME_FIRST_TOKEN,
+    VAR_TPOT,
+    VAR_TTFT,
+};
+
 static const char *PREFILL_URI = "/prefill_sub";
 static const size_t PREFILL_URI_LEN = sizeof("/prefill_sub") - 1;
 
@@ -234,12 +262,6 @@ static void omni_proxy_req_body_handler(ngx_http_request_t *r)
 }
 static inline void omni_proxy_cleanup_req(omni_req_t *req)
 {
-    ngx_http_request_t *r = omni_get_http_request(req);
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
-                "<<<Action: Received all tokens; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
-
     omni_proxy_request_phase_t phases[PHASE_MAX];
     size_t count = 0;
     omni_req_get_phases(req, phases, &count);
@@ -313,6 +335,11 @@ static void omni_proxy_main_req_cleanup(void *data)
     omni_req_t *req = data;
     omni_proxy_cleanup_req(req);
 
+    ngx_http_request_t *r = omni_get_http_request(req);
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                "<<<Action: Received all tokens; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
     ngx_log_error(NGX_LOG_INFO, omni_get_http_request(req)->connection->log, 0,
                   "[Decode-%d]: Done from %d.",
                   req->slot_index, req->decode_upstream_endpoint_idx);
@@ -654,13 +681,8 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
             struct timeval tv;
             gettimeofday(&tv, NULL);
             ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
-                        "<<<Action: Proxy got first token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
-        }else if (req->metrics.decoded_tokens == 3){
-            struct timeval tv;
-            gettimeofday(&tv, NULL);
-            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                         "<<<Action: Proxy got second token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
-        }else if (req->metrics.decoded_tokens == 4){
+        }else if (req->metrics.decoded_tokens == 3){
             struct timeval tv;
             gettimeofday(&tv, NULL);
             ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
@@ -676,6 +698,10 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
     }
     else
     {
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                    "<<<Action: Proxy got first token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
         req->metrics.ttft = ngx_current_msec - req->metrics.time_received;
         req->metrics.time_first_token = req->metrics.tpot = ngx_current_msec - req->metrics.time_to_decode;
         req->metrics.decoded_tokens++;
@@ -1470,13 +1496,24 @@ static ngx_int_t omni_proxy_init_apc_shm(ngx_conf_t *cf)
             continue;
         }
 
+        bool is_prefill = false;
+        const char *type_str = NULL;
+
         if (ngx_strncmp(uscf->host.data, PREFILL_ENDPOINTS, sizeof(PREFILL_ENDPOINTS) - 1) == 0)
         {
+            is_prefill = true;
+            type_str = "prefill";
             local_state.num_prefill_endpoints = uscf->servers->nelts;
         }
         else if (ngx_strncmp(uscf->host.data, DECODE_ENDPOINTS, sizeof(DECODE_ENDPOINTS) - 1) == 0)
         {
+            type_str = "decode";
             local_state.num_decode_endpoints = uscf->servers->nelts;
+        }
+        else
+        {
+            // If it's not a prefill or decode upstream, skip it.
+            continue;
         }
 
         int count = 0;
@@ -1491,7 +1528,7 @@ static ngx_int_t omni_proxy_init_apc_shm(ngx_conf_t *cf)
                 ngx_str_t shm_name;
 
                 u_char *buffer = ngx_pcalloc(cf->pool, 64);
-                u_char *end = ngx_snprintf(buffer, 64, "omni_proxy_%d", count);
+                u_char *end = ngx_snprintf(buffer, 64, "omni_proxy_%s_%d", type_str, count);
                 *end = 0;
 
                 shm_name.data = buffer;
@@ -1509,8 +1546,9 @@ static ngx_int_t omni_proxy_init_apc_shm(ngx_conf_t *cf)
                 shm_zone->init = omni_proxy_apc_shm_initialized;
 
                 ngx_conf_log_error(NGX_LOG_ERR, cf, 0,
-                                "    Created 20MB shared memory zone: %V",
-                                &shm_name);
+                                "    Created 20MB shared memory zone: %V (zone=%p)",
+                                &shm_name,
+                                shm_zone);
             }
         }
     }
@@ -2032,6 +2070,184 @@ static ngx_int_t ngx_http_omni_proxy_health_status_handler(ngx_http_request_t *r
     return NGX_DONE;
 }
 
+static ngx_int_t omni_req_uint_var_get(ngx_http_request_t *r,
+    ngx_http_variable_value_t *v, uintptr_t data)
+{
+    omni_req_t *ctx = omni_get_req(r);
+    if (ctx == NULL) {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    u_char *p = ngx_pnalloc(r->pool, NGX_INT_T_LEN);
+    if (p == NULL) {
+        v->not_found = 1;
+        return NGX_ERROR;
+    }
+    uint32_t value;
+    switch (data) {
+        case VAR_PROMPT_NUM_TOKENS:
+            value = ctx->metrics.prompt_num_tokens;
+            break;
+        case VAR_DECODED_TOKENS:
+            value = ctx->metrics.decoded_tokens;
+            break;
+        case VAR_MAX_TOKENS:
+            value = ctx->metrics.max_tokens;
+            break;
+        case VAR_MAX_MATCH_DEPTH:
+            value = ctx->max_match_depth;
+            break;
+        default :
+            v->not_found = 1;
+            return NGX_ERROR;
+    }
+
+    v->len = ngx_sprintf(p, "%ui", value) - p;
+    v->data = p;
+    v->valid = 1;
+    v->no_cacheable = 1;
+    v->not_found = 0;
+
+    return NGX_OK;
+}
+
+static ngx_int_t omni_req_time_var_get(ngx_http_request_t *r,
+    ngx_http_variable_value_t *v, uintptr_t data)
+{
+    omni_req_t *ctx = omni_get_req(r);
+    if (ctx == NULL) {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    u_char *p = ngx_pnalloc(r->pool, NGX_INT_T_LEN);
+    if (p == NULL) {
+        v->not_found = 1;
+        return NGX_ERROR;
+    }
+
+    ngx_msec_t time;
+    switch (data) {
+        case VAR_TIME_RECEIVED:
+            time = ctx->metrics.time_received;
+            break;
+        case VAR_TIME_CONTENTS_RECEIVED:
+            time = ctx->metrics.time_contents_received - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_TOKENIZED:
+            time = ctx->metrics.time_tokenized - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_APC_UPDATED:
+            time = ctx->metrics.time_apc_updated - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_ENTER_WAIT_PREFILL:
+            time = ctx->metrics.time_enter_wait_prefill - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_PREFILL_SCHEDULED:
+            time = ctx->metrics.time_prefill_scheduled - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_TO_PREFILL:
+            time = ctx->metrics.time_to_prefill - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_PREFILLED:
+            time = ctx->metrics.time_prefilled - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_ENTER_WAIT_DECODE:
+            time = ctx->metrics.time_enter_wait_decode - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_DECODE_SCHEDULED:
+            time = ctx->metrics.time_decode_scheduled - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_TO_DECODE:
+            time = ctx->metrics.time_to_decode - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_LATENCY:
+            time = ctx->metrics.time_last_reponse - ctx->metrics.time_received;
+            break;
+        case VAR_TIME_FIRST_TOKEN:
+            time = ctx->metrics.time_first_token;
+            break;
+        case VAR_TPOT:
+            time = ctx->metrics.tpot;
+            break;
+        case VAR_TTFT:
+            time = ctx->metrics.ttft;
+            break;
+        default :
+            v->not_found = 1;
+            return NGX_ERROR;
+    }
+
+    v->len = ngx_sprintf(p, "%ui", time) - p;
+    v->data = p;
+    v->valid = 1;
+    v->no_cacheable = 1;
+    v->not_found = 0;
+
+    return NGX_OK;
+}
+
+static ngx_http_variable_t ngx_http_omni_variables[] = {
+    {ngx_string("promt_tks"), NULL, omni_req_uint_var_get,
+     VAR_PROMPT_NUM_TOKENS, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("decoded_tks"), NULL, omni_req_uint_var_get,
+     VAR_DECODED_TOKENS, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("max_tks"), NULL, omni_req_uint_var_get,
+     VAR_MAX_TOKENS, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("max_match"), NULL, omni_req_uint_var_get,
+     VAR_MAX_MATCH_DEPTH, NGX_HTTP_VAR_CHANGEABLE, 0},
+
+    {ngx_string("rcved"), NULL, omni_req_time_var_get,
+     VAR_TIME_RECEIVED, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("cont_rcved"), NULL, omni_req_time_var_get,
+     VAR_TIME_CONTENTS_RECEIVED, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("tknized"), NULL, omni_req_time_var_get,
+     VAR_TIME_TOKENIZED, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("apc"), NULL, omni_req_time_var_get,
+     VAR_TIME_APC_UPDATED, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("wait_p"), NULL, omni_req_time_var_get,
+     VAR_TIME_ENTER_WAIT_PREFILL, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("p_sched"), NULL, omni_req_time_var_get,
+     VAR_TIME_PREFILL_SCHEDULED, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("to_p"), NULL, omni_req_time_var_get,
+     VAR_TIME_TO_PREFILL, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("p_ed"), NULL, omni_req_time_var_get,
+     VAR_TIME_PREFILLED, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("wait_d"), NULL, omni_req_time_var_get,
+     VAR_TIME_ENTER_WAIT_DECODE, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("d_sched"), NULL, omni_req_time_var_get,
+     VAR_TIME_DECODE_SCHEDULED, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("to_d"), NULL, omni_req_time_var_get,
+     VAR_TIME_TO_DECODE, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("latency"), NULL, omni_req_time_var_get,
+     VAR_TIME_LATENCY, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("1st_tk"), NULL, omni_req_time_var_get,
+     VAR_TIME_FIRST_TOKEN, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("tpot"), NULL, omni_req_time_var_get,
+     VAR_TPOT, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("ttft"), NULL, omni_req_time_var_get,
+     VAR_TTFT, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_null_string, NULL, NULL, 0, 0, 0}
+};
+
+static ngx_int_t ngx_http_omni_add_variables(ngx_conf_t *cf)
+{
+    ngx_http_variable_t *var, *v;
+
+    for (v = ngx_http_omni_variables; v->name.len; v++) {
+        var = ngx_http_add_variable(cf, &v->name, v->flags);
+        if (var == NULL) {
+            return NGX_ERROR;
+        }
+
+        var->get_handler = v->get_handler;
+        var->data = v->data;
+    }
+
+    return NGX_OK;
+}
+
 static ngx_command_t omni_proxy_commands[] = {
 
     {ngx_string("omni_proxy"),
@@ -2107,8 +2323,8 @@ static ngx_command_t omni_proxy_commands[] = {
     ngx_null_command};
 
 static ngx_http_module_t omni_proxy_module_ctx = {
-    NULL,                   // preconfiguration
-    omni_proxy_post_config, // postconfiguration
+    ngx_http_omni_add_variables, /* preconfiguration */
+    omni_proxy_post_config, /* postconfiguration */
     NULL,                   /* create main configuration */
     NULL,                   /* init main configuration */
 
