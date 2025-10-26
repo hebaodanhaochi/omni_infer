@@ -84,6 +84,10 @@
 ## 2. How to Enable OmniPlacement
    ### 2.1 Enabling Process
    - **Option 1: D侧配置omni infer Configuration File**
+   - Omniinfer commit 02adf38201dcf2644c70ccb4665f8a0f19fa4fe7 之后的代码请参考：
+`omni_infer/docs/model_config_loader_usage.md`和`omni_infer/docs/omniplacement_config_transfer.md`omniplacement相关部分。
+
+   - Omniinfer commit 02adf38201dcf2644c70ccb4665f8a0f19fa4fe7 之前代码参考：
       - Locate and edit omni infer configuration file (e.g., `omni_infer/tests/test_config/test_config_decode.json`)
       - Set `use_omni_placement: true`
       - Set `omni_placement_config_path: "/workspace/omni_infer/tests/test_config/config_d.yaml"`
@@ -106,6 +110,10 @@
        不设置pattern_path，或设置pattern_path: null，将自动匹配模型结构和物理部署形态，生成默认的base_pattern。
       ```
    - **Option 2: P侧配置omni infer Configuration File**
+   - Omniinfer commit 02adf38201dcf2644c70ccb4665f8a0f19fa4fe7 之后的代码请参考：
+`omni_infer/docs/model_config_loader_usage.md`和`omni_infer/docs/omniplacement_config_transfer.md`omniplacement相关部分。
+
+   - Omniinfer commit 02adf38201dcf2644c70ccb4665f8a0f19fa4fe7 之前代码参考：
       - Locate and edit omni infer configuration file (e.g., `omni_infer/tests/test_config/test_config_prefill.json`)
       - Set `use_omni_placement: true`
       - Set `omni_placement_config_path: "/workspace/omni_infer/tests/test_config/config_p.yaml"`
