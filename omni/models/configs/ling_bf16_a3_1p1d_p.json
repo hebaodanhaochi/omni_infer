@@ -1,0 +1,5 @@
+{
+  "operator_optimization_config": {
+      "prefill_moe_all_to_all": true
+  }
+}
