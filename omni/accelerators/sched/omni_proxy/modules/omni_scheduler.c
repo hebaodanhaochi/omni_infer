@@ -349,7 +349,7 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
             && current_exec_time != 0
             && ngx_current_msec > current_batch->first_response_receive_time)
         {
-            ngx_msec_t time_pass = ngx_current_msec - current_batch->first_response_receive_time;
+            ngx_msec_t time_pass = ngx_current_msec - current_batch->first_response_receive_time + OMNI_SCHED_INFLITE_TIME;
             if (current_exec_time > time_pass)
             {
                 current_exec_time -= time_pass;
@@ -358,7 +358,7 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
 
         // Compute total waiting time before this batch can finish.
         // uint64_t total_wait = (uint64_t)incremental_exec * (uint64_t)queued;
-        uint64_t total_wait = (uint64_t)incremental_exec * (uint64_t)(queued) +  (uint64_t)incremental_exec;
+        uint64_t total_wait = (uint64_t)incremental_exec * (uint64_t)(queued * queued);
         total_wait += (uint64_t)new_exec_time;
         total_wait += (uint64_t)current_exec_time;
 
