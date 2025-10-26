@@ -85,7 +85,9 @@ void omni_scheduler_record_prefill_batch_stat(omni_global_state_t *gs,
 }
 
 
-#define OMNI_SCHED_EXEC_TIME_INCREMENT ((ngx_msec_t)100)
+#define OMNI_SCHED_EXEC_TIME_INCREMENT ((ngx_msec_t)50)
+#define OMNI_SCHED_EXEC_MAX_TIME       ((ngx_msec_t)30000)
+#define OMNI_SCHED_INFLITE_TIME       ((ngx_msec_t)30)
 
 static ngx_msec_t
 omni_scheduler_recent_bucket_average(omni_global_state_t *gs, uint32_t batch_size)
@@ -106,14 +108,19 @@ omni_scheduler_recent_bucket_average(omni_global_state_t *gs, uint32_t batch_siz
         return 0;
     }
 
+    if (bucket->cached_average > OMNI_SCHED_INFLITE_TIME*batch_size)
+    {
+        return bucket->cached_average - OMNI_SCHED_INFLITE_TIME*batch_size;
+    }
+
     return bucket->cached_average;
 }
 static ngx_msec_t
-omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
+omni_scheduler_estimate_batch_exec_time(omni_global_state_t *gs, uint32_t batch_size)
 {
     // Static baseline execution time mapping for small batch sizes.
     // These values represent empirical estimates for batch_size = 0, 1, 2, 3.
-    static const ngx_msec_t exec_time_map[] = {0, 230, 250, 350, 410};
+    static const ngx_msec_t exec_time_map[] = {0, 220, 280, 330, 380};
     static const size_t exec_time_map_len = sizeof(exec_time_map) / sizeof(exec_time_map[0]);
     if (batch_size == 0)
     {
@@ -146,9 +153,9 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                                     (uint64_t)diff * (uint64_t)OMNI_SCHED_EXEC_TIME_INCREMENT;
 
                 // Clamp to max integer range.
-                if (extended > NGX_MAX_UINT32_VALUE)
+                if (extended > OMNI_SCHED_EXEC_MAX_TIME)
                 {
-                    extended = NGX_MAX_UINT32_VALUE;
+                    extended = OMNI_SCHED_EXEC_MAX_TIME;
                 }
 
                 return (ngx_msec_t)extended;
@@ -168,7 +175,6 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                 ngx_msec_t probe_recent = omni_scheduler_recent_bucket_average(gs, probe);
                 if (probe_recent == 0)
                 {
-                    // Skip empty buckets.
                     continue;
                 }
 
@@ -179,9 +185,9 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                     uint64_t extended = (uint64_t)probe_recent +
                                         (uint64_t)diff * (uint64_t)OMNI_SCHED_EXEC_TIME_INCREMENT;
 
-                    if (extended > NGX_MAX_UINT32_VALUE)
+                    if (extended > OMNI_SCHED_EXEC_MAX_TIME)
                     {
-                        extended = NGX_MAX_UINT32_VALUE;
+                        extended = OMNI_SCHED_EXEC_MAX_TIME;
                     }
 
                     return (ngx_msec_t)extended;
@@ -202,7 +208,6 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                 ngx_msec_t probe_recent = omni_scheduler_recent_bucket_average(gs, probe);
                 if (probe_recent == 0)
                 {
-                    // Skip empty buckets.
                     continue;
                 }
 
@@ -213,9 +218,9 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                     uint64_t extended = (uint64_t)probe_recent +
                                         (uint64_t)diff * (uint64_t)OMNI_SCHED_EXEC_TIME_INCREMENT;
 
-                    if (extended > NGX_MAX_UINT32_VALUE)
+                    if (extended > OMNI_SCHED_EXEC_MAX_TIME)
                     {
-                        extended = NGX_MAX_UINT32_VALUE;
+                        extended = OMNI_SCHED_EXEC_MAX_TIME;
                     }
 
                     return (ngx_msec_t)extended;
@@ -264,78 +269,14 @@ omni_scheduler_fallback_exec_time(omni_global_state_t *gs, uint32_t batch_size)
                      (uint64_t)additional * (uint64_t)OMNI_SCHED_EXEC_TIME_INCREMENT;
 
     // Cap to prevent overflow.
-    if (total > NGX_MAX_UINT32_VALUE)
+    if (total > OMNI_SCHED_EXEC_MAX_TIME)
     {
-        total = NGX_MAX_UINT32_VALUE;
+        total = OMNI_SCHED_EXEC_MAX_TIME;
     }
 
     // Final fallback estimated execution time.
     return (ngx_msec_t)total;
 }
-
-// ============================================================================
-// Estimate the expected execution time for a batch based on recent stats
-// or fallback heuristic when unavailable.
-// ============================================================================
-static ngx_msec_t
-omni_scheduler_estimate_batch_exec_time(omni_global_state_t *gs, uint32_t batch_size)
-{
-    // Default fallback estimation when no valid runtime stats are available.
-    ngx_msec_t fallback = omni_scheduler_fallback_exec_time(gs, batch_size);
-    // ------------------------------------------------------------------------
-    // Case 1: Invalid global state or batch size directly use fallback.
-    // ------------------------------------------------------------------------
-    if (gs == NULL || batch_size == 0)
-    {
-        return fallback;
-    }
-
-    // Limit the batch size to the statistics window.
-    uint32_t capped_size = batch_size;
-    if (capped_size > OMNI_PREFILL_BATCH_STATS_MAX)
-    {
-        capped_size = OMNI_PREFILL_BATCH_STATS_MAX;
-    }
-
-    // Retrieve the statistics bucket for this batch size.
-    omni_prefill_batch_stats_bucket_t *bucket = &gs->prefill_batch_stats.buckets[capped_size];
-    if (bucket->count == 0)
-    {
-        // No historical data fallback.
-        return fallback;
-    }
-
-    // Cached average from sliding window stats.
-    ngx_msec_t average = bucket->cached_average;
-    if (average == 0)
-    {
-        return fallback;
-    }
-
-    // ------------------------------------------------------------------------
-    // Case 2: Extrapolate for larger batch sizes (beyond capped range).
-    // ------------------------------------------------------------------------
-    if (capped_size < batch_size)
-    {
-        uint32_t diff = batch_size - capped_size;
-        average += diff * OMNI_SCHED_EXEC_TIME_INCREMENT;
-    }
-
-    // Never return a value lower than fallback to ensure monotonic increase.
-    if (average < fallback)
-    {
-        return fallback;
-    }
-
-    // Clamp to avoid overflow.
-    if ((uint64_t)average > NGX_MAX_UINT32_VALUE)
-    {
-        return (ngx_msec_t)NGX_MAX_UINT32_VALUE;
-    }
-
-    return average;
-}
-
 
 // ============================================================================
 // Estimate the expected finish time of a new task.
@@ -345,20 +286,7 @@ omni_scheduler_estimate_batch_exec_time(omni_global_state_t *gs, uint32_t batch_
 static ngx_msec_t
 omni_scheduler_estimate_finish_time(ngx_msec_t last_response_time, ngx_msec_t exec_time)
 {
-    ngx_msec_t base_time;
-
-    if (last_response_time > 0)
-    {
-        return last_response_time + exec_time;
-    }
-
-    // Otherwise, use current time minus a small offset
-    // (to avoid zero-based underestimation).
-    ngx_msec_t now = ngx_current_msec;
-    base_time = (now > OMNI_SCHED_EXEC_TIME_INCREMENT)
-                    ? (now - OMNI_SCHED_EXEC_TIME_INCREMENT)
-                    : 0;
-    return base_time + exec_time;
+    return ngx_current_msec + exec_time;
 }
 
 
@@ -412,13 +340,25 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
 
         // Incremental delay added by joining current queue.
         ngx_msec_t incremental_exec = 0;
-        if (new_exec_time > old_exec_time)
+        if (new_exec_time > old_exec_time && old_exec_time !=0)
         {
             incremental_exec = new_exec_time - old_exec_time;
         }
 
+        if (current_batch->first_response_receive_time != 0
+            && current_exec_time != 0
+            && ngx_current_msec > current_batch->first_response_receive_time)
+        {
+            ngx_msec_t time_pass = ngx_current_msec - current_batch->first_response_receive_time;
+            if (current_exec_time > time_pass)
+            {
+                current_exec_time -= time_pass;
+            }
+        }
+
         // Compute total waiting time before this batch can finish.
-        uint64_t total_wait = (uint64_t)incremental_exec * (uint64_t)queued;
+        // uint64_t total_wait = (uint64_t)incremental_exec * (uint64_t)queued;
+        uint64_t total_wait = (uint64_t)incremental_exec * (uint64_t)(queued) +  (uint64_t)incremental_exec;
         total_wait += (uint64_t)new_exec_time;
         total_wait += (uint64_t)current_exec_time;
 
@@ -436,13 +376,13 @@ omni_scheduler_select_earliest_prefill(omni_global_state_t *gs,
 
         // Log each candidates evaluation details.
         ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
-            "[Prefill-Earliest] candidate=%ui executing=%ui last_response_receive_time=%M "
+            "[Prefill-Earliest] candidate=%ui executing=%ui first_response_receive_time=%M "
             "num_running=%ui queued=%ui total_wait=%M "
             "current_exec=%M new_exec=%M old_exec=%M wait_time=%M "
             "fin_time=%i estimated_finish=%M",
             idx,
             (ngx_uint_t)executing,
-            current_batch->last_response_receive_time,
+            current_batch->first_response_receive_time,
             (ngx_uint_t)us->num_running,
             (ngx_uint_t)queued,
             total_wait,
@@ -706,11 +646,29 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
             {
                 selected = (uint32_t)algo_selected;
                 used_earliest_algo = 1;
+
+                ngx_msec_t now_ms = ngx_current_msec;
+                ngx_msec_t delta_ms = algo_estimated_time - now_ms;
+
+                struct timeval est_tv;
+                gettimeofday(&est_tv, NULL);
+                est_tv.tv_sec += delta_ms / 1000;
+                est_tv.tv_usec += (delta_ms % 1000) * 1000;
+                if (est_tv.tv_usec >= 1000000)
+                {
+                    est_tv.tv_sec += est_tv.tv_usec / 1000000;
+                    est_tv.tv_usec = est_tv.tv_usec % 1000000;
+                }
+
                 ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
-                              "[Prefill-%d] earliest-batch scheduler picked endpoint %d (estimated_finish=%M)",
-                              req->slot_index,
-                              selected,
-                              algo_estimated_time);
+                            "[Prefill-%d] earliest-batch scheduler picked endpoint %d "
+                            "(estimated_finish=%M => %d.%06d), RequestID:%s",
+                            req->slot_index,
+                            selected,
+                            algo_estimated_time,
+                            (long)est_tv.tv_sec,
+                            (long)est_tv.tv_usec,
+                            req->request_id);
             }
             else
             {

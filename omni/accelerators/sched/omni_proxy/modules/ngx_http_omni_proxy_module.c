@@ -571,14 +571,14 @@ static ngx_int_t ngx_http_prefill_post_subrequest(ngx_http_request_t *subr, void
                           us->num_batch_exec,
                           us->num_queue);
 
-            if (gap > 0 && current_batch->num_requests > 1)
+            if (gap > 0)
             {
                 omni_scheduler_record_prefill_batch_stat(g_state, current_batch->num_requests, gap);
             }
 
             if (current_batch->num_requests == 1 && us->idle_batch == true)
             {
-                omni_scheduler_record_prefill_batch_stat(g_state, current_batch->num_requests, gap);
+                //omni_scheduler_record_prefill_batch_stat(g_state, current_batch->num_requests, gap);
                 us->idle_batch = false;
             }
 
