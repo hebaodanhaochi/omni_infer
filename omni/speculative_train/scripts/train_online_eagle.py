@@ -181,6 +181,7 @@ def parse_args():
     parser.add_argument("--profile-start-step", type=int, default=30)
     parser.add_argument("--profile-num-steps", type=int, default=4)
     parser.add_argument("--profile-record-shapes", action="store_true")
+    parser.add_argument("--profile-dir", type=str, default="./trace")
 
     args = parser.parse_args()
 
@@ -337,7 +338,7 @@ def main():
                 if batch_index == args.profile_start_step:
                     print("Start profile")
                     output_dir = os.path.join(
-                        os.environ.get("SGLANG_TORCH_PROFILER_DIR", "/data/d00646319/trace"),
+                        args.profile_dir,
                         f"debug_rank{torch.distributed.get_rank()}_{time.time()}/",
                     )
                     experimental_config = torch_npu.profiler._ExperimentalConfig(
@@ -358,7 +359,7 @@ def main():
                     torch_profiler.start()
                 if batch_index == args.profile_start_step + args.profile_num_steps:
                     output_path = os.path.join(
-                        os.environ.get("SGLANG_TORCH_PROFILER_DIR", "/data/d00646319/trace"),
+                        args.profile_dir,
                         f"debug_rank{torch.distributed.get_rank()}_{time.time()}.trace.json",
                     )
                     print(f"End profile {output_path=}")
