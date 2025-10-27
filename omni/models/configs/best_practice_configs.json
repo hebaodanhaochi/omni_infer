@@ -80,6 +80,16 @@
       "decode_config_file": "ds_r1_w4a8c16_a2_2p1d_d.json"
    },
    {
+      "model": "qwen3-moe",
+      "hardware": "A3",
+      "precision": "bf16",
+      "prefill_node_num": 1,
+      "decode_node_num": 1,
+      "pd_disaggregation": true,
+      "prefill_config_file": "qwen3_30b_a3b_instruct_thinking_prefill_1p1d.json",
+      "decode_config_file": "qwen3_30b_a3b_instruct_thinking_decode_1p1d.json"
+   },
+   {
       "model": "deepseek_v3",
       "hardware": "A2",
       "precision": "w8a8",
@@ -208,5 +218,15 @@
       "pd_disaggregation": true,
       "prefill_config_file": "qwen3_235b_w8a8c16_a3_2p1d_p.json",
       "decode_config_file": "qwen3_235b_w8a8c16_a3_2p1d_d.json"
+   },
+   {
+      "model": "qwen3_30b_a3b",
+      "hardware": "A3",
+      "precision": "bf16",
+      "prefill_nodes_num": 1,
+      "decode_nodes_num": 1,
+      "pd_disaggregation": true,
+      "prefill_config_file": "Qwen3_30b_a3b_config_prefill.json",
+      "decode_config_file": "Qwen3_30b_a3b_config_decode.json"
    }
 ]
