@@ -406,7 +406,7 @@ class DeepseekMLA(nn.Module):
         self.enable_graph_mode = (cur_vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
 
         self.attn_mask = ~torch.tril(
-            torch.ones((2048, 2048), dtype=torch.bool, device=current_platform.device_type)
+            torch.ones((2048, 2048), dtype=torch.uint8, device=current_platform.device_type)
         )
 
         self.fa_quant = model_extra_config.operator_opt_config.fa_quant
@@ -1135,25 +1135,23 @@ class DeepseekMLA(nn.Module):
                 actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
             )
 
-        with ConditionalTNGScope(super_kernel=model_extra_config.operator_opt_config.use_super_kernel,
-                                        scope=self.prefix):
-            if model_extra_config.operator_opt_config.enable_dsa:
-                attn_output = attn_output.squeeze(1).transpose(0, 1)
-            else:
-                # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
-                attn_output = attn_output.view(self.num_local_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
+        if model_extra_config.operator_opt_config.enable_dsa:
+            attn_output = attn_output.squeeze(1).transpose(0, 1)
+        else:
+            # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
+            attn_output = attn_output.view(self.num_local_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
 
-            attn_output = (
-                torch.matmul(attn_output, self.W_UV)
-                .transpose(1, 0)
-                .reshape(bsz, q_len, -1)
-            )
-            attn_output = attn_output.view(
-                -1, self.num_local_heads * self.v_head_dim)
-            if model_extra_config.parall_config.o_proj_tp_size > 1:
-                output, _ = self.o_proj.forward(attn_output, bsz, q_len, self.num_local_heads, self.v_head_dim)
-            else:
-                output, _ = self.o_proj.forward(attn_output)
+        attn_output = (
+            torch.matmul(attn_output, self.W_UV)
+            .transpose(1, 0)
+            .reshape(bsz, q_len, -1)
+        )
+        attn_output = attn_output.view(
+            -1, self.num_local_heads * self.v_head_dim)
+        if model_extra_config.parall_config.o_proj_tp_size > 1:
+            output, _ = self.o_proj.forward(attn_output, bsz, q_len, self.num_local_heads, self.v_head_dim)
+        else:
+            output, _ = self.o_proj.forward(attn_output)
         return output
     
     def _forward_prefill_a2(
