@@ -4,12 +4,13 @@ Release:        1%{?dist}
 Summary:        Nginx custom global proxy modules
 
 %{!?ngx_version:%global ngx_version 1.28.0}
+%{!?libmsgpack_c_version:%global libmsgpack_c_version 6.1.0}
 
 License:        MIT
 Source0:        nginx-%{ngx_version}.tar.gz
 Source1:        omni_proxy.tar.gz
 
-BuildRequires:  gcc make zlib-devel pcre-devel openssl-devel
+BuildRequires:  gcc make zlib-devel pcre-devel openssl-devel zeromq zeromq-devel boost-devel
 
 Conflicts:      nginx
 
@@ -41,6 +42,15 @@ mkdir -p %{buildroot}/usr/local/nginx/logs/
 mkdir -p %{buildroot}/usr/local/nginx/modules/
 cp nginx-%{ngx_version}/objs/*.so %{buildroot}/usr/local/nginx/modules/
 
+mkdir -p %{buildroot}/usr/lib64
+cp /usr/lib64/libmsgpack-c.so.2.0.0 %{buildroot}/usr/lib64
+ln -sf libmsgpack-c.so.2.0.0 %{buildroot}/usr/lib64/libmsgpack-c.so.2
+ln -sf libmsgpack-c.so.2.0.0 %{buildroot}/usr/lib64/libmsgpack-c.so
+
+mkdir -p %{buildroot}/usr/local/lib
+cp /usr/local/lib/libpython3.11.so.1.0 %{buildroot}/usr/local/lib
+ln -sf libpython3.11.so.1.0 %{buildroot}/usr/local/lib/libpython3.11.so
+
 %files
 /usr/sbin/nginx
 /usr/local/nginx/nginx
@@ -48,6 +58,11 @@ cp nginx-%{ngx_version}/objs/*.so %{buildroot}/usr/local/nginx/modules/
 /usr/local/nginx/html/*
 %dir /usr/local/nginx/logs
 /usr/local/nginx/modules/*.so
+/usr/lib64/libmsgpack-c.so.2.0.0
+/usr/lib64/libmsgpack-c.so.2
+/usr/lib64/libmsgpack-c.so
+/usr/local/lib/libpython3.11.so.1.0
+/usr/local/lib/libpython3.11.so
 
 %changelog
 * Mon Oct 27 2025 Huawei - 1.0-1

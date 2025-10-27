@@ -4,6 +4,7 @@ set -e
 PKG_VERSION=1.0
 PKG_RELEASE=1
 NGINX_VERSION=1.28.0
+MSGPACK_VERSION=6.1.0
 
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 RPMBUILD=$WORKDIR/rpmbuild
@@ -29,7 +30,7 @@ cp SOURCES/nginx-${NGINX_VERSION}.tar.gz $RPMBUILD/SOURCES/
 cp SPECS/${SPEC_FILE} $RPMBUILD/SPECS/
 
 echo "start to build rpm in $RPMBUILD"
-rpmbuild --define "ngx_version ${NGINX_VERSION}" --define "_topdir $RPMBUILD" --define "debug_package %{nil}" -ba $RPMBUILD/SPECS/${SPEC_FILE}
+rpmbuild --define "ngx_version ${NGINX_VERSION}" --define "libmsgpack_c_version ${MSGPACK_VERSION}" --define "_topdir $RPMBUILD" --define "debug_package %{nil}" -ba $RPMBUILD/SPECS/${SPEC_FILE}
 
 ARCH=$(uname -m)
 echo "RPM Packages has been built in $RPMBUILD/RPMS/$ARCH/"
