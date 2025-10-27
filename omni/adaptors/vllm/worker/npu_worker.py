@@ -194,8 +194,8 @@ class NPUWorker(WorkerBase):
             hardware_platform = hardware_platform,
             is_pd_disaggregation = is_pd_disaggregation,
             is_prefill_node = is_prefill_node,
-            prefill_nodes_num = int(os.getenv("PREFILL_POD_NUM", 1)),
-            decode_nodes_num = int(os.getenv("DECODE_POD_NUM", 1)),
+            prefill_node_num = int(os.getenv("PREFILL_POD_NUM", 1)),
+            decode_node_num = int(os.getenv("DECODE_POD_NUM", 1)),
             enable_chunked_prefill = enable_chunked_prefill,
             enable_omni_placement = enable_omni_placement,
             decode_gear_list=self.decode_gear_list,
@@ -303,10 +303,6 @@ class NPUWorker(WorkerBase):
             f"Available memory: {usable_memory_size}, total memory: {total_npu_memory}"
         )
         return int(npu_kv_cache_bytes)
-    
-    def load_kv_cache(self, info_load_reqs) -> List[int]:
-        result = self.model_runner.load_kv_cache(info_load_reqs)
-        return result
 
     def execute_model(
         self,
