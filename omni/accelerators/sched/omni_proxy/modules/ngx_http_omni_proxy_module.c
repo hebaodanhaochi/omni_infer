@@ -2336,10 +2336,19 @@ static ngx_int_t ngx_http_omni_proxy_health_status_handler(ngx_http_request_t *r
     r->main->count++;
 
     // --- add r->connection->log ---
-    for (i = 0; i < gs->num_prefill_endpoints; i++) {
+    uint16_t cnt = 0;
+    for (i = 0; i < MAX_PREFILL_UPSTREAMS && cnt < gs->num_prefill_endpoints; i++) {
+        if (gs->prefill_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         omni_run_single_health_check(job, r->connection->log, 0, i);
     }
-    for (i = 0; i < gs->num_decode_endpoints; i++) {
+    for (i = 0, cnt = 0; i < MAX_DECODE_UPSTREAMS && cnt < gs->num_decode_endpoints; i++) {
+        if (gs->decode_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         omni_run_single_health_check(job, r->connection->log, 1, i);
     }
 
@@ -2595,7 +2604,7 @@ static ngx_command_t omni_proxy_commands[] = {
      NGX_HTTP_LOC_CONF_OFFSET,
      offsetof(ngx_http_omni_loc_conf_t, health_status_enabled),
      NULL},
-    
+
     {ngx_string("omni_proxy_schedule_algo"),
      NGX_HTTP_LOC_CONF | NGX_CONF_TAKE1,
      ngx_conf_set_enum_slot,
