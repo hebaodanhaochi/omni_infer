@@ -126,6 +126,7 @@ class Qwen3MoeSparseMoeBlock(nn.Module):
         router_logits, _ = self.gate(hidden_states)
         final_hidden_states = self.experts(hidden_states=hidden_states,
                                            router_logits=router_logits,
+                                           attn_metadata=attn_metadata,
                                            is_prefill=is_prefill)
         final_hidden_states = final_hidden_states
 
