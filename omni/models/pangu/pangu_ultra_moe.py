@@ -259,7 +259,7 @@ class PanguUltraMoEDecoderLayer(nn.Module):
             hidden_states, residual = self.pre_mlp_layernorm(hidden_states, residual)
 
             # Perform full hidden splitting to avoid OOM
-            if (model_extra_config.parall_config.dp_size > 1 or PanguUltraMoEDecoderLayer.is_split_hidden_states) and is_prefill:
+            if (get_dp_group().world_size > 1 or PanguUltraMoEDecoderLayer.is_split_hidden_states) and is_prefill:
                 reduce_length = torch.tensor(hidden_states.shape[0], dtype=torch.int64, device=current_platform.device_type)
                 local_length = hidden_states.shape[0]
                 # global_max_length = torch.tensor(0, dtype=torch.int64)
