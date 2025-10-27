@@ -45,6 +45,10 @@ def register_model():
         "omni.models.deepseek.deepseek_mtp:DeepseekV3MTPTres")
 
     ModelRegistry.register_model(
+            "LongcatFlashForCausalLM",
+            "omni.models.longcat.longcat_flash:LongcatFlashForCausalLM")
+
+    ModelRegistry.register_model(
         "Qwen2ForCausalLM",
         "omni.models.qwen.qwen2:Qwen2ForCausalLM")
     
@@ -64,6 +68,10 @@ def register_model():
         "Qwen3MoeForCausalLM",
         "omni.models.qwen.qwen3_moe:Qwen3MoeForCausalLM"
     )
+
+    ModelRegistry.register_model(
+        "Eagle3LlamaForCausalLMEagle3",
+        "omni.models.qwen.qwen2_eagle3:Eagle3Qwen2ForCausalLM")
 
     ModelRegistry.register_model(
         "LlamaForCausalLM",
