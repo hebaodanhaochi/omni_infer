@@ -2,6 +2,7 @@ import os
 from vllm.logger import init_logger
 from vllm.v1.request import Request,RequestStatus
 from vllm.v1.core.sched import utils
+import omni.adaptors.vllm.envs as envs
 
 original_check_stop = utils.check_stop
 
@@ -53,28 +54,31 @@ def is_cot_end(self: Request) -> bool:
 
     return self._cot_end_symbol
 
+_enable_max_tokens_exclude_reasoning = envs.ENABLE_MAX_TOKENS_EXCLUDE_REASONING
+_reasoning_max_tokens = envs.REASONING_MAX_TOKENS
+
 def check_stop(request: Request, max_model_len: int) -> bool:
-    enable_max_tokens_exclude_reasoning = os.environ.get("ENABLE_MAX_TOKENS_EXCLUDE_REASONING","0") == "1"
-    reasoning_max_tokens: int = int(os.getenv("REASONING_MAX_TOKENS","32768"))
-    role = os.environ.get("ROLE")
-    if role != 'prefill': # decode节点上生效
-        if not request.is_cot_end() and request.num_output_tokens >= reasoning_max_tokens:
-            request.status = RequestStatus.FINISHED_LENGTH_CAPPED
-            return True
-        if enable_max_tokens_exclude_reasoning and not request.is_cot_end():
-            prompt_len = request.num_prompt_tokens
-            # prompt + 输出的max_tokens不能超过max_model_len
-            if prompt_len + request.max_tokens < max_model_len:
-                request.max_tokens = request.max_tokens + 1
+    global _enable_max_tokens_exclude_reasoning,_reasoning_max_tokens
+
+    if not request.is_cot_end() and request.num_output_tokens >= _reasoning_max_tokens:
+        request.status = RequestStatus.FINISHED_LENGTH_CAPPED
+        return True
+    if _enable_max_tokens_exclude_reasoning and not request.is_cot_end():
+        prompt_len = request.num_prompt_tokens
+        # prompt + 输出的max_tokens不能超过max_model_len
+        if prompt_len + request.max_tokens < max_model_len:
+            request.max_tokens = request.max_tokens + 1
     
     return original_check_stop(request,max_model_len)
 
 
 def patch_enable_max_token_exclude_reasoning():
-    from vllm.v1.core.sched import scheduler
-    from vllm.v1 import request
+    role = os.environ.get("ROLE")
+    if role == 'decode':
+        from vllm.v1.core.sched import scheduler
+        from vllm.v1 import request
 
-    print('+++++++ patch_enable_max_token_exclude_reasoning ++++++++')
-    request.Request.is_cot_end = is_cot_end
-    utils.check_stop = check_stop
-    scheduler.check_stop = check_stop
+        print('+++++++ patch_enable_max_token_exclude_reasoning ++++++++')
+        request.Request.is_cot_end = is_cot_end
+        utils.check_stop = check_stop
+        scheduler.check_stop = check_stop
