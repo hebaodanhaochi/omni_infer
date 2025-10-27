@@ -5,7 +5,7 @@
 模型配置类分为三个：
 1. `TaskConfig`: 任务相关的一些配置项，如当前模型的类型、当前执行的硬件环境、节点属性。
 2. `ModelParallelConfig`: 推理时并行策略相关配置项，注意框架侧可获取的并行配置框架侧获取。
-3. `ModelOperatorOptConfig`: 算子特效相关配置项。
+3. `ModelOperatorOptConfig`: 算子特性相关配置项。
 
 三个模型配置类统一到`ModelExtraConfig`类中，若存在部分配置项存在冲突的情况，在`ModelExtraConfig`类的`__post_init__`中进行校验，并提供提示信息。
 
@@ -37,8 +37,8 @@
             hardware_platform = hardware_platform,
             is_pd_disaggregation = is_pd_disaggregation,
             is_prefill_node = is_prefill_node,
-            prefill_nodes_num = int(os.getenv("PREFILL_POD_NUM", 1)),
-            decode_nodes_num = int(os.getenv("DECODE_POD_NUM", 1)),
+            prefill_node_num = int(os.getenv("PREFILL_POD_NUM", 1)),
+            decode_node_num = int(os.getenv("DECODE_POD_NUM", 1)),
             enable_chunked_prefill = enable_chunked_prefill,
             enable_omni_placement = enable_omni_placement,
             decode_gear_list=self.decode_gear_list,
@@ -104,8 +104,8 @@ model_extra_config.operator_opt_config.xxxx
       "model": "deepseek_v3",
       "hardware": "A3",
       "precision": "w8a8",
-      "prefill_nodes_num": 2,
-      "decode_nodes_num": 1,
+      "prefill_node_num": 2,
+      "decode_node_num": 1,
       "pd_disaggregation": true,
       "prefill_config_file": "deepseek_v3_a3_prefill_w8a8_2p1d.json",
       "decode_config_file": "deepseek_v3_a3_decode_w8a8_2p1d.json"
@@ -114,8 +114,8 @@ model_extra_config.operator_opt_config.xxxx
       "model": "deepseek_v3",
       "hardware": "A2",
       "precision": "bf16",
-      "prefill_nodes_num": 2,
-      "decode_nodes_num": 1,
+      "prefill_node_num": 2,
+      "decode_node_num": 1,
       "pd_disaggregation": true,
       "prefill_config_file": "deepseek_v3_a2_prefill_bf16_2p1d.json",
       "decode_config_file": "deepseek_v3_a2_decode_bf16_2p1d.json"
@@ -124,8 +124,8 @@ model_extra_config.operator_opt_config.xxxx
       "model": "kimi-k2",
       "hardware": "A3",
       "precision": "w4a8",
-      "prefill_nodes_num": 2,
-      "decode_nodes_num": 1,     
+      "prefill_node_num": 2,
+      "decode_node_num": 1,     
       "pd_disaggregation": true,
       "prefill_config_file": "kimi_k2_a3_prefill_w4a8_2p1d.json",
       "decode_config_file": "kimi_k2_a3_decode_w4a8_2p1d.json"
