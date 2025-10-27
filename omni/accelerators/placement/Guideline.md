@@ -151,14 +151,14 @@
       - 把Prefill节点服务器的prefill文件夹取出，把每个prefill文件夹修改名字，并排放到某个文件夹下面，地址我们记录为P0_path，P1_path,…
    - **Step 3: 生成静态部署文件**
       - 切换到pattern工具目录 (e.g., omni_infer/omni/accelerators/placement/utils/omni_pattern_tool/)
-      - run_pipeline.sh提供了从统计数据到生成pattern到分析pattern收益的流水线脚本，具体设置请参考 https://gitee.com/omniai/omniinfer/blob/master/omni/accelerators/placement/utils/omni_pattern_tool/Readme.md
+      - pattern_generation_pipeline.sh提供了从统计数据到生成pattern到分析pattern收益的流水线脚本，具体设置请参考 https://gitee.com/omniai/omniinfer/blob/master/omni/accelerators/placement/utils/omni_pattern_tool/Readme.md
       - 一个简单的运行模式为：
       ```
-         ./run_pipeline.sh --input_txt_folders "/data/expert_activation/decode_data"  --num_ranks_target_pattern 256 --collecting_modes decode
+         ./pattern_generation_pipeline.sh --input_txt_folders "/data/expert_activation/decode_data"  --num_ranks_target_pattern 256 --collecting_modes decode
       ``` 
       ```           
          参数介绍：
-         --input_txt_folders：dump数据存放的文件夹，支持多个文件夹，每个用空格分隔：“path/prfill0/prefill” “path/prfill1/prefill” 。
+         --input_txt_folders：dump数据存放的文件夹，支持多个文件夹，每个文件夹是直接包含 activation_counts_recordstep_*.txt 文件的文件夹路径。所有文件夹在input_txt_folders中用空格分隔：“path/prfill0/prefill” “path/prfill1/prefill” 。
          --num_ranks_target_pattern:加载pattern服务器的die数，例如pattern运行在256 die的实例上，则设置为256。
          --collecting_modes：decode或者prefill。
       ```
