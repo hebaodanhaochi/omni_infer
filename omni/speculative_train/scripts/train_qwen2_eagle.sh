@@ -5,7 +5,7 @@ NUM_GPUS=${1:-16}
 torchrun \
     --standalone \
     --nproc_per_node $NUM_GPUS \
-    train_offline_eagle.py \
+    offline_training_eagle.py \
     --target-model-path /path/of/target/model \
     --draft-model-config /path/of/draft/model/config \
     --train-data-path /path/of/offline/training/dataset \
