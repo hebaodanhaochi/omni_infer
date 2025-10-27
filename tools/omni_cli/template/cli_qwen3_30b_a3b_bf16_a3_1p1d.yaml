@@ -38,6 +38,8 @@ all:
               disable-log-requests: ''
               enable-expert-parallel: ''
               enforce-eager: ''
+              enable-reasoning: ''
+              reasoning-parser: 'deepseek_r1'
               max-num-seqs: 4
               no-enable-prefix-caching: ''
             gpu-util: '0.88'
