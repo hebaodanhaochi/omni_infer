@@ -22,11 +22,10 @@ Custom global proxy modules for Nginx, built for PD Disaggregation.
 
 %build
 cd %{_builddir}/%{name}-%{version}/nginx-%{ngx_version}
-CFLAGS="-O2 -g" ./configure --sbin-path=/usr/sbin/nginx \
+CFLAGS="-O0 -g" ./configure --sbin-path=/usr/sbin/ \
     --add-dynamic-module=../omni_proxy/modules \
     --add-dynamic-module=../global_proxy/modules/ngx_http_set_request_id_module \
-    --with-http_v2_module \
-    --with-stream
+    --without-http_gzip_module
 make -j 4
 make modules
 
