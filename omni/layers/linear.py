@@ -39,7 +39,7 @@ from omni.adaptors.vllm.distributed.parallel_state import (
     get_o_proj_tp_group,
     GroupCoordinator
 )
-from omni.models.common.config.model_config import model_extra_config
+from omni.models.config_loader.loader import model_extra_config
 
 class AscendUnquantizedLinearMethod(UnquantizedLinearMethod):
 
@@ -917,6 +917,8 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
             x = get_tp_group().all_to_all(x)
 
         if bias is not None:
+            if x.ndim == 3:
+                return torch.matmul(x, layer.weight) + bias
             # return F.linear(x, layer.weight, bias)
             return torch.addmm(bias, x, layer.weight)
         else:
@@ -946,7 +948,7 @@ class FlashCommLinearBase(LinearBase):
         if params_dtype is None:
             params_dtype = torch.get_default_dtype()
         self.params_dtype = params_dtype
-        if quant_config is None or prefix in quant_config.ignore:
+        if quant_config is None or (quant_config.ignore is not None and prefix in quant_config.ignore):
             self.quant_method: Optional[
                 QuantizeMethodBase] = UnquantizedFlashCommLinearMethod()
         else:
@@ -1021,7 +1023,7 @@ class RowParallelFlashCommLinear(FlashCommLinearBase):
         if is_weight_transposed:
             param.data = torch_npu.npu_format_cast(param.data.t_(), 29)
 
-    def forward(self, input_, reduce_type="AR", x_transform=None):
+    def forward(self, input_, reduce_type="AR", x_transform=None, next_layer=None):
         input_parallel = input_
 
         # Matrix multiply.
@@ -1034,6 +1036,10 @@ class RowParallelFlashCommLinear(FlashCommLinearBase):
                                                   bias=bias_,
                                                   module_name=self.prefix,
                                                   x_transform=x_transform)
+        if next_layer:
+            MAX_PREFETCH_SIZE = 90000000
+            for layer in next_layer:
+                torch_npu.npu_prefetch(layer.weight, output_parallel, MAX_PREFETCH_SIZE)
         if self.tp_size > 1:
             if reduce_type == "AR":
                 output = tensor_model_parallel_all_reduce(output_parallel)
@@ -1196,6 +1202,22 @@ class QKVParallelFlashCommLinear(ColumnParallelFlashCommLinear):
             param.data = param.data.t_()
         param_data = param.data
         output_dim = getattr(param, "output_dim", None)
+        
+        if loaded_shard_id is None:
+            shard_offsets = [
+                # (shard_id, shard_offset, shard_size)
+                ("q", 0, self.total_num_heads * self.head_size),
+                ("k", self.total_num_heads * self.head_size,
+                 self.total_num_kv_heads * self.head_size),
+                ("v", (self.total_num_heads + self.total_num_kv_heads) *
+                 self.head_size, self.total_num_kv_heads * self.head_size),
+            ]
+            for shard_id, shard_offset, shard_size in shard_offsets:
+                loaded_weight_shard = loaded_weight.narrow(
+                    output_dim, shard_offset, shard_size)
+                self.weight_loader(param, loaded_weight_shard, shard_id)
+            return
+
         assert loaded_shard_id in ["q", "k", "v"]
 
         # If output dim is defined, use the default loading process.
