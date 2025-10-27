@@ -4,7 +4,6 @@ set -e
 PKG_VERSION=1.0
 PKG_RELEASE=1
 NGINX_VERSION=1.28.0
-PYTHON_VERSION=3.11.9
 
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 RPMBUILD=$WORKDIR/rpmbuild
