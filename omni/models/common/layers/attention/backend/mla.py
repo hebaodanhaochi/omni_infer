@@ -39,6 +39,9 @@ from vllm.distributed.parallel_state import (
 import math
 from omni.adaptors.vllm.utils import get_attr_by_names
 
+from vllm.logger import logger
+import os, time, numpy as np, torch
+
 def group_request_list(seq_lens, query_lens, block_tables, threshold):
     s_lens_result = []
     q_lens_result = []
@@ -633,16 +636,47 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 best_topk = None
                 if model_extra_config.operator_opt_config.best_ep:
                     best_topk = self.cal_best_topk(num_actual_tokens + graph_pad_size)
-                
-                if model_extra_config.operator_opt_config.use_omni_cache:
-                    new_req_mask = self.runner.input_batch.num_prompt_tokens == self.runner.input_batch.num_computed_tokens_cpu
-                    new_req_mask = torch.from_numpy(new_req_mask).to(self.runner.device)
-                    num_layers = len(omni_cache.selection_kv_block_status)
-                    head_num = omni_cache.selection_kv_block_status[0].shape[-2]
-                    topk_plus_1 = omni_cache.selection_kv_block_status[0].shape[-1]
-                    for layer_idx in range(len(omni_cache.selection_kv_block_status)):
-                        omni_cache.selection_kv_block_status[layer_idx].view(-1, num_tokens_per_req, head_num, topk_plus_1)[new_req_mask] = -1
 
+                if model_extra_config.operator_opt_config.use_omni_cache:
+                    time0 = time.perf_counter()
+                    req_ids_update_mapping = self.runner.input_batch.req_id_to_index
+                    req_ids_update = [req_id for req_id, _ in sorted(req_ids_update_mapping.items(), key=lambda item: item[1])]
+                    req_id_record = getattr(omni_cache, 'req_ids_record', None)
+                    if req_id_record is None:
+                        req_id_record = req_ids_update.copy()
+
+                    # if new_req_mask.any():
+                    if req_id_record != req_ids_update:
+                        # update selection_kv_block_status
+                        original_shape = omni_cache.selection_kv_block_status.shape
+                        num_layers = omni_cache.selection_kv_block_status.shape[0]
+                        head_num = omni_cache.selection_kv_block_status.shape[-2]
+                        topk_plus_1 = omni_cache.selection_kv_block_status.shape[-1]
+                        
+                        reshaped_view = omni_cache.selection_kv_block_status.view(
+                            num_layers, -1, num_tokens_per_req, head_num, topk_plus_1
+                        )
+                        self.update_tensor_by_req_id_inplace(
+                            reshaped_view, req_id_record, req_ids_update, fill_value=-1
+                        )
+
+                        # update selection_kv_block_table
+                        original_table_shape = omni_cache.selection_kv_block_table.shape
+                        s_max_block_num = omni_cache.selection_kv_block_table.shape[-1]
+                        reshaped_table_view = omni_cache.selection_kv_block_table.view(
+                            num_layers, -1, num_tokens_per_req, s_max_block_num
+                        )
+                        self.update_tensor_by_req_id_inplace(
+                            reshaped_table_view, req_id_record, req_ids_update, fill_value=-1
+                        )
+                    
+                    """ PLEASE REMOVE IT IN STABLE VERSION """
+                    # force to update all req_ids, if any req_id is updated; --> keep the accuracy and achieve the lower bound of performance
+                    omni_cache.selection_kv_block_status = -1
+
+                    omni_cache.req_ids_record = req_ids_update.copy()
+                    time1 = time.perf_counter()
+                    logger.warning(f"======== Time cost for one-step block_status update is {(time1-time0)*1000}ms ========")
             else:
                 raise NotImplementedError("Chunked prefill mode is not supported currently.")
 
@@ -667,6 +701,31 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             decode=decode_metadata,
             omni_cache=omni_cache,
         )
+
+    def update_tensor_by_req_id_inplace(
+        self,
+        input_data: torch.Tensor,
+        old_req_ids: List[Optional[str]],
+        new_req_ids: List[Optional[str]],
+        *,
+        fill_value: Any = -1,
+    ) -> None:
+        batch_size = input_data.size(1)
+        old_req_id_to_index = {req_id: idx for idx, req_id in enumerate(old_req_ids) if req_id is not None}
+        
+        temp_cache = {}
+        for target_idx, req_id in enumerate(new_req_ids):
+            source_idx = old_req_id_to_index.get(req_id)
+            if source_idx is not None:
+                temp_cache[target_idx] = input_data[:, source_idx].clone()
+        
+        if isinstance(fill_value, (int, float)):
+            input_data.fill_(fill_value)
+        else:
+            input_data[:] = torch.tensor(fill_value, dtype=input_data.dtype, device=input_data.device)
+        
+        for target_idx, data in temp_cache.items():
+            input_data[:, target_idx] = data
 
     def build_omni_attn_metadata(
         self,

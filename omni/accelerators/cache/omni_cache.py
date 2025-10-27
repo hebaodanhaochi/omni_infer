@@ -584,23 +584,18 @@ class DecodeOmniCache(BaseOmniCache):
             for _ in range(self.num_layers)
         ]
 
-        self.selection_kv_block_table = [
-            -torch.ones(
-                [bsz_seq * headnum, s_max_block_num],
-                dtype=torch.int32,
-                device=self.device,
-            )
-            for _ in range(self.num_layers)
-        ]
+        # allocate full tensor for all layers to make it update faster
+        self.selection_kv_block_table = -torch.ones(
+                        [self.num_layers, bsz_seq * headnum, s_max_block_num],
+                        dtype=torch.int32,
+                        device=self.device,
+                    ).contiguous()
 
-        self.selection_kv_block_status = [
-            -torch.ones(
-                [bsz_seq, 1, headnum, (topk + 1)],
-                dtype=torch.int32,
-                device=self.device,
-            )
-            for _ in range(self.num_layers)
-        ]
+        self.selection_kv_block_status = -torch.ones(
+                        [self.num_layers, bsz_seq, 1, headnum, (topk + 1)],
+                        dtype=torch.int32,
+                        device=self.device,
+                    ).contiguous()
 
         self.selection_topk_indices = torch.arange(
                                 topk,
