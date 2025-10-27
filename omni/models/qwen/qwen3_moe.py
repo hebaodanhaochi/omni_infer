@@ -84,7 +84,7 @@ class Qwen3MoeSparseMoeBlock(nn.Module):
     ):
         super().__init__()
 
-        self.n_routed_experts = get_attr_by_names(config, ['num_experts'], 128)
+        self.n_routed_experts = config.num_experts
         self.moe_prefix = f"{prefix}.experts"
         self.planner = None
         self.moe_layer_idx = None
@@ -126,7 +126,6 @@ class Qwen3MoeSparseMoeBlock(nn.Module):
         router_logits, _ = self.gate(hidden_states)
         final_hidden_states = self.experts(hidden_states=hidden_states,
                                            router_logits=router_logits,
-                                           attn_metadata=attn_metadata,
                                            is_prefill=is_prefill)
         final_hidden_states = final_hidden_states
 

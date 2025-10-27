@@ -208,7 +208,7 @@ class NPUWorker(WorkerBase):
         if not self.vllm_config.additional_config.get("enable_omni_placement", False):
             return
         else:            
-            from omni_placement.utils import apply_omni_placement_attributes
+            from omni.accelerators.placement.omni_placement.utils import apply_omni_placement_attributes
             apply_omni_placement_attributes(additional_config=self.vllm_config.additional_config)
 
     def page_size_bytes(self) -> int:

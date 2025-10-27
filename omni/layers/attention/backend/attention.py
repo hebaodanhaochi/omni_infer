@@ -150,7 +150,6 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
             runner.max_num_reqs, dtype=torch.int32, device=runner.device
         )
 
-<<<<<<< HEAD
         current_layers_names = []
         for i, kv_cache_group in enumerate(self.runner.kv_cache_config.kv_cache_groups):
             if kv_cache_spec == kv_cache_group.kv_cache_spec:
@@ -158,16 +157,6 @@ class AscendAttentionMetadataBuilder(DummyAttentionMetadataBuilder):
         self.is_spec_metadata = hasattr(self.runner, "drafter") \
             and sorted(self.runner.drafter.attn_layer_names) == sorted(current_layers_names)
 
-    def generate_activate_mask(self, actual_seqs_num, batch_size):
-        if len(self.decode_gear_list) > 1:
-            gear = net((g for g in self.decode_gear_list if g >= batch_size), self.decode_gear_list[-1] // get_tensor_model_parallel_world_sze())
-            self.mc2_mask =  torch.zeros(gear, dtype=torch.bool, device=current_platform.device_type)
-        else:
-            self.mc2_mask.zeros_()
-        self.mc2_mask[:actual_seqs_num].fill_(True)
-
-=======
->>>>>>> parent of 398c46e9 (reduce calculation by using active_mask, optimizing performance)
     def reorder_batch(self, input_batch: "InputBatch",
                       scheduler_output: "SchedulerOutput") -> bool:
         # We now want to reorder the batch so that the "decode" requests are at

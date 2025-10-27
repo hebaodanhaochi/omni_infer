@@ -76,7 +76,7 @@
         "n_shared_experts": null,
         "moe_intermediate_size": 2048
     },
-    "qwen3_moe":{
+    "qwen3_30b_a3b":{
         "model_type": "qwen3_moe",
         "hidden_size": 2048,
         "num_attention_heads": 32,
