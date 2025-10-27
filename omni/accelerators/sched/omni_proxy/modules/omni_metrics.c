@@ -418,6 +418,7 @@ ngx_str_t omni_metrics_export(omni_global_state_t *global_state)
         global_state->e2e_buckets, OMNI_E2E_BUCKETS_COUNT,
         OMNI_E2E_BUCKET_BOUNDS_MS,
         global_state->e2e_sum_ms, global_state->e2e_count, model);
+        
     p = ngx_snprintf(p, end - p,
                      "# HELP vllm:requests_success_total Total number of successful global proxy requests\n");
     p = ngx_snprintf(p, end - p,
