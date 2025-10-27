@@ -571,7 +571,7 @@ class DecodeOmniCache(BaseOmniCache):
                 [s_max_block_num * bsz_seq * headnum, s_block_size, k_rope_sz],
                 dtype=torch.bfloat16,
                 device=self.device,
-            )
+            ).contiguous()
             for _ in range(self.num_layers)
         ]
 
@@ -580,7 +580,7 @@ class DecodeOmniCache(BaseOmniCache):
                 [s_max_block_num * bsz_seq * headnum, s_block_size, kvcache_sz],
                 dtype=torch.bfloat16,
                 device=self.device,
-            )
+            ).contiguous()
             for _ in range(self.num_layers)
         ]
 
