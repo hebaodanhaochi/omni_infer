@@ -117,7 +117,7 @@ class Qwen3MoeSparseMoeBlock(nn.Module):
                                      quant_config=None,
                                      prefix=f"{prefix}.gate")
 
-    def forward(self, hidden_states: torch.Tensor, attn_metadata: Optional[AttentionMetadata], is_prefill: bool = False) -> torch.Tensor:
+    def forward(self, hidden_states: torch.Tensor, is_prefill: bool = False) -> torch.Tensor:
         # NOTE: hidden_states can have either 1D or 2D shape.
         orig_shape = hidden_states.shape
         hidden_dim = hidden_states.shape[-1]
@@ -367,11 +367,11 @@ class Qwen3MoeDecoderLayer(nn.Module):
             hidden_states_list = hidden_states.split(SEQ_SPLIT_LENGTH)
             hidden_states_out = []
             for i in range(len(hidden_states_list)):
-                hidden_states = self.mlp(hidden_states_list[i], is_prefill=is_prefill, attn_metadata=attn_metadata)
+                hidden_states = self.mlp(hidden_states_list[i], is_prefill=is_prefill)
                 hidden_states_out.append(hidden_states)
             hidden_states = torch.cat(hidden_states_out)[:local_length]
         else:
-            hidden_states = self.mlp(hidden_states, is_prefill=is_prefill, attn_metadata=attn_metadata)
+            hidden_states = self.mlp(hidden_states, is_prefill=is_prefill)
         return hidden_states, residual
 
 

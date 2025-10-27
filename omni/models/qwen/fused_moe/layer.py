@@ -12,7 +12,6 @@ import torch_npu
 import torchair as tng
 import torch.distributed as dist
 
-from vllm.attention import AttentionMetadata
 from vllm.distributed import get_pp_group, get_world_group
 from vllm.distributed import get_tp_group, get_dp_group, get_ep_group
 from vllm.model_executor.layers.quantization import QuantizationConfig
@@ -472,9 +471,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
             custom_routing_function: Optional[Callable] = None,
             scoring_func: str = 'softmax',
             e_score_correction_bias: Optional[torch.Tensor] = None,
-            attn_metadata: Optional[AttentionMetadata] = None,
     ) -> torch.Tensor:
-        mc2_mask = attn_metadata.mc2_mask if attn_metadata is not None else None
         with ConditionalTNGScope(super_kernel=model_extra_config.operator_opt_config.use_super_kernel,
                                         scope="superkernel_moe1"):
             topk_weights, topk_ids = FusedMoE.select_experts(
@@ -518,8 +515,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
                 moe_expert_num=global_num_experts,
                 scales=None,
                 quant_mode=0,  # 0: 非量化; 1: 静态量化; 2: 动态量化
-                global_bs=0,
-                x_active_mask=mc2_mask
+                global_bs=0
             )
             group_list = expert_token_nums.to(torch.int64)
             if model_extra_config.task_config.enable_omni_placement:
@@ -572,7 +568,6 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
                 shared_expert_rank_num=0,
                 moe_expert_num=global_num_experts,
                 global_bs=0,
-                x_active_mask=mc2_mask
             )
 
         return output_combine
@@ -594,7 +589,6 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
         e_score_correction_bias: Optional[torch.Tensor] = None,
         apply_router_weight_on_input: bool = False,
         activation: str = 'silu',
-        attn_metadata: Optional[AttentionMetadata] = None,
         is_prefill: bool = False,
     ) -> torch.Tensor:
         if is_prefill:
@@ -640,8 +634,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase):
                     global_num_experts,
                     custom_routing_function,
                     scoring_func,
-                    e_score_correction_bias,
-                    attn_metadata
+                    e_score_correction_bias
                 )
             else:
                 x = get_ep_group().all_gather(x, dim=0)
@@ -1198,7 +1191,6 @@ class FusedMoE(torch.nn.Module):
 
     def forward(self, hidden_states: torch.Tensor,
                 router_logits: torch.Tensor,
-                attn_metadata: Optional[AttentionMetadata] = None,
                 is_prefill: bool = False):
 
         assert self.quant_method is not None
@@ -1219,7 +1211,6 @@ class FusedMoE(torch.nn.Module):
             e_score_correction_bias=self.e_score_correction_bias,
             activation=self.activation,
             apply_router_weight_on_input=self.apply_router_weight_on_input,
-            attn_metadata=attn_metadata,
             is_prefill=is_prefill
         )
 
