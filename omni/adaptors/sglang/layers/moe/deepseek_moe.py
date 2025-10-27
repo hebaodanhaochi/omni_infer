@@ -16,6 +16,11 @@ from sglang.srt.distributed import (
     get_pp_group,
     get_world_group,
 )
+from sglang.srt.layers.linear import (
+    MergedColumnParallelLinear,
+    ReplicatedLinear,
+    RowParallelLinear
+)
 from sglang.srt.layers.quantization.base_config import QuantizationConfig
 from sglang.srt.managers.schedule_batch import global_server_args_dict
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
@@ -23,12 +28,8 @@ from sglang.srt.layers.linear import ReplicatedLinear
 from sglang.srt.utils import add_prefix
 from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
 
-from omni.adaptors.sglang.layers.moe.ep_moe.layer import FusedMoE
+from omni.adaptors.sglang.layers.moe.fused_moe.layer import FusedMoE
 from omni.adaptors.sglang.layers.activation import SiluAndMul
-from omni.adaptors.sglang.layers.linear import (
-    MergedColumnParallelLinear,
-    RowParallelLinear,
-)
 
 
 # TODO: not really "replicated" currently

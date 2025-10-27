@@ -189,11 +189,11 @@ class DeepseekMLA(nn.Module):
             self.num_heads * self.v_head_dim,
             self.hidden_size,
             bias=False,
-            quant_config=quant_config,
-            reduce_results=True,
-            prefix=add_prefix("o_proj", prefix),
             tp_rank=attn_tp_rank,
             tp_size=attn_tp_size,
+            quant_config=quant_config,
+            reduce_results=True,
+            prefix=add_prefix("o_proj", prefix)
         )
         self.kv_a_layernorm = RMSNorm(self.kv_lora_rank, eps=config.rms_norm_eps)
 
