@@ -15,8 +15,6 @@ mkdir -p $WORKDIR/SOURCES
 rm -rf $RPMBUILD
 mkdir -p $RPMBUILD/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
-yum -y install zeromq zeromq-devel boost-devel
-
 if [ ! -f SOURCES/nginx-${NGINX_VERSION}.tar.gz ]; then
     echo "nginx-${NGINX_VERSION}.tar.gz not found, downloading..."
     wget --no-check-certificate https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz -O SOURCES/nginx-${NGINX_VERSION}.tar.gz
