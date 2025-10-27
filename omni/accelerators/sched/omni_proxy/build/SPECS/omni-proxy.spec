@@ -50,5 +50,5 @@ cp nginx-%{ngx_version}/objs/*.so %{buildroot}/usr/local/nginx/modules/
 /usr/local/nginx/modules/*.so
 
 %changelog
-* Wed Jul 31 2025 Huawei - 1.0-1
+* Mon Oct 27 2025 Huawei - 1.0-1
 - Initial build
