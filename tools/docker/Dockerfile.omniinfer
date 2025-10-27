@@ -52,12 +52,12 @@ ENTRYPOINT ["bash"]
 FROM ${BASE_IMAGE} AS user_image
 COPY --from=whl_builder /workspace/omniinfer/build/dist /workspace/dist
 COPY --from=whl_builder /workspace/omniinfer/build/lib /workspace/dist/lib
-COPY --from=whl_builder /workspace/omniinfer/tools/scripts /workspace/omniinfer/tools/scripts/
-COPY --from=whl_builder /workspace/omniinfer/omni /workspace/omniinfer/omni/
-COPY --from=whl_builder /workspace/omniinfer/infer_engines /workspace/omniinfer/infer_engines/
-COPY --from=whl_builder /workspace/omniinfer/tests/test_config /workspace/omniinfer/tests/test_config/
+COPY --from=whl_builder /workspace/omniinfer/tools/scripts /home/omniinfer/tools/scripts/
+COPY --from=whl_builder /workspace/omniinfer/omni /home/omniinfer/omni/
+COPY --from=whl_builder /workspace/omniinfer/infer_engines /home/omniinfer/infer_engines/
+COPY --from=whl_builder /workspace/omniinfer/tests/test_config /home/omniinfer/tests/test_config/
 #TODO: Temporarily added source code
-#COPY --from=whl_builder /workspace/omniinfer /workspace/omniinfer/
+#COPY --from=whl_builder /workspace/omniinfer /home/omniinfer/
 ARG HTTP_PROXY
 ARG PIP_INDEX_URL
 ARG PIP_TRUSTED_HOST

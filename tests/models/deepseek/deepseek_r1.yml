@@ -22,7 +22,7 @@ base:
     ASCEND_RT_VISIBLE_DEVICES: "0,1" # Visible physical devices for the instance. such as "0,1,2,3"
     HCC_INTRA_ROCE_ENABLE: "1" # Set to 1 for A3, enable intra-HCCL ROCE
     HCC_INTRA_PCIE_ENABLE: "0" # Set to 0 for A3, enable intra-HCCL PCIE
-    MODEL_EXTRA_CFG_PATH: "/workspace/omni_infer/tests/test_config/test_config.json" # p/d is different, p is test_config_prefill.json, d is test_config_decode.json
+    MODEL_EXTRA_CFG_PATH: "/home/omni_infer/tests/test_config/test_config.json" # p/d is different, p is test_config_prefill.json, d is test_config_decode.json
     OMNI_USE_DSV3: "1"
   api_servers_params:
     --model-path: "/data/models/DeepSeek-R1" # Model path

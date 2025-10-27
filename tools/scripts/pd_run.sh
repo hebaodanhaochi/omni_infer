@@ -46,7 +46,7 @@ KV_RANK=0
 KV_ENGINE_ID=0
 KV_PARALLEL_SIZE=2
 
-MODEL_EXTRA_CFG_PATH="/workspace/omni_infer/test/test_config/test_config_prefill.json"
+MODEL_EXTRA_CFG_PATH="/home/omni_infer/test/test_config/test_config_prefill.json"
 GPU_UTIL=0.9
 EXTRA_ARGS=""
 ADDITIONAL_CONFIG=""
@@ -319,7 +319,7 @@ export VLLM_ENABLE_MC2
 
 # Turn on these two variables to enable proc_bind
 # export CPU_AFFINITY_CONF=2
-# export PROFILING_NAMELIST=/workspace/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml
+# export PROFILING_NAMELIST=/home/omniinfer/omni/tools/profiler/proc_bind/proc_marker_namelist.yml
 
 if [ -n "$HCCL_OP_EXPANSION_MODE" ]; then
     export HCCL_OP_EXPANSION_MODE
