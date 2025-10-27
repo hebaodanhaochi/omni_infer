@@ -672,7 +672,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                     
                     """ PLEASE REMOVE IT IN STABLE VERSION """
                     # force to update all req_ids, if any req_id is updated; --> keep the accuracy and achieve the lower bound of performance
-                    omni_cache.selection_kv_block_status = -1
+                    omni_cache.selection_kv_block_status[...] = -1
 
                     omni_cache.req_ids_record = req_ids_update.copy()
                     time1 = time.perf_counter()
