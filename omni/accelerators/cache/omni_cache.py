@@ -590,12 +590,14 @@ class DecodeOmniCache(BaseOmniCache):
                         dtype=torch.int32,
                         device=self.device,
                     ).contiguous()
+        self.selection_kv_block_table_list = list(torch.unbind(self.selection_kv_block_table, dim=0))
 
         self.selection_kv_block_status = -torch.ones(
                         [self.num_layers, bsz_seq, 1, headnum, (topk + 1)],
                         dtype=torch.int32,
                         device=self.device,
                     ).contiguous()
+        self.selection_kv_block_status_list = list(torch.unbind(self.selection_kv_block_status, dim=0))
 
         self.selection_topk_indices = torch.arange(
                                 topk,

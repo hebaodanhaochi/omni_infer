@@ -641,12 +641,12 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                     time0 = time.perf_counter()
                     req_ids_update_mapping = self.runner.input_batch.req_id_to_index
                     req_ids_update = [req_id for req_id, _ in sorted(req_ids_update_mapping.items(), key=lambda item: item[1])]
-                    req_id_record = getattr(omni_cache, 'req_ids_record', None)
-                    if req_id_record is None:
-                        req_id_record = req_ids_update.copy()
+                    req_ids_record = getattr(omni_cache, 'req_ids_record', None)
+                    if req_ids_record is None:
+                        req_ids_record = req_ids_update.copy()
 
                     # if new_req_mask.any():
-                    if req_id_record != req_ids_update:
+                    if req_ids_record != req_ids_update:
                         # update selection_kv_block_status
                         original_shape = omni_cache.selection_kv_block_status.shape
                         num_layers = omni_cache.selection_kv_block_status.shape[0]
@@ -657,7 +657,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                             num_layers, -1, num_tokens_per_req, head_num, topk_plus_1
                         )
                         self.update_tensor_by_req_id_inplace(
-                            reshaped_view, req_id_record, req_ids_update, fill_value=-1
+                            reshaped_view, req_ids_record, req_ids_update, fill_value=-1
                         )
 
                         # update selection_kv_block_table
@@ -667,7 +667,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                             num_layers, -1, num_tokens_per_req, s_max_block_num
                         )
                         self.update_tensor_by_req_id_inplace(
-                            reshaped_table_view, req_id_record, req_ids_update, fill_value=-1
+                            reshaped_table_view, req_ids_record, req_ids_update, fill_value=-1
                         )
                     
                         """ PLEASE REMOVE IT IN STABLE VERSION """
@@ -676,7 +676,8 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
 
                     omni_cache.req_ids_record = req_ids_update.copy()
                     time1 = time.perf_counter()
-                    logger.warning(f"======== Time cost for one-step block_status update is {(time1-time0)*1000}ms ========")
+                    if req_ids_record != req_ids_update:
+                        logger.warning(f"======== Time cost for one-step block_status update is {(time1-time0)*1000}ms ========")
             else:
                 raise NotImplementedError("Chunked prefill mode is not supported currently.")
 
