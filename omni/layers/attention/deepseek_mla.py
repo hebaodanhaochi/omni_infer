@@ -406,8 +406,9 @@ class DeepseekMLA(nn.Module):
         self.enable_graph_mode = (cur_vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
 
         self.attn_mask = ~torch.tril(
-            torch.ones((2048, 2048), dtype=torch.uint8, device=current_platform.device_type)
+            torch.ones((2048, 2048), dtype=torch.bool, device=current_platform.device_type)
         )
+        self.decode_attn_mask = self.attn_mask.to(torch.uint8)
 
         self.fa_quant = model_extra_config.operator_opt_config.fa_quant
         self.kv_scale_reci_tile = None
@@ -1076,7 +1077,7 @@ class DeepseekMLA(nn.Module):
         op_scope = tng.ops if self.enable_graph_mode else torch.ops.npu
 
         if model_extra_config.operator_opt_config.mtp_remove_redundant_kv:
-            attn_mask = self.attn_mask
+            attn_mask = self.decode_attn_mask
             sparse_mode = 3
         else:
             attn_mask = None
