@@ -15,6 +15,71 @@ static const char *LABEL_PHASE[] = {"phase"};
 static omni_metric_desc_t *metrics_registry = NULL;
 static size_t metrics_count = 0;
 
+//Collector bucket 
+static const ngx_uint_t OMNI_TTFT_BUCKET_BOUNDS_MS[OMNI_TTFT_BUCKETS_COUNT - 1] =
+    {1, 5, 10, 20, 40, 60, 80, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000, 
+    20000, 40000, 80000, 160000, 640000, 2560000};
+static const ngx_uint_t OMNI_TPOT_BUCKET_BOUNDS_MS[OMNI_TPOT_BUCKETS_COUNT - 1] =
+    {10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000, 2500, 5000, 7500, 10000, 
+    20000, 40000, 80000};
+static const ngx_uint_t OMNI_E2E_BUCKET_BOUNDS_MS[OMNI_E2E_BUCKETS_COUNT - 1] =
+    {300, 500, 800, 1000, 1500, 2000, 2500, 5000, 10000, 15000, 20000, 30000, 40000, 50000, 
+    60000, 120000, 240000, 480000, 960000, 1920000, 7680000};
+
+static ngx_uint_t
+omni_hist_bucket_index_ms(ngx_msec_t v, const ngx_uint_t *bounds, ngx_uint_t n_bounds)
+{
+    for (ngx_uint_t i = 0; i < n_bounds; i++)
+    {
+        if ((ngx_uint_t)v <= bounds[i])
+        {
+            return i; // in i th bucket
+        }
+    }
+    return n_bounds; // +Inf bucket
+}
+
+void omni_metrics_record_ttft(omni_global_state_t *gs, ngx_msec_t ttft_ms)
+{
+    if (gs == NULL || ttft_ms <= 0)
+        return;
+    ngx_uint_t idx = omni_hist_bucket_index_ms(ttft_ms, OMNI_TTFT_BUCKET_BOUNDS_MS,
+                                               (ngx_uint_t)(OMNI_TTFT_BUCKETS_COUNT - 1));
+    ngx_atomic_fetch_add(&gs->ttft_buckets[idx], 1);
+    ngx_atomic_fetch_add(&gs->ttft_count, 1);
+    ngx_atomic_fetch_add(&gs->ttft_sum_ms, (ngx_atomic_uint_t)ttft_ms);
+}
+
+void omni_metrics_record_tpot(omni_global_state_t *gs, ngx_msec_t tpot_ms)
+{
+    if (gs == NULL || tpot_ms <= 0)
+        return;
+    ngx_uint_t idx = omni_hist_bucket_index_ms(tpot_ms, OMNI_TPOT_BUCKET_BOUNDS_MS,
+                                               (ngx_uint_t)(OMNI_TPOT_BUCKETS_COUNT - 1));
+    ngx_atomic_fetch_add(&gs->tpot_buckets[idx], 1);
+    ngx_atomic_fetch_add(&gs->tpot_count, 1);
+    ngx_atomic_fetch_add(&gs->tpot_sum_ms, (ngx_atomic_uint_t)tpot_ms);
+}
+
+void omni_metrics_record_e2e(omni_global_state_t *gs, ngx_msec_t e2e_ms)
+{
+    if (gs == NULL || e2e_ms <= 0)
+        return;
+
+    ngx_uint_t idx = omni_hist_bucket_index_ms(e2e_ms, OMNI_E2E_BUCKET_BOUNDS_MS,
+                                               (ngx_uint_t)(OMNI_E2E_BUCKETS_COUNT - 1));
+    ngx_atomic_fetch_add(&gs->e2e_buckets[idx], 1);
+    ngx_atomic_fetch_add(&gs->e2e_count, 1);
+    ngx_atomic_fetch_add(&gs->e2e_sum_ms, (ngx_atomic_uint_t)e2e_ms);
+}
+
+static inline const char *omni_metrics_get_model_name(omni_global_state_t *gs) {
+    if (gs && gs->model_name_len > 0) {
+        return gs->model_name;
+    }
+    return "unknown";
+}
+
 #define UPSTREAM_METRIC(endpoint, name, help, value)                                                          \
     metrics_registry[index] = (omni_metric_desc_t){                                                           \
         name,                                                                                                 \
@@ -26,7 +91,7 @@ static size_t metrics_count = 0;
         OMNI_VALUE_INT32,                                                                                     \
         1};                                                                                                   \
     snprintf(&metrics_registry[index].label_names[0][0],                                                      \
-             OMNI_METRICS_MAX_LABEL_LEN, "endpoint=\"%s:%d\"", endpoint->address.ip, endpoint->address.port); \
+             OMNI_METRICS_MAX_LABEL_LEN, "endpoint=\"%s:%d\"", endpoint->comm.address.ip, endpoint->comm.address.port); \
     snprintf(&metrics_registry[index].label_names[1][0],                                                      \
              OMNI_METRICS_MAX_LABEL_LEN, "role=\"prefill\"");                                                 \
     index++;
@@ -56,7 +121,7 @@ static size_t metrics_count = 0;
         OMNI_VALUE_INT64,                                                                                     \
         1};                                                                                                   \
     snprintf(&metrics_registry[index].label_names[0][0],                                                      \
-             OMNI_METRICS_MAX_LABEL_LEN, "endpoint=\"%s:%d\"", endpoint->address.ip, endpoint->address.port); \
+             OMNI_METRICS_MAX_LABEL_LEN, "endpoint=\"%s:%d\"", endpoint->comm.address.ip, endpoint->comm.address.port); \
     snprintf(&metrics_registry[index].label_names[1][0],                                                      \
              OMNI_METRICS_MAX_LABEL_LEN, "role=\"prefill\"");                                                 \
     index++;
@@ -91,12 +156,15 @@ const omni_metric_desc_t *omni_metrics_get_registry(omni_global_state_t *global_
     }
 
     size_t index = 0;
-
+    size_t cnt = 0;
     // Setup prefill metrics for each endpoint
-    for (int i = 0; i < num_prefill; i++)
+    for (int i = 0; i < MAX_PREFILL_UPSTREAMS && cnt < num_prefill; i++)
     {
         omni_upstream_prefill_t *prefill = &global_state->prefill_states[i];
-
+        if (prefill->comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         // Prefill running requests
         UPSTREAM_METRIC(
             prefill,
@@ -126,11 +194,15 @@ const omni_metric_desc_t *omni_metrics_get_registry(omni_global_state_t *global_
             expected_next_schedule_time);
     }
 
+    cnt = 0;
     // Setup decode metrics for each endpoint
-    for (int i = 0; i < num_decode; i++)
+    for (int i = 0; i < MAX_DECODE_UPSTREAMS && cnt < num_decode; i++)
     {
         omni_upstream_decode_t *decode = &global_state->decode_states[i];
-
+        if (decode->comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         UPSTREAM_METRIC(
             decode,
             "omni_decode_running_requests",
@@ -235,6 +307,34 @@ static u_char *format_metric_value(u_char *p, u_char *end,
     return p;
 }
 
+static u_char *export_histogram_series(u_char *p, u_char *end,
+                                       const char *metric_name,
+                                       const char *help,
+                                       const ngx_atomic_t *buckets, ngx_uint_t nbuckets,
+                                       const ngx_uint_t *bounds_ms,
+                                       ngx_atomic_t sum_ms, ngx_atomic_t count,const char *model)
+{
+    // HELP/TYPE
+    p = ngx_snprintf(p, end - p, "# HELP %s %s\n", metric_name, help);
+    p = ngx_snprintf(p, end - p, "# TYPE %s histogram\n", metric_name);
+    // accumulate
+    ngx_uint_t cumulative = 0;
+    for (ngx_uint_t i = 0; i < nbuckets - 1; i++)
+    {
+        ngx_atomic_t v = buckets ? buckets[i] : 0;
+        cumulative += (ngx_uint_t)v;
+        double le = ((double)bounds_ms[i]) / 1000.0;
+        p = ngx_snprintf(p, end - p, "%s_bucket{engine=\"0\",model_name=\"%s\",le=\"%.3f\"} %ui\n", metric_name, model, le, cumulative);
+    }
+    // +Inf bucket
+    p = ngx_snprintf(p, end - p, "%s_bucket{engine=\"0\",model_name=\"%s\",le=\"+Inf\"} %uA\n", metric_name, model, count);
+
+    // sum / count（sec）
+    p = ngx_snprintf(p, end - p, "%s_sum %.6f\n", metric_name, ((double)sum_ms) / 1000.0);
+    p = ngx_snprintf(p, end - p, "%s_count %uA\n", metric_name, count);
+
+    return p;
+}
 // Export all metrics in Prometheus format
 ngx_str_t omni_metrics_export(omni_global_state_t *global_state)
 {
@@ -300,7 +400,47 @@ ngx_str_t omni_metrics_export(omni_global_state_t *global_state)
         // Format the metric value
         p = format_metric_value(p, end, desc);
     }
+    const char *model = omni_metrics_get_model_name(global_state);
 
+    p = export_histogram_series(
+        p, end,
+        "vllm:time_to_first_token_seconds",
+        "Time to first token histogram (seconds)",
+        global_state->ttft_buckets, OMNI_TTFT_BUCKETS_COUNT,
+        OMNI_TTFT_BUCKET_BOUNDS_MS,
+        global_state->ttft_sum_ms, global_state->ttft_count, model);
+
+    p = export_histogram_series(
+        p, end,
+        "vllm:time_per_output_token_seconds",
+        "Time per output token histogram (seconds)",
+        global_state->tpot_buckets, OMNI_TPOT_BUCKETS_COUNT,
+        OMNI_TPOT_BUCKET_BOUNDS_MS,
+        global_state->tpot_sum_ms, global_state->tpot_count, model);
+
+    p = export_histogram_series(
+        p, end,
+        "vllm:e2e_request_latency_seconds",
+        "End-to-end request latency histogram (seconds)",
+        global_state->e2e_buckets, OMNI_E2E_BUCKETS_COUNT,
+        OMNI_E2E_BUCKET_BOUNDS_MS,
+        global_state->e2e_sum_ms, global_state->e2e_count, model);
+        
+    p = ngx_snprintf(p, end - p,
+                     "# HELP vllm:requests_success_total Total number of successful global proxy requests\n");
+    p = ngx_snprintf(p, end - p,
+                     "# TYPE vllm:requests_success_total counter\n");
+    p = ngx_snprintf(p, end - p,
+                     "vllm:requests_success_total %uA\n",
+                     global_state->success_count);
+
+    p = ngx_snprintf(p, end - p,
+                     "# HELP vllm:requests_failure_total Total number of failed global proxy requests\n");
+    p = ngx_snprintf(p, end - p,
+                     "# TYPE vllm:requests_failure_total counter\n");
+    p = ngx_snprintf(p, end - p,
+                     "vllm:requests_failure_total %uA\n",
+                     global_state->failure_count);
 done:
     {
         ngx_str_t result;
@@ -312,26 +452,35 @@ done:
 }
 
 ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *pool) {
-    
+
     ngx_uint_t i;
 
     size_t required_size = 1024;
 
-    for (i = 0; i < gs->num_prefill_endpoints; i++) {
+    uint16_t cnt = 0;
+    for (i = 0; i < MAX_PREFILL_UPSTREAMS && cnt < gs->num_prefill_endpoints; i++) {
+        if (gs->prefill_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         required_size += 300;
-        required_size += gs->prefill_states[i].address.name_str.len;
+        required_size += gs->prefill_states[i].comm.address.name_str.len;
     }
 
-    for (i = 0; i < gs->num_decode_endpoints; i++) {
+    for (i = 0, cnt = 0; i < MAX_DECODE_UPSTREAMS && cnt < gs->num_decode_endpoints; i++) {
+        if (gs->decode_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         required_size += 300;
-        required_size += gs->decode_states[i].address.name_str.len;
+        required_size += gs->decode_states[i].comm.address.name_str.len;
     }
 
-    u_char *buf = ngx_palloc(pool, required_size); 
+    u_char *buf = ngx_palloc(pool, required_size);
     if (buf == NULL) {
         return (ngx_str_t){0, NULL};
     }
-    
+
     u_char *p = buf;
     u_char *end = buf + required_size;
     ngx_uint_t is_first_node = 1;
@@ -343,14 +492,22 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
     strftime((char *)time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M:%S", now_tm);
 
     ngx_uint_t healthy_prefill_count = 0;
-    for (i = 0; i < gs->num_prefill_endpoints; i++) {
+    for (i = 0, cnt = 0; i < MAX_PREFILL_UPSTREAMS && cnt < gs->num_prefill_endpoints; i++) {
+        if (gs->prefill_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         if (gs->prefill_states[i].healthy) {
             healthy_prefill_count++;
         }
     }
 
     ngx_uint_t healthy_decode_count = 0;
-    for (i = 0; i < gs->num_decode_endpoints; i++) {
+    for (i = 0, cnt = 0; i < MAX_DECODE_UPSTREAMS && cnt < gs->num_decode_endpoints; i++) {
+        if (gs->decode_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         if (gs->decode_states[i].healthy) {
             healthy_decode_count++;
         }
@@ -360,7 +517,7 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
     ngx_uint_t m = 1;
     ngx_uint_t y = healthy_decode_count / gs->num_decode_endpoints;
     ngx_uint_t n = gs->num_decode_endpoints / DECODE_INSTANCE_GROUP_SIZE;
-    
+
 
     ngx_uint_t code;
     ngx_str_t status;
@@ -391,22 +548,26 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
     p = ngx_snprintf(p, end - p, "    \"prefill\": [\n");
 
     // 1. for Prefill nodes
-    for (i = 0; i < gs->num_prefill_endpoints; i++) {
+    for (i = 0, cnt = 0; i < MAX_PREFILL_UPSTREAMS && cnt < gs->num_prefill_endpoints; i++) {
+        if (gs->prefill_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         p = ngx_snprintf(p, end - p, "%s        {\n", is_first_node ? "" : ",\n");
         if (gs->prefill_states[i].healthy == 1){
-            p = ngx_snprintf(p, end - p, "            \"status\": \"running\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"status\": \"running\",\n");
         } else {
-            p = ngx_snprintf(p, end - p, "            \"status\": \"failed\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"status\": \"failed\",\n");
         }
         p = ngx_snprintf(p, end - p, "            \"pod_name\": \"\",\n");
-        p = ngx_snprintf(p, end - p, "            \"url\": \"%V\",\n", &gs->prefill_states[i].address.name_str);
+        p = ngx_snprintf(p, end - p, "            \"url\": \"%V\",\n", &gs->prefill_states[i].comm.address.name_str);
         p = ngx_snprintf(p, end - p, "            \"role\": \"prefill\",\n");
         p = ngx_snprintf(p, end - p, "            \"index\": %d,\n", i);
-        p = ngx_snprintf(p, end - p, "            \"port\": %ui,\n", gs->prefill_states[i].address.port);
+        p = ngx_snprintf(p, end - p, "            \"port\": %ui,\n", gs->prefill_states[i].comm.address.port);
         if (gs->prefill_states[i].healthy == 1){
-            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"healthy\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"healthy\",\n");
         } else {
-            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"unhealthy\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"unhealthy\",\n");
         }
         p = ngx_snprintf(p, end - p, "            \"alert\": \"\"\n");
         p = ngx_snprintf(p, end - p, "        }");
@@ -416,7 +577,11 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
     p = ngx_snprintf(p, end - p, "    \"decode\": [\n");
 
     // 2. for Decode nodes
-    for (i = 0; i < gs->num_decode_endpoints; i++) {
+    for (i = 0, cnt = 0; i < MAX_DECODE_UPSTREAMS && cnt < gs->num_decode_endpoints; i++) {
+        if (gs->decode_states[i].comm.status != STATUS_ENABLE) {
+            continue;
+        }
+        cnt++;
         ngx_uint_t index = i / DECODE_INSTANCE_GROUP_SIZE;
         if (i != 0){
             p = ngx_snprintf(p, end - p, "%s        {\n", is_first_node ? "" : ",\n");
@@ -424,19 +589,19 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
             p = ngx_snprintf(p, end - p, "        {\n");
         }
         if (gs->decode_states[i].healthy == 1){
-            p = ngx_snprintf(p, end - p, "            \"status\": \"running\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"status\": \"running\",\n");
         } else {
-            p = ngx_snprintf(p, end - p, "            \"status\": \"failed\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"status\": \"failed\",\n");
         }
         p = ngx_snprintf(p, end - p, "            \"pod_name\": \"\",\n");
-        p = ngx_snprintf(p, end - p, "            \"url\": \"%V\",\n", &gs->decode_states[i].address.name_str);
+        p = ngx_snprintf(p, end - p, "            \"url\": \"%V\",\n", &gs->decode_states[i].comm.address.name_str);
         p = ngx_snprintf(p, end - p, "            \"role\": \"decode\",\n");
         p = ngx_snprintf(p, end - p, "            \"index\": %d,\n", index);
-        p = ngx_snprintf(p, end - p, "            \"port\": %ui,\n", gs->decode_states[i].address.port);
+        p = ngx_snprintf(p, end - p, "            \"port\": %ui,\n", gs->decode_states[i].comm.address.port);
         if (gs->prefill_states[i].healthy == 1){
-            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"healthy\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"healthy\",\n");
         } else {
-            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"unhealthy\",\n"); 
+            p = ngx_snprintf(p, end - p, "            \"fault_message\": \"unhealthy\",\n");
         }
         p = ngx_snprintf(p, end - p, "            \"alert\": \"\"\n");
         p = ngx_snprintf(p, end - p, "        }");
@@ -445,7 +610,7 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
 
     p = ngx_snprintf(p, end - p, "\n    ]\n");
     p = ngx_snprintf(p, end - p, "}\n");
-    
+
     ngx_str_t result;
     result.data = buf;
     result.len = p - buf;

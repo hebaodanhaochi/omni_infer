@@ -9,6 +9,9 @@ from torchair import patch_for_hcom
 
 from vllm.config import CompilationLevel, VllmConfig
 from vllm.logger import init_logger
+from vllm.utils import supports_dynamo
+
+from omni.models.config_loader.loader import model_extra_config
 
 logger = init_logger(__name__)
 
@@ -24,9 +27,8 @@ def get_torchair_config(vllm_config: VllmConfig):
         config.experimental_config.frozen_parameter = True
     config.experimental_config.tiling_schedule_optimize = True
     is_pd_seperate_d = vllm_config.kv_transfer_config is not None and vllm_config.kv_transfer_config.kv_role == "kv_consumer"
-    is_hybrid_chunked_prefill_graph_mode = not is_pd_seperate_d and \
-        not vllm_config.additional_config.get("enable_hybrid_graph_mode", False) and vllm_config.scheduler_config.enable_chunked_prefill
-    if is_hybrid_chunked_prefill_graph_mode:
+    enable_torchair_graph_mode = (vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
+    if enable_torchair_graph_mode and not is_pd_seperate_d and model_extra_config.operator_opt_config.use_tnd_pa:
        config.experimental_config.tiling_schedule_optimize = False
     torch.npu.set_compile_mode(jit_compile=False)
     return config
@@ -99,7 +101,7 @@ class NPUCompilationConfig:
         use_spec_decode = vllm_config.speculative_config is not None
         enable_adaptive = use_spec_decode and vllm_config.speculative_config.enable_adaptive
         max_gear_size = vllm_config.scheduler_config.max_num_batched_tokens
-        if vllm_config.kv_transfer_config is not None and vllm_config.kv_transfer_config.kv_role == "kv_consumer":
+        if vllm_config.kv_transfer_config is not None and vllm_config.kv_transfer_config.kv_role == "kv_consumer" or vllm_config.additional_config.get("enable_hybrid_graph_mode", False):
             max_gear_size = max_num_reqs if not use_spec_decode else max_num_reqs * (1 + vllm_config.speculative_config.num_speculative_tokens)
     
         if self.decode_gear_list is not None and len(self.decode_gear_list) > MAX_GEAR_NUM:
