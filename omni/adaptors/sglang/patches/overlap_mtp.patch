@@ -24,7 +24,7 @@ index f7de06220..560c994e3 100644
  
              if batch is None and (
 diff --git a/python/sglang/srt/disaggregation/prefill.py b/python/sglang/srt/disaggregation/prefill.py
-index 4edf3ee07..088630109 100644
+index 4edf3ee07..92483ef5d 100644
 --- a/python/sglang/srt/disaggregation/prefill.py
 +++ b/python/sglang/srt/disaggregation/prefill.py
 @@ -390,7 +390,7 @@ class SchedulerDisaggregationPrefillMixin:
@@ -32,12 +32,12 @@ index 4edf3ee07..088630109 100644
          if self.enable_overlap:
              # wait
 -            logits_output, next_token_ids, _ = self.tp_worker.resolve_last_batch_result(
-+            logits_output, next_token_ids, _, _ = self.tp_worker.resolve_last_batch_result(
++            logits_output, next_token_ids, _, _, _ = self.tp_worker.resolve_last_batch_result(
                  launch_done
              )
          else:
 diff --git a/python/sglang/srt/managers/schedule_batch.py b/python/sglang/srt/managers/schedule_batch.py
-index 05eb2f74a..b37b56692 100644
+index 05eb2f74a..b338ce840 100644
 --- a/python/sglang/srt/managers/schedule_batch.py
 +++ b/python/sglang/srt/managers/schedule_batch.py
 @@ -907,6 +907,8 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
@@ -49,11 +49,16 @@ index 05eb2f74a..b37b56692 100644
  
      @classmethod
      def init_new(
-@@ -1627,8 +1629,13 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
+@@ -1627,8 +1629,18 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
          if keep_indices is None or len(keep_indices) == 0:
              # Filter out all requests
              self.reqs = []
-+            self.keep_indices_device = None
++            if keep_indices == []:
++                self.keep_indices_device = torch.tensor([], dtype=torch.int64).to(
++                    self.device
++                )
++            else:
++                self.keep_indices_device = None
              return
  
 +        self.keep_indices_device = torch.tensor(keep_indices, dtype=torch.int64).to(
@@ -63,7 +68,7 @@ index 05eb2f74a..b37b56692 100644
          if len(keep_indices) == len(self.reqs):
              # No need to filter
              return
-@@ -1664,6 +1671,7 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
+@@ -1664,6 +1676,7 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
          self.sampling_info.filter_batch(keep_indices, keep_indices_device)
          if self.spec_info:
              self.spec_info.filter_batch(keep_indices_device)
@@ -135,7 +140,7 @@ index 56ac4d1a1..161cd11b9 100644
              if self.pp_group.is_last_rank:
                  batch.output_ids = next_token_ids
 diff --git a/python/sglang/srt/managers/scheduler_output_processor_mixin.py b/python/sglang/srt/managers/scheduler_output_processor_mixin.py
-index 9b6e7ec7c..9a62fea61 100644
+index 9b6e7ec7c..ff32625cd 100644
 --- a/python/sglang/srt/managers/scheduler_output_processor_mixin.py
 +++ b/python/sglang/srt/managers/scheduler_output_processor_mixin.py
 @@ -28,6 +28,7 @@ class SchedulerOutputProcessorMixin:
@@ -151,33 +156,40 @@ index 9b6e7ec7c..9a62fea61 100644
  
              if self.enable_overlap:
 -                logits_output, next_token_ids, _ = (
-+                logits_output, next_token_ids, _, _ = (
++                logits_output, next_token_ids, _, _, _ = (
                      self.tp_worker.resolve_last_batch_result(launch_done)
                  )
              else:
-@@ -205,10 +206,20 @@ class SchedulerOutputProcessorMixin:
+@@ -205,10 +206,27 @@ class SchedulerOutputProcessorMixin:
          self.num_generated_tokens += len(batch.reqs)
  
          if self.enable_overlap:
 -            logits_output, next_token_ids, can_run_cuda_graph = (
-+            logits_output, next_token_ids, accept_length, can_run_cuda_graph = (
++            logits_output, next_token_ids, accept_length, previous_rollback_lens, can_run_cuda_graph = (
                  self.tp_worker.resolve_last_batch_result(launch_done)
              )
              next_token_logprobs = logits_output.next_token_logprobs
-+            rollback_lens = accept_length - 1   # TODO:should get from config
-+            num_accepted_tokens = accept_length.sum().item()
-+            bs = batch.batch_size()
-+            self.spec_num_total_accepted_tokens += num_accepted_tokens + bs
-+            self.spec_num_total_forward_ct += bs
-+            self.num_generated_tokens += num_accepted_tokens
-+            if batch.keep_indices_device is not None:
-+                rollback_lens = rollback_lens[batch.keep_indices_device]
-+            if batch.forward_mode.is_decode() and batch.seq_lens is not None:
-+                batch.seq_lens[:len(rollback_lens)].add_(rollback_lens)
++            if batch.spec_algorithm.is_mtp():
++                rollback_lens = accept_length - 1   # TODO:should get from config
++                num_accepted_tokens = accept_length.sum().item()
++                bs = batch.batch_size()
++                self.spec_num_total_accepted_tokens += num_accepted_tokens + bs
++                self.spec_num_total_forward_ct += bs
++                self.num_generated_tokens += num_accepted_tokens
++                if batch.keep_indices_device is not None:
++                    rollback_lens = rollback_lens[batch.keep_indices_device]
++                if batch.forward_mode.is_decode() and batch.seq_lens is not None:
++                    batch.seq_lens[:len(rollback_lens)].add_(rollback_lens)
++                mask = (previous_rollback_lens == -1)
++                need_free_loc = batch.out_cache_loc[1::2][mask]  # TODO: should get from config
++                need_free_loc = need_free_loc[need_free_loc % self.page_size == 0]
++                if len(need_free_loc) > 0:
++                    self.token_to_kv_pool_allocator.free(need_free_loc)
++
          elif batch.spec_algorithm.is_none() or batch.spec_algorithm.is_mtp():
              # spec decoding handles output logprobs inside verify process.
              next_token_ids = next_token_ids.tolist()
-@@ -230,13 +241,23 @@ class SchedulerOutputProcessorMixin:
+@@ -230,13 +248,23 @@ class SchedulerOutputProcessorMixin:
                      self.token_to_kv_pool_allocator.free(batch.out_cache_loc[i : i + 1])
                  else:
                      # Only free when the extra token is in a new page
@@ -208,7 +220,7 @@ index 9b6e7ec7c..9a62fea61 100644
  
              if batch.spec_algorithm.is_none() or batch.spec_algorithm.is_mtp():
                  # speculative worker will solve the output_ids in speculative decoding
-@@ -244,7 +265,13 @@ class SchedulerOutputProcessorMixin:
+@@ -244,7 +272,13 @@ class SchedulerOutputProcessorMixin:
  
              req.check_finished()
              if req.finished():
@@ -237,7 +249,7 @@ index 24b5b374d..701c162ae 100644
  
              if skip_sample:
 diff --git a/python/sglang/srt/managers/tp_worker_overlap_thread.py b/python/sglang/srt/managers/tp_worker_overlap_thread.py
-index 3b6a7ed33..8c684698e 100644
+index 3b6a7ed33..b5cad1ad7 100644
 --- a/python/sglang/srt/managers/tp_worker_overlap_thread.py
 +++ b/python/sglang/srt/managers/tp_worker_overlap_thread.py
 @@ -18,7 +18,7 @@ import logging
@@ -360,7 +372,7 @@ index 3b6a7ed33..8c684698e 100644
  
              self.output_queue.put(
 -                (copy_done, logits_output, next_token_ids, can_run_cuda_graph)
-+                (copy_done, logits_output, next_token_ids, accept_length, can_run_cuda_graph)
++                (copy_done, logits_output, next_token_ids, accept_length, rollback_lens,can_run_cuda_graph)
              )
  
      def resolve_last_batch_result(self, launch_done: Optional[threading.Event] = None):
@@ -369,7 +381,7 @@ index 3b6a7ed33..8c684698e 100644
          wait for the current batch to be launched. Used in overlap mode.
          """
 -        copy_done, logits_output, next_token_ids, can_run_cuda_graph = (
-+        copy_done, logits_output, next_token_ids, accept_length, can_run_cuda_graph = (
++        copy_done, logits_output, next_token_ids, accept_length, rollback_lens, can_run_cuda_graph = (
              self.output_queue.get()
          )
  
@@ -378,7 +390,7 @@ index 3b6a7ed33..8c684698e 100644
                  )
          next_token_ids = next_token_ids.tolist()
 -        return logits_output, next_token_ids, can_run_cuda_graph
-+        return logits_output, next_token_ids, accept_length, can_run_cuda_graph
++        return logits_output, next_token_ids, accept_length, rollback_lens, can_run_cuda_graph
  
      def forward_batch_generation(
          self, model_worker_batch: ModelWorkerBatch
@@ -405,7 +417,7 @@ index 3b6a7ed33..8c684698e 100644
      def update_weights_from_disk(self, recv_req: UpdateWeightFromDiskReqInput):
          success, message = self.worker.update_weights_from_disk(recv_req)
 diff --git a/python/sglang/srt/mem_cache/allocator.py b/python/sglang/srt/mem_cache/allocator.py
-index ddaf1bf1d..49dc0866a 100644
+index ddaf1bf1d..94f889e7d 100644
 --- a/python/sglang/srt/mem_cache/allocator.py
 +++ b/python/sglang/srt/mem_cache/allocator.py
 @@ -21,6 +21,7 @@ Page-aligned memory pool.
@@ -447,6 +459,77 @@ index ddaf1bf1d..49dc0866a 100644
  
      def clear(self):
          # The padded slot 0 is used for writing dummy outputs from padded tokens.
+@@ -763,38 +766,38 @@ class AscendPagedTokenToKVPoolAllocator(PagedTokenToKVPoolAllocator):
+         out_indices = torch.empty(
+             (extend_num_tokens,), dtype=torch.int32, device=self.device
+         )
+-
+-        if torch.all(prefix_lens == 0):
+-            # real prefill case
+-            self.ret_values = alloc_extend_kernel_ascend(
+-                prefix_lens,
+-                seq_lens,
+-                last_loc,
+-                self.free_pages,
+-                out_indices,
+-                self.page_size,
+-                self.device,
+-            )
+-        else:
+-            # speculative decode case
+-            self.ret_values = alloc_extend_kernel_ascend_vectorized(
+-                prefix_lens,
+-                seq_lens,
+-                last_loc,
+-                self.free_pages,
+-                out_indices,
+-                self.page_size,
+-                self.device,
+-            )
+-
+-        if self.debug_mode:
+-            assert len(torch.unique(out_indices)) == len(out_indices)
+-
+-        num_new_pages = self.ret_values.sum()
+-        if num_new_pages > len(self.free_pages):
+-            return None
+-
+-        self.free_pages = self.free_pages[num_new_pages:]
++        with self.lock:
++            if torch.all(prefix_lens == 0):
++                # real prefill case
++                self.ret_values = alloc_extend_kernel_ascend(
++                    prefix_lens,
++                    seq_lens,
++                    last_loc,
++                    self.free_pages,
++                    out_indices,
++                    self.page_size,
++                    self.device,
++                )
++            else:
++                # speculative decode case
++                self.ret_values = alloc_extend_kernel_ascend_vectorized(
++                    prefix_lens,
++                    seq_lens,
++                    last_loc,
++                    self.free_pages,
++                    out_indices,
++                    self.page_size,
++                    self.device,
++                )
++
++            if self.debug_mode:
++                assert len(torch.unique(out_indices)) == len(out_indices)
++
++            num_new_pages = self.ret_values.sum()
++            if num_new_pages > len(self.free_pages):
++                return None
++
++            self.free_pages = self.free_pages[num_new_pages:]
+         return out_indices
+ 
+     def alloc_decode(
 diff --git a/python/sglang/srt/mem_cache/chunk_cache.py b/python/sglang/srt/mem_cache/chunk_cache.py
 index 1cec3d21b..d64517dc0 100644
 --- a/python/sglang/srt/mem_cache/chunk_cache.py
@@ -535,7 +618,7 @@ index 02f74fabd..2c7dee030 100644
          return (
              logits_output,
 diff --git a/python/sglang/srt/speculative/mtp_worker.py b/python/sglang/srt/speculative/mtp_worker.py
-index 9228c0f77..ca2f8d882 100644
+index 9228c0f77..b7e9b6547 100644
 --- a/python/sglang/srt/speculative/mtp_worker.py
 +++ b/python/sglang/srt/speculative/mtp_worker.py
 @@ -1,8 +1,9 @@
@@ -580,9 +663,9 @@ index 9228c0f77..ca2f8d882 100644
 +             1. Update the locs, last_loc, out_cache_locs base on the actual accepted_lens
 +             2. Free the pages that are allocated unnecessary
 +        """
-+        mask = (rollback_lens == -1)                          # mark candidates
-+        need_free_loc = model_worker_batch.out_cache_loc[1::self.speculative_num_steps+1][mask]
-+        need_free_loc = need_free_loc[need_free_loc % self.page_size == 0]  # page-start only
++        # mask = (rollback_lens == -1)                          # mark candidates
++        # need_free_loc = model_worker_batch.out_cache_loc[1::self.speculative_num_steps+1][mask]
++        # need_free_loc = need_free_loc[need_free_loc % self.page_size == 0]  # page-start only
 +
 +        model_worker_batch.raw_seq_lens.add_(rollback_lens)
 +        rollback_lens = rollback_lens.repeat_interleave(self.speculative_num_steps+1, dim=0)  # [B*(1+spec)]
@@ -595,8 +678,8 @@ index 9228c0f77..ca2f8d882 100644
 +        rollback_out_cache_loc = self.req_to_token_pool.req_to_token[(req_pool_indices, locs)]
 +        model_worker_batch.out_cache_loc = rollback_out_cache_loc
 +        
-+        if len(need_free_loc) > 0:
-+            self.token_to_kv_pool_allocator.free(need_free_loc)
++        # if len(need_free_loc) > 0:
++        #     self.token_to_kv_pool_allocator.free(need_free_loc)
 +
 +    def prepare_for_decode_target(
 +        self,
