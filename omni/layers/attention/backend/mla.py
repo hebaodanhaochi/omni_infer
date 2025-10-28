@@ -25,6 +25,7 @@ from vllm.distributed.parallel_state import (
     get_tensor_model_parallel_world_size,
     get_tensor_model_parallel_rank,
 )
+from vllm.utils import is_pin_memory_available
 if TYPE_CHECKING:
     from vllm.v1.core.sched.output import SchedulerOutput
     from vllm.v1.worker.gpu_input_batch import InputBatch
@@ -276,7 +277,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             runner.max_num_reqs, dtype=torch.int32, device=runner.device
         )
         self.decode_num_tokens_cpu = torch.zeros(
-            runner.max_num_reqs, dtype=torch.int32, pin_memory=True,
+            runner.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
         )
 
     def generate_activate_mask(self, actual_seqs_num, batch_size):
