@@ -275,6 +275,9 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         self.decode_num_tokens = torch.zeros(
             runner.max_num_reqs, dtype=torch.int32, device=runner.device
         )
+        self.decode_num_tokens_cpu = torch.zeros(
+            runner.max_num_reqs, dtype=torch.int32, pin_memory=True,
+        )
 
     def generate_activate_mask(self, actual_seqs_num, batch_size):
         if len(self.decode_gear_list) > 1:
@@ -360,7 +363,8 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
         self._num_prefills = num_prefills
         self._num_decode_tokens = num_decode_tokens
         self._num_prefill_tokens = num_prefill_tokens
-        self.decode_num_tokens[:num_decodes].copy_(torch.tensor(decode_num_tokens), non_blocking=True)
+        self.decode_num_tokens_cpu[:num_decodes] = torch.tensor(decode_num_tokens)
+        self.decode_num_tokens.copy_(self.decode_num_tokens_cpu, non_blocking=True)
 
         return modified_batch
 
