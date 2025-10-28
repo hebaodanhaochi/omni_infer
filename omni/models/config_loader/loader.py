@@ -115,9 +115,6 @@ class ModelExtraConfig:
             self.operator_opt_config.attn_prefetch = 0
             logger.warning(f"[WARNING] When enable_prefetch is false, prefetch_Mb must be set to 0.")
         
-        if self.task_config.hardware_platform.startswith("A2") and \
-                self.operator_opt_config.prefill_moe_all_to_all:
-            raise ValueError(f"When hardware_platform is A2, prefill_moe_all_to_all must be set to false.")
 
         if self.operator_opt_config.enable_round_pipeline_comm:
             # Determine NPU count based on hardware platform
