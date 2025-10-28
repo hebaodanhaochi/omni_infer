@@ -11,6 +11,7 @@ import ctypes
 from . import omni_placement
 from collections import defaultdict
 from pathlib import Path
+from typing import Callable, Optional, Dict, Any
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_YAML_PATH = BASE_DIR / "config.yaml"
@@ -185,35 +186,151 @@ def calculate_time(func):
         return result  # 返回原函数的结果
     return wrapper
         
-def apply_omni_placement_attributes(additional_config: dict, yaml_file_path: str = DEFAULT_YAML_PATH):
+# def apply_omni_placement_attributes(additional_config: dict, yaml_file_path: str = DEFAULT_YAML_PATH):
+#     try:
+#         try:
+#             print(f"Attempting to read YAML file: {yaml_file_path}")
+#             with open(yaml_file_path, 'r', encoding='utf-8') as file:
+#                 existing_data = yaml.safe_load(file) or {}
+#             print(f"Current YAML file content before update:\n{yaml.dump(existing_data, allow_unicode=True, sort_keys=False)}")
+#         except FileNotFoundError:
+#             existing_data = {}
+#             print(f"YAML file not found. Starting with empty data.")
+
+#         if additional_config is None or "enable_omni_placement" not in additional_config:
+#             return
+    
+#         if additional_config["enable_omni_placement"]:
+#             config_dict = additional_config.get("omni_placement_config", {})
+            
+#             if "pattern_path" in config_dict:
+#                 pattern_path = config_dict["pattern_path"]
+#                 if pattern_path is None or (isinstance(pattern_path, str) and pattern_path.strip().lower() == "null") or pattern_path == "":
+#                     config_dict["pattern_path"] = None
+
+#             for key, value in config_dict.items():
+#                 existing_data[key] = value
+
+#             with open(yaml_file_path, 'w', encoding='utf-8') as file:
+#                 yaml.safe_dump(existing_data, file, allow_unicode=True, sort_keys=False)
+#                 print(f"Successfully updated YAML file: {yaml_file_path}")
+#                 print(f"Updated YAML file content:\n{yaml.dump(existing_data, allow_unicode=True, sort_keys=False)}")
+            
+#     except Exception as e:
+#         print(f"Error updating YAML file: {str(e)}")
+
+def _merge_configs_with_conflict_check(*configs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Merges multiple dictionaries, raising a ValueError if a key has conflicting values.
+    
+    Args:
+        *configs: Any number of dictionaries to merge.
+
+    Returns:
+        A new, merged dictionary.
+
+    Raises:
+        TypeError: If any of the provided arguments is not a dictionary.
+        ValueError: If a key conflict is found.
+    """
+    merged_dict = {}
+    for config in configs:
+        # Ensure each item to be merged is a dictionary
+        if not isinstance(config, dict):
+            raise TypeError(f"All configuration items must be dictionaries, but received type: {type(config)}")
+        
+        for key, value in config.items():
+            # Check if the key exists and if the value conflicts
+            if key in merged_dict and merged_dict[key] != value:
+                raise ValueError(
+                    f"Conflict found for key '{key}'. "
+                    f"Existing value: '{merged_dict[key]}', New value: '{value}'."
+                )
+            merged_dict[key] = value
+    return merged_dict
+
+def apply_omni_placement_attributes(
+    additional_config: dict,
+    *other_configs: Dict[str, Any],
+    yaml_file_path: str = DEFAULT_YAML_PATH,
+    process_func: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None
+):
+    """
+    Reads additional_config and other optional configuration dictionaries, 
+    and writes their contents to a specified YAML file.
+
+    Args:
+        additional_config (dict): The main configuration dictionary, which must 
+                                  contain the 'enable_omni_placement' key.
+        *other_configs (Dict[str, Any]): Any number of other configuration 
+                                         dictionaries to be merged.
+        yaml_file_path (str): The path to the target YAML file.
+        process_func (Callable, optional): 
+            An optional callback function to process the merged parameter 
+            dictionary before writing to YAML. The function should accept a 
+            dictionary as input and return a processed dictionary. 
+            Defaults to None.
+    """
     try:
+        # Attempt to read the existing YAML file
         try:
             print(f"Attempting to read YAML file: {yaml_file_path}")
+            # Ensure the directory exists, create it if it doesn't
+            os.makedirs(os.path.dirname(yaml_file_path), exist_ok=True)
             with open(yaml_file_path, 'r', encoding='utf-8') as file:
                 existing_data = yaml.safe_load(file) or {}
-            print(f"Current YAML file content before update:\n{yaml.dump(existing_data, allow_unicode=True, sort_keys=False)}")
+            print("Current YAML file content (before update):")
+            print(yaml.dump(existing_data, allow_unicode=True, sort_keys=False))
         except FileNotFoundError:
             existing_data = {}
-            print(f"YAML file not found. Starting with empty data.")
+            print(f"YAML file '{yaml_file_path}' not found. A new file will be created.")
 
-        if additional_config is None or "enable_omni_placement" not in additional_config:
+        # Check if omni_placement is enabled
+        if not additional_config or not additional_config.get("enable_omni_placement"):
+            print("'enable_omni_placement' is not set or is False. No action will be taken.")
             return
-    
-        if additional_config["enable_omni_placement"]:
-            config_dict = additional_config.get("omni_placement_config", {})
-            
-            if "pattern_path" in config_dict:
-                pattern_path = config_dict["pattern_path"]
-                if pattern_path is None or (isinstance(pattern_path, str) and pattern_path.strip().lower() == "null") or pattern_path == "":
-                    config_dict["pattern_path"] = None
 
-            for key, value in config_dict.items():
-                existing_data[key] = value
+        # --- New logic: Merge all configuration dictionaries ---
+        print("Starting to merge configuration dictionaries...")
+        # Get the base configuration from additional_config
+        base_omni_config = additional_config.get("omni_placement_config", {})
+        
+        # Put all dictionaries to be merged into a list
+        configs_to_merge = [base_omni_config] + list(other_configs)
+        
+        # Call the helper function to merge and check for conflicts
+        param_dict = _merge_configs_with_conflict_check(*configs_to_merge)
+        print(f"Dictionaries merged successfully. Merged parameters (before processing):\n{param_dict}")
 
-            with open(yaml_file_path, 'w', encoding='utf-8') as file:
-                yaml.safe_dump(existing_data, file, allow_unicode=True, sort_keys=False)
-                print(f"Successfully updated YAML file: {yaml_file_path}")
-                print(f"Updated YAML file content:\n{yaml.dump(existing_data, allow_unicode=True, sort_keys=False)}")
+        # --- Retain and apply original special handling logic ---
+        if "pattern_path" in param_dict:
+            pattern_path = param_dict["pattern_path"]
+            if pattern_path is None or (isinstance(pattern_path, str) and pattern_path.strip().lower() == "null") or pattern_path == "":
+                print("Detected 'pattern_path' is empty or 'null', setting its value to None.")
+                param_dict["pattern_path"] = None
+
+        # --- New logic: Reserved processing interface ---
+        if process_func:
+            print("Processing function (process_func) detected. Starting custom processing...")
+            final_config_to_apply = process_func(param_dict)
+            print(f"Custom processing complete. Final configuration to be written:\n{final_config_to_apply}")
+        else:
+            final_config_to_apply = param_dict
+            print("No processing function provided. Using the merged configuration directly.")
+
+        # Update existing_data with the final configuration
+        for key, value in final_config_to_apply.items():
+            existing_data[key] = value
+
+        # Write the updated data back to the YAML file
+        with open(yaml_file_path, 'w', encoding='utf-8') as file:
+            yaml.safe_dump(existing_data, file, allow_unicode=True, sort_keys=False)
+            print(f"Successfully updated YAML file: {yaml_file_path}")
+            print("Updated YAML file content:")
+            print(yaml.dump(existing_data, allow_unicode=True, sort_keys=False))
             
+    except (ValueError, TypeError) as e:
+        # Catch specific errors thrown by _merge_configs_with_conflict_check
+        print(f"Configuration merge failed: {str(e)}")
     except Exception as e:
-        print(f"Error updating YAML file: {str(e)}")
+        print(f"An unknown error occurred while updating the YAML file: {str(e)}")
