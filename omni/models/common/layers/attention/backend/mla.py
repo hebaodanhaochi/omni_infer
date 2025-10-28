@@ -620,8 +620,10 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 seq_lens = (input_positions + 1).to(self.runner.seq_lens.dtype)
                 block_table = block_table[:self._num_decodes, ...]
                 # has speculative tokens
-                if num_tokens_per_req > 1:
-                    block_table = block_table.repeat_interleave(num_tokens_per_req, dim=0)
+                if self._num_decode_tokens > self._num_decodes:
+                    block_table = block_table.repeat_interleave(
+                        self.decode_num_tokens[:self._num_decodes], dim=0, output_size=self._num_decode_tokens
+                    )
                 block_table = torch.cat([block_table,
                                          torch.zeros(
                                             (graph_pad_size, ) + block_table.shape[1:],
