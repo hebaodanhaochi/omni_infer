@@ -3,10 +3,10 @@ all:
     C:
       hosts:
         c0:
-          DOCKER_IMAGE_ID: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:master-20251020
+          DOCKER_IMAGE_ID: DOCKER_IMAGE_ID: image-repository:tag
           ansible_host: 127.0.0.1
           ansible_ssh_common_args: -o StrictHostKeyChecking=no -o IdentitiesOnly=yes
-          ansible_ssh_private_key_file: /data/z84401582/keypair-dwe-g00615224.pem
+          ansible_ssh_private_key_file: /data/keyfile.pem
           ansible_user: root
           args:
             decode-lb-sdk: pd_score_balance
@@ -21,10 +21,10 @@ all:
     D:
       hosts:
         d0:
-          DOCKER_IMAGE_ID: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:master-20251020
+          DOCKER_IMAGE_ID: DOCKER_IMAGE_ID: image-repository:tag
           ansible_host: 127.0.0.2
           ansible_ssh_common_args: -o StrictHostKeyChecking=no -o IdentitiesOnly=yes
-          ansible_ssh_private_key_file: /data/z84401582/keypair-dwe-g00615224.pem
+          ansible_ssh_private_key_file: /data/keyfile.pem
           ansible_user: root
           args:
             additional-config:
@@ -157,10 +157,10 @@ all:
     P:
       hosts:
         p0:
-          DOCKER_IMAGE_ID: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:master-20251020
+          DOCKER_IMAGE_ID: DOCKER_IMAGE_ID: image-repository:tag
           ansible_host: 127.0.0.1
           ansible_ssh_common_args: -o StrictHostKeyChecking=no -o IdentitiesOnly=yes
-          ansible_ssh_private_key_file: /data/z84401582/keypair-dwe-g00615224.pem
+          ansible_ssh_private_key_file: /data/keyfile.pem
           ansible_user: root
           args:
             additional-config:
@@ -286,10 +286,10 @@ all:
           host_ip: 127.0.0.1
           master_node: p0
         p1:
-          DOCKER_IMAGE_ID: registry-cbu.huawei.com/omniai_omniinfer/omni_infer-a3-arm:master-20251020
+          DOCKER_IMAGE_ID: DOCKER_IMAGE_ID: image-repository:tag
           ansible_host: 127.0.0.1
           ansible_ssh_common_args: -o StrictHostKeyChecking=no -o IdentitiesOnly=yes
-          ansible_ssh_private_key_file: /data/z84401582/keypair-dwe-g00615224.pem
+          ansible_ssh_private_key_file: /data/keyfile.pem
           ansible_user: root
           args:
             additional-config:
