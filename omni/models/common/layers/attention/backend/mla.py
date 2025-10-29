@@ -616,7 +616,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
 
         decode_metadata = None
 
-                if self._num_decodes > 0:
+        if self._num_decodes > 0:
             if self.runner.attn_state == AscendAttentionState.DecodeOnly:
                 if self._num_decode_tokens % self._num_decodes != 0:
                     raise RuntimeError("self._num_decode_tokens must be divisible by self._num_decodes")
