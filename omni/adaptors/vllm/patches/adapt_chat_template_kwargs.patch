@@ -1,0 +1,18 @@
+diff --git a/vllm/entrypoints/openai/serving_chat.py b/vllm/entrypoints/openai/serving_chat.py
+index fc62dbf..939d469 100644
+--- a/vllm/entrypoints/openai/serving_chat.py
++++ b/vllm/entrypoints/openai/serving_chat.py
+@@ -478,7 +478,11 @@ class OpenAIServingChat(OpenAIServing):
+         function_name_returned = [False] * num_choices
+ 
+         enable_thinking = self.reasoning_parser is not None
+-        if request.chat_template_kwargs is None or request.chat_template_kwargs.get("thinking", False) is False:
++        default_enable_thinking = request.chat_template_kwargs is None and (
++                "deepseek_v31" in self.tool_parser_name or "deepseek_v32" in self.tool_parser_name)
++        kwargs_enable_thinking = request.chat_template_kwargs is not None and request.chat_template_kwargs.get(
++            "thinking", False) is False
++        if enable_thinking and (default_enable_thinking or kwargs_enable_thinking):
+             enable_thinking = False
+ 
+         # Only one of these will be used, thus previous_texts and
+
