@@ -33,13 +33,13 @@ def call_config_updater(config_updater_name: str, **kwargs):
 
 @dataclass
 class TaskConfig:
-    model_type: str = "deepseek_v3"
+    model_name: str = "deepseek_v3"
     hardware_platform: str = "A3"
     is_pd_disaggregation: bool = True
     is_prefill_node: bool = True # decode_node when it's False
     quant_type: str = "w8a8"
-    prefill_nodes_num: int = 0
-    decode_nodes_num: int = 0
+    prefill_node_num: int = 0
+    decode_node_num: int = 0
     enable_omni_placement: bool = False
     decode_gear_list: list[int] = field(default_factory = lambda: [1])
     enable_chunked_prefill: bool = False
@@ -74,7 +74,9 @@ class ModelOperatorOptConfig:
     control_accept_rate: float = -1 # <0 or >1 不控制, >=0 and <=1 控制MTP开启时接受率为该值，几乎必然导致输出结果异常，仅保证只投机1个token时满足这一数值
     mla_multistream_limit_core: str = '' # 空字符串代表不开启多流分核，形如'20|36'代表主流分配的AIC和AIV核数分别为20和36
     shared_experts_to_gmm: bool = False # 当redundancy_shared_expert_num > 0时，共享专家使用GMM代替BMM进行计算（限定收益场景：EP288 + 单die bs >= 48，仅针对Decode阶段）
-    
+    enable_gmm_swiglu_quant: bool = False # 当redundancy_shared_expert_num > 0时，使用npu_grouped_matmul_swiglu_quant_v2融合算子
+    mtp_remove_redundant_kv: bool = False # MTP场景下，去除FIA算子对同一请求的冗余KV cache搬运，当前不支持与Omni Attention同时使用
+
     use_prefetch: bool = True # 是否开启预取
     expert_gate_up_prefetch: int = 50 # 默认预取大小为 50Mb；如果是权重是BF16型，设置为 30Mb
     expert_down_prefetch: int = 28 # 当权重是w8a8且ep_size > 64 时，默认预取大小为 28Mb，否则为0
@@ -193,22 +195,27 @@ def parse_hf_config(hf_config):
 
     # Check matching results
     if len(matches) == 0:
-        model_type = hf_config.model_type
+        model_name = hf_config.model_type
     elif len(matches) > 1:
-        raise RuntimeError(f"[ERROR] Multiple matching models found: {matches}")
+        if hf_config.model_type == "deepseek_v3":
+            model_name = "deepseek_v3" 
+        elif hf_config.model_type == "deepseek_v32": 
+            model_name = "deepseek_v32"
+        else:
+            raise RuntimeError(f"[ERROR] Multiple matching model names found: {matches}. Unable to determine the correct model name.")
     else:
-        model_type = matches[0]
+        model_name = matches[0]
 
     if hasattr(hf_config, "quantization_config") and hf_config.quantization_config['format'].strip() == 'int-quantized':
         weights_type = hf_config.quantization_config["config_groups"]["group_0"]["weights"]["num_bits"]
         input_activations_type = hf_config.quantization_config["config_groups"]["group_0"]["input_activations"]["num_bits"]
         quant_type = f"w{weights_type}a{input_activations_type}"
-        if isinstance(weights_type, dict) and model_type == "kimi-k2":
+        if isinstance(weights_type, dict) and weights_type.get('mlp.experts', None) == 4:
             quant_type = "w4a8"
     else:
         quant_type = "bf16"
 
-    return model_type, quant_type
+    return model_name, quant_type
 
 
 def _loader_configs_data(file_path):
@@ -236,7 +243,7 @@ def _load_best_practice_config():
     configs_data = _loader_configs_data(best_practice_configs_path)
     
     config_map = {
-        (c["model"], c["hardware"], c["precision"], c["pd_disaggregation"],c["prefill_nodes_num"],c["decode_nodes_num"]): \
+        (c["model"], c["hardware"], c["precision"], c["pd_disaggregation"],c["prefill_node_num"],c["decode_node_num"]): \
         (c["prefill_config_file"], c["decode_config_file"])
         for c in configs_data
     }
@@ -247,11 +254,11 @@ def _load_best_practice_config():
 def _get_best_practice_config(task_config):
     config_map = _load_best_practice_config()
 
-    best_practice_model_config_path = config_map.get((task_config.model_type,
+    best_practice_model_config_path = config_map.get((task_config.model_name,
         task_config.hardware_platform, task_config.quant_type, task_config.is_pd_disaggregation,
-        task_config.prefill_nodes_num,task_config.decode_nodes_num), None)
+        task_config.prefill_node_num,task_config.decode_node_num), None)
     
-    task_info = f'{task_config.model_type}_{task_config.quant_type}_{task_config.hardware_platform}'
+    task_info = f'{task_config.model_name}_{task_config.quant_type}_{task_config.hardware_platform}'
     if best_practice_model_config_path:
         if task_config.is_prefill_node:
             best_practice_model_config_path = best_practice_model_config_path[0]
@@ -311,7 +318,7 @@ def update_task_config(**kwargs):
             if hasattr(task_config, key):
                 setattr(task_config, key, value)
                 logger.info(f"{key} loads from vllm config: {value}")
-    task_config.model_type, task_config.quant_type = parse_hf_config(kwargs['hf_config'])
+    task_config.model_name, task_config.quant_type = parse_hf_config(kwargs['hf_config'])
     _init_model_extra_config(task_config)
     _validate_config()
     
