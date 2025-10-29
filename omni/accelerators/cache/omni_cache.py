@@ -599,6 +599,20 @@ class DecodeOmniCache(BaseOmniCache):
                     ).contiguous()
         self.selection_kv_block_status_list = list(torch.unbind(self.selection_kv_block_status, dim=0))
 
+        # work buffers initialization for reordering and updating in faster behavior
+        selection_kv_block_table_buffer = torch.empty(
+                        [self.num_layers, batch_size, seq_len, s_max_block_num],
+                        dtype=torch.int32,
+                        device=self.device,
+                    ).contiguous()
+        selection_kv_block_status_buffer = torch.empty(
+                        [self.num_layers, batch_size, seq_len, headnum, (topk + 1)],
+                        dtype=torch.int32,
+                        device=self.device,
+                    ).contiguous()
+        self.work_buffers = [selection_kv_block_table_buffer, selection_kv_block_status_buffer]
+        self.index_buffer = torch.empty(batch_size, dtype=torch.long, device=self.device)
+
         self.selection_topk_indices = torch.arange(
                                 topk,
                                 dtype=torch.int32,
