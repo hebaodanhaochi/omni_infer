@@ -98,15 +98,15 @@ def process_results(results, inventory, inv_file):
         omni_proxy_prefill_max_num_seqs = vars.get('env', '').get('OMNI_PROXY_PREFILL_MAX_NUM_SEQS', 32)
         omni_proxy_decode_max_num_seqs = vars.get('env', '').get('OMNI_PROXY_DECODE_MAX_NUM_SEQS', 48)
         export_block = _build_export_block(vars.get('env', ''))
-        prefill_max_num_seqs = 16
-        decode_max_num_seqs = 32
-        for _, vars in inventory['all']['children']['P']['hosts'].items():
-            args: Dict[str, Any] = vars.get("args", {}) or {}
-            prefill_max_num_seqs = args.get('extra-args', {}).get('max-num-seqs', prefill_max_num_seqs)
+    prefill_max_num_seqs = 16
+    decode_max_num_seqs = 32
+    for _, vars in inventory['all']['children']['P']['hosts'].items():
+        args: Dict[str, Any] = vars.get("args", {}) or {}
+        prefill_max_num_seqs = args.get('extra-args', {}).get('max-num-seqs', prefill_max_num_seqs)
 
-        for _, vars in inventory['all']['children']['D']['hosts'].items():
-            args: Dict[str, Any] = vars.get("args", {}) or {}
-            decode_max_num_seqs = args.get('extra-args', {}).get('max-num-seqs', decode_max_num_seqs)
+    for _, vars in inventory['all']['children']['D']['hosts'].items():
+        args: Dict[str, Any] = vars.get("args", {}) or {}
+        decode_max_num_seqs = args.get('extra-args', {}).get('max-num-seqs', decode_max_num_seqs)
 
     if use_omni_proxy is not None:
         with tempfile.NamedTemporaryFile(
