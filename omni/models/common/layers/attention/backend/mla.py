@@ -272,6 +272,10 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             self.mc2_mask = torch.zeros(self.decode_gear_list[-1], dtype=torch.bool, device=current_platform.device_type)
         self.already_mark_static = False
 
+        self.max_batch_size = None
+        self.work_buffers: List[torch.Tensor] = []
+        self.index_buffer: Optional[torch.Tensor] = None
+
     def generate_activate_mask(self, actual_seqs_num, batch_size):
         if len(self.decode_gear_list) > 1:
             gear = next((g for g in self.decode_gear_list if g >= batch_size), self.decode_gear_list[-1])
@@ -612,11 +616,50 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
 
         decode_metadata = None
 
-        if self._num_decodes > 0:
+                if self._num_decodes > 0:
             if self.runner.attn_state == AscendAttentionState.DecodeOnly:
                 if self._num_decode_tokens % self._num_decodes != 0:
                     raise RuntimeError("self._num_decode_tokens must be divisible by self._num_decodes")
                 num_tokens_per_req = self._num_decode_tokens // self._num_decodes
+
+                if model_extra_config.operator_opt_config.use_omni_cache:
+                    time0 = time.perf_counter()
+                    req_ids_update_mapping = self.runner.input_batch.req_id_to_index
+                    req_ids_update = [req_id for req_id, _ in sorted(req_ids_update_mapping.items(), key=lambda item: item[1])]
+                    req_id_record = getattr(omni_cache, 'req_ids_record', None)
+                    if req_id_record is None:
+                        req_id_record = req_ids_update.copy()
+
+                    if req_id_record != req_ids_update:
+                        # update selection_kv_block_status
+                        original_shape = omni_cache.selection_kv_block_status.shape
+                        num_layers = omni_cache.selection_kv_block_status.shape[0]
+                        head_num = omni_cache.selection_kv_block_status.shape[-2]
+                        self.topk_plus_1 = omni_cache.selection_kv_block_status.shape[-1]
+                        
+                        reshaped_view = omni_cache.selection_kv_block_status.view(
+                            num_layers, -1, num_tokens_per_req, head_num, self.topk_plus_1
+                        )
+                        self.update_tensor_by_req_id_buffered(
+                            omni_cache, reshaped_view, req_id_record, req_ids_update, fill_value=-1
+                        )
+
+                        # update selection_kv_block_table
+                        original_table_shape = omni_cache.selection_kv_block_table.shape
+                        self.s_max_block_num = omni_cache.selection_kv_block_table.shape[-1]
+                        reshaped_table_view = omni_cache.selection_kv_block_table.view(
+                            num_layers, -1, num_tokens_per_req, self.s_max_block_num
+                        )
+                        self.update_tensor_by_req_id_buffered(
+                            omni_cache, reshaped_table_view, req_id_record, req_ids_update, fill_value=-1
+                        )
+                    
+                        """ PLEASE REMOVE IT IN STABLE VERSION """
+                        # force to update all req_ids, if any req_id is updated; --> keep the accuracy and achieve the lower bound of performance
+                        omni_cache.selection_kv_block_status[...] = -1
+
+                    omni_cache.req_ids_record = req_ids_update.copy()
+
                 seq_lens = (input_positions + 1).to(self.runner.seq_lens.dtype)
                 block_table = block_table[:self._num_decodes, ...]
                 # has speculative tokens
@@ -636,48 +679,6 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                 best_topk = None
                 if model_extra_config.operator_opt_config.best_ep:
                     best_topk = self.cal_best_topk(num_actual_tokens + graph_pad_size)
-
-                if model_extra_config.operator_opt_config.use_omni_cache:
-                    time0 = time.perf_counter()
-                    req_ids_update_mapping = self.runner.input_batch.req_id_to_index
-                    req_ids_update = [req_id for req_id, _ in sorted(req_ids_update_mapping.items(), key=lambda item: item[1])]
-                    req_ids_record = getattr(omni_cache, 'req_ids_record', None)
-                    if req_ids_record is None:
-                        req_ids_record = req_ids_update.copy()
-
-                    # if new_req_mask.any():
-                    if req_ids_record != req_ids_update:
-                        # update selection_kv_block_status
-                        original_shape = omni_cache.selection_kv_block_status.shape
-                        num_layers = omni_cache.selection_kv_block_status.shape[0]
-                        head_num = omni_cache.selection_kv_block_status.shape[-2]
-                        topk_plus_1 = omni_cache.selection_kv_block_status.shape[-1]
-                        
-                        reshaped_view = omni_cache.selection_kv_block_status.view(
-                            num_layers, -1, num_tokens_per_req, head_num, topk_plus_1
-                        )
-                        self.update_tensor_by_req_id_inplace(
-                            reshaped_view, req_ids_record, req_ids_update, fill_value=-1
-                        )
-
-                        # update selection_kv_block_table
-                        original_table_shape = omni_cache.selection_kv_block_table.shape
-                        s_max_block_num = omni_cache.selection_kv_block_table.shape[-1]
-                        reshaped_table_view = omni_cache.selection_kv_block_table.view(
-                            num_layers, -1, num_tokens_per_req, s_max_block_num
-                        )
-                        self.update_tensor_by_req_id_inplace(
-                            reshaped_table_view, req_ids_record, req_ids_update, fill_value=-1
-                        )
-                    
-                        """ PLEASE REMOVE IT IN STABLE VERSION """
-                        # force to update all req_ids, if any req_id is updated; --> keep the accuracy and achieve the lower bound of performance
-                        omni_cache.selection_kv_block_status[...] = -1
-
-                    omni_cache.req_ids_record = req_ids_update.copy()
-                    time1 = time.perf_counter()
-                    if req_ids_record != req_ids_update:
-                        logger.warning(f"======== Time cost for one-step block_status update is {(time1-time0)*1000}ms ========")
             else:
                 raise NotImplementedError("Chunked prefill mode is not supported currently.")
 
@@ -703,30 +704,67 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             omni_cache=omni_cache,
         )
 
-    def update_tensor_by_req_id_inplace(
+    def update_tensor_by_req_id_buffered(
         self,
+        omni_cache, 
         input_data: torch.Tensor,
         old_req_ids: List[Optional[str]],
         new_req_ids: List[Optional[str]],
         *,
         fill_value: Any = -1,
     ) -> None:
-        batch_size = input_data.size(1)
+        if old_req_ids is None:
+            old_req_ids = []
+        
+        if not new_req_ids:
+            return
+
+        if old_req_ids and old_req_ids == new_req_ids:
+            return
+
+        work_buffer = self._ensure_buffer_exists(omni_cache, input_data)
+        
         old_req_id_to_index = {req_id: idx for idx, req_id in enumerate(old_req_ids) if req_id is not None}
         
-        temp_cache = {}
+        work_buffer.fill_(fill_value)
+        
+        source_indices = []
+        target_indices = []
+        
         for target_idx, req_id in enumerate(new_req_ids):
             source_idx = old_req_id_to_index.get(req_id)
             if source_idx is not None:
-                temp_cache[target_idx] = input_data[:, source_idx].clone()
+                source_indices.append(source_idx)
+                target_indices.append(target_idx)
+
+        device = input_data.device
         
-        if isinstance(fill_value, (int, float)):
-            input_data.fill_(fill_value)
+        if source_indices:
+            source_tensor = torch.tensor(source_indices, dtype=torch.long, device=device)
+            target_tensor = torch.tensor(target_indices, dtype=torch.long, device=device)
+            
+            selected_data = input_data.index_select(1, source_tensor)
+            work_buffer.index_copy_(1, target_tensor, selected_data)
+        
+        input_data.copy_(work_buffer)
+
+    def _ensure_buffer_exists(self, omni_cache, reference_tensor: torch.Tensor) -> torch.Tensor:
+        if not self.work_buffers:
+            self.work_buffers = omni_cache.work_buffers
+            self.max_batch_size = reference_tensor.shape[0]
+
+        if self.index_buffer is None:
+            self.index_buffer = omni_cache.index_buffer
+            
+        if reference_tensor.shape[-1] == self.topk_plus_1:
+            # return selection_kv_block_status_buffer
+            return self.work_buffers[1]
+        elif reference_tensor.shape[-1] == self.s_max_block_num:
+            # return selection_kv_block_table_buffer
+            return self.work_buffers[0]
         else:
-            input_data[:] = torch.tensor(fill_value, dtype=input_data.dtype, device=input_data.device)
-        
-        for target_idx, data in temp_cache.items():
-            input_data[:, target_idx] = data
+            raise RuntimeError(f"Unsupported shape of selection_kv item!")
+
 
     def build_omni_attn_metadata(
         self,
