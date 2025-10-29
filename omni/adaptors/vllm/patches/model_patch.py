@@ -4,7 +4,6 @@ import os
 from omni.adaptors.vllm.patches.pangu_patch import patch_pangu
 from omni.adaptors.vllm.patches.shm_bug_fix_patch import patch_shm_to_zmq
 from omni.adaptors.vllm.patches.thinking_tag_bug_fix_patch import patch_thinking_bug_fix
-from omni.adaptors.vllm.patches.stop_checker_patch import patch_enable_max_token_exclude_reasoning
 
 def patch_vllm_distributed():
     from vllm import distributed
@@ -53,6 +52,13 @@ def patch_linear():
     from omni.layers.linear import AscendUnquantizedLinearMethod
     linear.UnquantizedLinearMethod = AscendUnquantizedLinearMethod
 
+def patch_update_xgrammar_graph():
+    exit_code = os.system(f"bash {os.path.join(os.path.dirname(os.path.abspath(__file__)), 'update_xgrammar_graph.sh')}")
+    if exit_code == 0:
+        print("+++++++++++++++++++++++patch_update_xgrammar_graph success+++++++++++++++++++++++++++")
+    else:
+        print("+++++++++++++++++++++++patch_update_xgrammar_graph failed+++++++++++++++++++++++++++")
+
 _patch_done = False
 
 def patch_all():
@@ -68,7 +74,7 @@ def patch_all():
     patch_linear()
     patch_shm_to_zmq()
     patch_thinking_bug_fix()
-    patch_enable_max_token_exclude_reasoning()
+    patch_update_xgrammar_graph()
     _patch_done = True
 
 patch_all() 

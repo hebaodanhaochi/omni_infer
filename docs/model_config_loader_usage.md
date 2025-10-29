@@ -15,8 +15,6 @@
    def _init_model_best_practice_configs(self):
 
         hardware_platform = "A2" if torch_npu.npu.get_device_name(0).startswith("Ascend910B") else "A3"
-        if int(os.getenv("VLLM_DP_SIZE", 1)) == 288:
-            hardware_platform = hardware_platform + '_288die'
         is_pd_disaggregation = False
         is_prefill_node = None
         if os.getenv('ROLE', None):
@@ -37,8 +35,8 @@
             hardware_platform = hardware_platform,
             is_pd_disaggregation = is_pd_disaggregation,
             is_prefill_node = is_prefill_node,
-            prefill_nodes_num = int(os.getenv("PREFILL_POD_NUM", 1)),
-            decode_nodes_num = int(os.getenv("DECODE_POD_NUM", 1)),
+            prefill_node_num = int(os.getenv("PREFILL_POD_NUM", 1)),
+            decode_node_num = int(os.getenv("DECODE_POD_NUM", 1)),
             enable_chunked_prefill = enable_chunked_prefill,
             enable_omni_placement = enable_omni_placement,
             decode_gear_list=self.decode_gear_list,
@@ -104,8 +102,8 @@ model_extra_config.operator_opt_config.xxxx
       "model": "deepseek_v3",
       "hardware": "A3",
       "precision": "w8a8",
-      "prefill_nodes_num": 2,
-      "decode_nodes_num": 1,
+      "prefill_node_num": 2,
+      "decode_node_num": 1,
       "pd_disaggregation": true,
       "prefill_config_file": "deepseek_v3_a3_prefill_w8a8_2p1d.json",
       "decode_config_file": "deepseek_v3_a3_decode_w8a8_2p1d.json"
@@ -114,8 +112,8 @@ model_extra_config.operator_opt_config.xxxx
       "model": "deepseek_v3",
       "hardware": "A2",
       "precision": "bf16",
-      "prefill_nodes_num": 2,
-      "decode_nodes_num": 1,
+      "prefill_node_num": 2,
+      "decode_node_num": 1,
       "pd_disaggregation": true,
       "prefill_config_file": "deepseek_v3_a2_prefill_bf16_2p1d.json",
       "decode_config_file": "deepseek_v3_a2_decode_bf16_2p1d.json"
@@ -124,8 +122,8 @@ model_extra_config.operator_opt_config.xxxx
       "model": "kimi-k2",
       "hardware": "A3",
       "precision": "w4a8",
-      "prefill_nodes_num": 2,
-      "decode_nodes_num": 1,     
+      "prefill_node_num": 2,
+      "decode_node_num": 1,     
       "pd_disaggregation": true,
       "prefill_config_file": "kimi_k2_a3_prefill_w4a8_2p1d.json",
       "decode_config_file": "kimi_k2_a3_decode_w4a8_2p1d.json"

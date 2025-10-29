@@ -128,20 +128,6 @@ def update_utils_custom_op():
     utils.direct_register_custom_op = ascend_direct_register_custom_op
 
 
-def enable_overwrite_request_id():
-    """Patch OpenAIServing to use random UUIDs for request IDs."""
-    from fastapi import Request
-    from vllm.utils import random_uuid
-    from vllm.entrypoints.openai.serving_engine import OpenAIServing
-    @staticmethod
-    def _base_request_id(raw_request: Optional[Request], 
-                         default: Optional[str] = None) -> Optional[str]:
-        return default or random_uuid()
-
-    OpenAIServing._base_request_id = _base_request_id
-    logging.info("Applied patch: overwrite_request_id")
-
-
 def apply_constant_list_patch():
       import vllm.v1.utils as vllm_utils
       cls = vllm_utils.ConstantList
@@ -378,12 +364,7 @@ class NPUPlatform(Platform):
         if os.getenv("ENABLE_APC_EVENT", "0") == "1":
             apply_kv_cache_patch()
             apply_constant_list_patch()
-        if os.getenv("ENABLE_OVERWRITE_REQ_IDS", "0") == "1":
-            enable_overwrite_request_id()
         import omni.quantization  # noqa: F401
-        from omni.adaptors.vllm.ems.ems_env import EmsEnv
-        if EmsEnv.enable_vllm_ems:
-            from omni.adaptors.vllm.patches import ems_patch
 
     @classmethod
     def get_device_capability(cls, device_id: int = 0) -> None:
@@ -468,6 +449,10 @@ class NPUPlatform(Platform):
             vllm_config: The vLLM configuration to update.
         """            
         ConfigUpdater.update_vllm_config(vllm_config)
+
+        if (vllm_config.kv_transfer_config and vllm_config.kv_transfer_config.kv_connector and
+                (vllm_config.kv_transfer_config.kv_connector == "CcConnector" or vllm_config.kv_transfer_config.kv_connector == "EmsConnector")):
+            from omni.adaptors.vllm.ems import ems_patch
 
     @classmethod
     def get_attn_backend_cls(cls, selected_backend: str, head_size: int, dtype: torch.dtype,

@@ -11,13 +11,14 @@ def patch_pangu():
         if not hasattr(self.hf_text_config, "model_type"):
             return False
         elif self.hf_text_config.model_type in \
-            ('deepseek_v2', 'deepseek_v3', 'deepseek_v32', 'deepseek_mtp', 'pangu_ultra_moe'):
+            ('deepseek_v2', 'deepseek_v3', 'deepseek_v32', 'deepseek_mtp', 'pangu_ultra_moe', 'longcat_flash'):
+
             return kv_lora_dim is not None
         elif self.hf_text_config.model_type == 'eagle':
             # if the model is an EAGLE module, check for the
             # underlying architecture
             return self.hf_text_config.model.model_type in \
-                    ('deepseek_v2', 'deepseek_v3', 'deepseek_v32', 'pangu_ultra_moe') \
+                ('deepseek_v2', 'deepseek_v3', 'deepseek_v32', 'pangu_ultra_moe', 'longcat_flash') \
                 and kv_lora_dim is not None
         return False
 
@@ -294,4 +295,8 @@ def patch_pangu():
     SpeculativeConfig.hf_config_override = hf_config_override
     SpeculativeConfig.use_eagle = use_eagle
 
+    from omni.adaptors.vllm.reasoning import register_reasoning
+    from omni.adaptors.vllm.entrypoints.openai.tool_parsers import register_tool
+    register_reasoning()
+    register_tool()
     print("++++++++++++++++++++++patch_pangu++++++++++++++++++++++++++++")
