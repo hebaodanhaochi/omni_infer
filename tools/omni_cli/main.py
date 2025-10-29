@@ -38,6 +38,7 @@ from omni_cli.omni_cfg import parse_remaining_args
 from omni_cli.omni_cfg import cfg_set_process
 from omni_cli.omni_cfg import cfg_delete_process
 from omni_cli.omni_inspect import print_node_config
+from omni_cli.omni_run import create_run_parser
 
 INFO    = "\033[92m[INFO]\033[0m"      # green
 WARNING = "\033[93m[WARNING]\033[0m"   # yellow
@@ -136,8 +137,6 @@ def execute_command(command):
     )
 
     return_code = process.wait()
-    if return_code != 0:
-        print(f"{ERROR} Deployment failed with return code {return_code}")
 
     return return_code
 
@@ -535,6 +534,7 @@ def omni_cli_start(
         start_server_cmd = f"""
 # Exec the command
 cd {_double_quotes(code_path)}/tools/scripts
+if [[ -e "/usr/local/Ascend/ascend-toolkit" ]]; then python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json; else python /workspace/omniinfer/tools/scripts/process_nz_config.py /usr/local/Ascend/latest/opp/built-in/op_impl/ai_core/tbe/config/ascend910_93/aic-ascend910_93-ops-info.json; fi 
 echo "cd {_double_quotes(code_path)}/tools/scripts" >> {log_path}/omni_cli.log
 {python_bin} {entry_py} {args_line} >> {log_path}/omni_cli.log 2>&1 &
 echo "{python_bin} {entry_py} {args_line} >> {log_path}/omni_cli.log 2>&1 &" >> {log_path}/omni_cli.log
@@ -560,6 +560,12 @@ echo "{python_bin} {entry_py} {args_line} >> {log_path}/omni_cli.log 2>&1 &" >> 
             tf.write("# Export environment variables\n")
             tf.write(export_block + "\n\n")
             tf.write(f'echo "{export_block}\n" > {log_path}/omni_cli.log\n\n')
+
+            tf.write(f'test ! -e /usr/local/Ascend/latest && mkdir -p /usr/local/Ascend/latest && ln -sf /usr/local/Ascend/ascend-toolkit/latest/* /usr/local/Ascend/latest || echo "Link already exists or target missing"')
+
+            tf.write(f'test ! -e /usr/local/Ascend/latest && mkdir -p /usr/local/Ascend/latest '
+                     f'&& ln -sf /usr/local/Ascend/ascend-toolkit/latest/* /usr/local/Ascend/latest '
+                     f'|| echo "Link already exists or target missing"')
 
             if need_start_ray:
                 tf.write(f"{ray_cmd}\n")
@@ -1038,8 +1044,8 @@ def print_node_list(inventory_path: str) -> None:
 
     children = inv.get("all", {}).get("children", {})
 
-    print(f"{'Role':<5} | {'Name':<5} | {'IP Address':<15}")
-    print("-" * 30)
+    print(f"{'Role':<5} | {'Name':<5} | {'IP Address':<15} | {'ascend_rt_visible_devices':<30}")
+    print("-" * 60)
 
     for role, role_data in children.items():
         if role not in ["C", "D", "P"]:
@@ -1049,10 +1055,11 @@ def print_node_list(inventory_path: str) -> None:
 
         for host_name, host_data in hosts.items():
             ip_address = host_data.get("ansible_host", "N/A")
+            ascend_rt_visible_devices = host_data.get("ascend_rt_visible_devices", "N/A")
 
-            print(f"{role:<5} | {host_name:<5} | {ip_address:<15}")
+            print(f"{role:<5} | {host_name:<5} | {ip_address:<15} | {ascend_rt_visible_devices:<30}")
 
-    print("-" * 30)
+    print("-" * 60)
 
 def run_docker_containers(
     inventory_path,
@@ -1188,7 +1195,10 @@ def run_docker_containers(
                 )
 
                 print(f"Executing script on host {host}:")
-                execute_command(cmd)
+                return_code = execute_command(cmd)
+                if return_code != 0:
+                    print(f"{ERROR} Deployment failed with return code {return_code}")
+                    raise Exception("Deployment failed")
             finally:
                 # Clean up temporary file
                 try:
@@ -1215,6 +1225,8 @@ def main():
     parser = argparse.ArgumentParser(description="Omni Inference Service Management")
     subparsers = parser.add_subparsers(dest="command", required=True)
     default_deploy_path = ''
+
+    create_run_parser(subparsers)
 
     # START command configuration
     start_parser = subparsers.add_parser("start", help="Start the omni services")
@@ -1284,6 +1296,8 @@ def main():
                                 default=None,
                                 help="The default value is set to current node name.")
     addnode_parser.add_argument("--docker_image_id", required=True, help="docker_image_id")
+    addnode_parser.add_argument("--ascend_rt_visible_devices", default="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15", help="ascend devices")
+    addnode_parser.add_argument("--model_name", default="deepseek", help="model name")
     addnode_parser.set_defaults(func=add_node)
 
     # RM_NODE command configuration
@@ -1353,6 +1367,9 @@ def main():
     args = parser.parse_args()
 
     if hasattr(args, 'func'):
+        if args.command == 'run':
+            args.func(args)
+            return
         if  hasattr(args, 'config_path') and args.config_path is not None:
             default_deploy_path = args.config_path
         else:
