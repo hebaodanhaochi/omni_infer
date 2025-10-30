@@ -662,12 +662,11 @@ class DecodeOmniCache(BaseOmniCache):
         ]
 
         # allocate full tensor for all layers to make it update faster
-        self.selection_kv_block_table = -torch.ones(
-                        [self.num_layers, bsz_seq * headnum, s_max_block_num],
-                        dtype=torch.int32,
-                        device=self.device,
-                    ).contiguous()
-        self.selection_kv_block_table_list = list(torch.unbind(self.selection_kv_block_table, dim=0))
+        self.selection_kv_block_table = torch.arange(
+            bsz_seq * headnum * s_max_block_num,
+            dtype=torch.int32,
+            device=self.device,
+        ).view(bsz_seq * headnum, s_max_block_num).contiguous()
 
         self.selection_kv_block_status = -torch.ones(
                         [self.num_layers, bsz_seq, 1, headnum, (topk + 1)],
@@ -677,17 +676,16 @@ class DecodeOmniCache(BaseOmniCache):
         self.selection_kv_block_status_list = list(torch.unbind(self.selection_kv_block_status, dim=0))
 
         # work buffers initialization for reordering and updating in faster behavior
-        selection_kv_block_table_buffer = torch.empty(
-                        [self.num_layers, batch_size, seq_len, s_max_block_num],
+        self.selection_kv_block_table_buffer = torch.empty(
+                        [batch_size, seq_len, s_max_block_num],
                         dtype=torch.int32,
                         device=self.device,
                     ).contiguous()
-        selection_kv_block_status_buffer = torch.empty(
+        self.selection_kv_block_status_buffer = torch.empty(
                         [self.num_layers, batch_size, seq_len, headnum, (topk + 1)],
                         dtype=torch.int32,
                         device=self.device,
                     ).contiguous()
-        self.work_buffers = [selection_kv_block_table_buffer, selection_kv_block_status_buffer]
         self.index_buffer = torch.empty(batch_size, dtype=torch.long, device=self.device)
 
         self.selection_topk_indices = torch.arange(

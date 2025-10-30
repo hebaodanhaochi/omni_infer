@@ -1123,7 +1123,7 @@ class DeepseekMLA(nn.Module):
                     kv_actual_seqlen = torch_npu.npu_gather_selection_kv_cache(
                         selection_k_rope=attn_metadata.omni_cache.selection_k_rope[self.layer_idx],
                         selection_kv_cache=attn_metadata.omni_cache.selection_kv_cache[self.layer_idx],
-                        selection_kv_block_table=attn_metadata.omni_cache.selection_kv_block_table_list[self.layer_idx],
+                        selection_kv_block_table=attn_metadata.omni_cache.selection_kv_block_table,
                         selection_kv_block_status=attn_metadata.omni_cache.selection_kv_block_status_list[self.layer_idx],
                         selection_topk_indices=topk_indices.unsqueeze(1),
                         full_k_rope=k_rope.squeeze(-2),
@@ -1147,7 +1147,7 @@ class DeepseekMLA(nn.Module):
                         sparse_indices=selection_topk_indices,
                         scale_value=self.scale,
                         sparse_block_size=1,
-                        block_table=attn_metadata.omni_cache.selection_kv_block_table_list[self.layer_idx],
+                        block_table=attn_metadata.omni_cache.selection_kv_block_table,
                         actual_seq_lengths_query=self.actual_seq_lengths[bsz].to(torch.int32),
                         actual_seq_lengths_kv=kv_actual_seqlen,
                         query_rope=q_pe,
