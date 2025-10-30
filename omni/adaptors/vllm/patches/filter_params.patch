@@ -1,0 +1,15 @@
+diff --git a/vllm/entrypoints/openai/serving_engine.py b/vllm/entrypoints/openai/serving_engine.py
+index 9832f5803..f1eba62e2 100644
+--- a/vllm/entrypoints/openai/serving_engine.py
++++ b/vllm/entrypoints/openai/serving_engine.py
+@@ -1083,6 +1083,10 @@ class OpenAIServing:
+             tools=tool_dicts,
+             documents=documents,
+         )
++        # Only True and False are allowed for "thinking" in chat_template_kwargs
++        if chat_template_kwargs is not None and "thinking" in chat_template_kwargs\
++                and chat_template_kwargs["thinking"] not in {True, False}:
++            chat_template_kwargs.pop("thinking")
+         _chat_template_kwargs.update(chat_template_kwargs or {})
+ 
+         request_prompt: Union[str, list[int]]
