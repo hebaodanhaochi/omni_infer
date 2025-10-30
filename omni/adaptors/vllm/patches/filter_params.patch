@@ -1,3 +1,20 @@
+diff --git a/vllm/entrypoints/openai/protocol.py b/vllm/entrypoints/openai/protocol.py
+index 7743ae47f..ca7fa6180 100644
+--- a/vllm/entrypoints/openai/protocol.py
++++ b/vllm/entrypoints/openai/protocol.py
+@@ -496,8 +496,10 @@ class ChatCompletionRequest(OpenAIBaseModel):
+                 guided_json_object = True
+             elif self.response_format.type == "json_schema":
+                 json_schema = self.response_format.json_schema
+-                assert json_schema is not None
+-                self.guided_json = json_schema.json_schema
++                if json_schema is not None:
++                    self.guided_json = json_schema.json_schema
++                else:
++                    self.guided_json = None
+             elif self.response_format.type == "structural_tag":
+                 structural_tag = self.response_format
+                 assert structural_tag is not None and isinstance(
 diff --git a/vllm/entrypoints/openai/serving_engine.py b/vllm/entrypoints/openai/serving_engine.py
 index 9832f5803..f1eba62e2 100644
 --- a/vllm/entrypoints/openai/serving_engine.py
