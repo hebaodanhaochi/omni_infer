@@ -87,7 +87,7 @@ def process_results(results, inventory, inv_file):
         decode_lb_sdk = args.get('decode-lb-sdk', 'pd_score_balance')
 
         # use_omni_proxy
-        use_omni_proxy = vars.get('use_omni_proxy', None)
+        use_omni_proxy = vars.get('use_omni_proxy', False)
         log_level = vars.get('env', '').get('LOG_LEVEL', 'notice')
         access_log_file = vars.get('env', '').get('ACCESS_LOG_FILE', '/tmp/nginx_access.log')
         core_num = vars.get('env', '').get('CORE_NUM', 4)
@@ -112,7 +112,7 @@ def process_results(results, inventory, inv_file):
         args: Dict[str, Any] = vars.get("args", {}) or {}
         decode_max_num_seqs = args.get('extra-args', {}).get('max-num-seqs', decode_max_num_seqs)
 
-    if use_omni_proxy is not None:
+    if use_omni_proxy:
         with tempfile.NamedTemporaryFile(
                 "w", delete=False,
                 dir="./",
