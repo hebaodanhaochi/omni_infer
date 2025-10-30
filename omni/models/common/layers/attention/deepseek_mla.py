@@ -705,50 +705,6 @@ class DeepseekMLA(nn.Module):
             topk_indices, topk_indices2, k_indexer = self.indexer(hidden_states, qr, attn_metadata,
                                                                   kv_cache=kv_cache, is_prefill=True)
 
-        # TODO: apc adaptation
-        # if attn_metadata is not None:
-        #     # ram_cache = attn_metadata.ram_cache
-        #     # assert ram_cache is not None
-        #     # assert isinstance(ram_cache, torch.Tensor), f"ram_cache should be Tensor, but got {type(ram_cache)}."
-        #     # assert ram_cache.device == torch.device('cpu'), f"ram_cache should be on CPU, but got {ram_cache.device}."
-        #     assert len(kv_a.shape) == 2 and kv_a.shape[1] == 512, f"{kv_a.shape=}"
-        #     assert k_pe.shape == (kv_a.shape[0], 1, 64), f"{k_pe.shape=}"
-        #     # kv_states = torch.cat([kv_a.unsqueeze(1), k_pe], dim=-1)
-        #     # kv_head_size = current_kv.shape[-1]
-        #     # kv_tp_size = kv_head_size // self.tp_world_size  # for TP16, it's 36; for TP32, it's 18
-        #     # cpu_slot_mapping = attn_metadata.slot_mapping.cpu()
-
-        #     # block_size = ram_cache.shape[1]
-        #     # # consider padding in slot mapping
-        #     # ram_cache[cpu_slot_mapping//block_size, cpu_slot_mapping%block_size, self.layer_idx, self.tp_local_rank]=current_kv[..., self.tp_rank*kv_tp_size:(self.tp_rank+1)*kv_tp_size].cpu()
-        #     # attn_metadata.omni_cache.synchronize_d2h(kv_a.unsqueeze(1), k_pe, attn_metadata.slot_mapping, kv_event)
-        #     if model_extra_config.operator_opt_config.use_omni_cache and \
-        #         attn_metadata.prefill.prefix_meta is not None:
-        #         # attn_metadata.omni_cache.synchronize_h2d(
-        #         #     prefix_meta=attn_metadata.prefill.prefix_meta,
-        #         #     layer_idx=self.layer_idx,
-        #         # )
-        #         prefix_buffer = attn_metadata.omni_cache.prefix_buffer_npu
-        #         dst_slots = attn_metadata.prefill.prefix_meta.query_slots
-        #         num_actual_tokens = attn_metadata.prefill.prefix_meta.num_actual_tokens
-        #         prefix_buffer[dst_slots, :, :512] = kv_a.unsqueeze(1)[:num_actual_tokens]
-        #         prefix_buffer[dst_slots, :, 512:576] = k_pe[:num_actual_tokens]
-        #         # TODO: check if topk_indices is the kv_indexer...
-        #         prefix_buffer[dst_slots, :, 576:704] = .....
-        if model_extra_config.operator_opt_config.use_omni_cache and attn_metadata is not None:
-            #kv_states = torch.cat([kv_a, k_pe, k_indexer], dim=-1)
-            kv_states = [kv_a, k_pe, k_indexer]
-            kv_event.record(main_stream)
-            attn_metadata.omni_cache.synchronize_d2h(
-                kv_states,
-                self.layer_idx,
-                kv_event
-            )
-            attn_metadata.omni_cache.synchronize_h2d(
-                prefix_meta=attn_metadata.prefill.prefix_meta,
-                layer_idx=self.layer_idx + 1,
-            )
-
         query_states = (q_nope, q_pe)
         if model_extra_config.parall_config.attn_sp_size > 1:
             q_nope, q_nope_2 = torch.split(q_nope, q_nope.size(0) // 2, dim=0)
@@ -766,6 +722,21 @@ class DeepseekMLA(nn.Module):
             )
             attn_output = torch.cat([attn_output, attn_output_2], dim=0)
         output = self.mla_epilog(q, attn_output)
+
+        if model_extra_config.operator_opt_config.use_omni_cache and attn_metadata is not None:
+            #kv_states = torch.cat([kv_a, k_pe, k_indexer], dim=-1)
+            kv_states = [kv_a, k_pe, k_indexer]
+            kv_event.record(main_stream)
+            attn_metadata.omni_cache.synchronize_d2h(
+                kv_states,
+                self.layer_idx,
+                kv_event
+            )
+            attn_metadata.omni_cache.synchronize_h2d(
+                prefix_meta=attn_metadata.prefill.prefix_meta,
+                layer_idx=self.layer_idx + 1,
+            )
+
         return output
 
     def _forward_prefill(
