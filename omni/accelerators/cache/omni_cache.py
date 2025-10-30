@@ -8,6 +8,7 @@ import numpy as np
 import torch
 import torch_npu
 from vllm.distributed.parallel_state import get_tp_group, get_dp_group, get_world_group
+from vllm.distributed import tensor_model_parallel_all_gather
 from vllm.config import VllmConfig
 from vllm.logger import init_logger
 from vllm.utils import cdiv
@@ -410,6 +411,66 @@ class PrefillOmniCache(BaseOmniCache):
             raise RuntimeError(f"Slot mapping shape mismatch! {slot_mapping.shape=}, {orig_shape=}.")
         return self.volatile_table, slot_mapping
 
+    def get_current_rank_host_data(self, layer_idx, prefix_meta):
+        # flatten
+        block_ids = []
+        for block_ranges in prefix_meta.consecutive_blocks:
+            for start_block_id, end_block_id in block_ranges:
+                block_ids.extend(range(start_block_id, end_block_id))
+
+        num_heads_per_node = len(block_ids) * self.node_block_size
+        num_heads_per_rank = num_heads_per_node // NUM_DIE_PER_MACH
+
+        # Get block_ids of current rank
+        current_rank_block_ids_start_idx = self.tp_local_rank * num_heads_per_rank // self.node_block_size
+        current_rank_block_ids_end_idx = (self.tp_local_rank + 1) * num_heads_per_rank // self.node_block_size
+        block_ids_of_this_rank = block_ids[current_rank_block_ids_start_idx:current_rank_block_ids_end_idx + 1]
+
+        offset_in_block = self.tp_local_rank * num_heads_per_rank % self.node_block_size
+        block_id = block_ids_of_this_rank[0]
+        head_offset = block_id * self.node_block_size + offset_in_block
+
+        ## Dram.contiguous()
+        remain_heads = num_heads_per_rank
+        num_copyed_heads = min(remain_heads, self.node_block_size - offset_in_block)
+        remain_heads -= num_copyed_heads
+
+        kvi_tensors = []
+        host_data = []
+        for i, tensor in enumerate(self.host_cache.kvi_tensors):
+            host_data.append([])
+            kvi_tensors.append(tensor.view(self.num_layers, -1, tensor.shape[-1]))
+        
+        for index, block_id in enumerate(block_ids_of_this_rank[:-1]):
+            if block_ids_of_this_rank[index+1] == block_id + 1:
+                num_copying_heads = min(remain_heads, self.node_block_size)
+                num_copyed_heads += num_copying_heads
+                remain_heads -= num_copying_heads
+            else:
+                for idx, tensor in enumerate(kvi_tensors):
+                    host_data[idx].append(tensor[layer_idx, head_offset:head_offset+num_copyed_heads])
+
+                block_id = block_ids_of_this_rank[index+1]
+                head_offset = block_id * self.node_block_size
+                num_copyed_heads = min(remain_heads, self.node_block_size)
+                remain_heads -= num_copyed_heads
+        
+        for idx, tensor in enumerate(kvi_tensors):
+            host_data[idx].append(tensor[layer_idx, head_offset:head_offset+num_copyed_heads])
+            host_data[idx] = torch.concat(host_data[idx])
+        
+        host_data = torch.concat(host_data, dim=-1)
+
+        return host_data
+    
+    def update_device_cache(self, prefix_meta, global_device_data):
+        src_start = 0
+        for req_id, block_ranges in enumerate(prefix_meta.consecutive_blocks):
+            dst_start = req_id * self.volatile_table.shape[1] + 1
+            num_blocks = sum([end_block_id - start_block_id for start_block_id, end_block_id in block_ranges])
+            for i, tensor in enumerate(self.host_cache.kvi_tensors):
+                self.device_cache[i][dst_start:dst_start+num_blocks] = global_device_data[i][src_start: src_start + num_blocks]
+            src_start += num_blocks
     def synchronize_h2d(
         self,
         prefix_meta: "PrefixCopyMeta",
@@ -421,18 +482,34 @@ class PrefillOmniCache(BaseOmniCache):
         """
         if prefix_meta is None or layer_idx >= self.num_layers:
             return
-        # device = self.prefix_buffer_npu.device
-        copy_start = 0
+
         with torch.npu.stream(self.h2d_stream):
-            # kv_states = torch.cat([key_states, value_states], dim=-1)
-            for i, (block_ranges, q_len) in enumerate(zip(prefix_meta.consecutive_blocks, prefix_meta.query_lens)):
-                for start_block, end_block in block_ranges:
-                    copy_len = (end_block - start_block) * self.block_size
-                    cpy_dst = self.prefix_buffer_npu[copy_start:copy_start+copy_len]
-                    cpy_src = self.host_cache[start_block:end_block, layer_idx].pin_memory()
-                    cpy_dst.copy_(cpy_src.view_as(cpy_dst), non_blocking=True)
-                    copy_start += copy_len
-                copy_start += q_len
+            # Step0: get the contiguous host data
+            host_data = self.get_current_rank_host_data(layer_idx, prefix_meta)
+
+            # Step1: to_device -> [num_blocks*block_size//nn_nodes//NUM_DIE_PER_MACH * headsize]
+            device_data = host_data.to(device=self.device)
+
+            # Step2: All Gather -> [tp_world_size, num_blocks*block_size//nn_nodes//NUM_DIE_PER_MACH * headsize]
+            global_device_data = tensor_model_parallel_all_gather(device_data, dim=0)
+
+            # Step3: -> [nn_nodes, num_blocks, node_block_size, headsize]
+            global_device_data = global_device_data.view(self.tp_nnodes, -1, self.node_block_size, self.head_size)
+
+            # Step4: tranpose -> [num_blocks, nn_nodes, node_block_size, headsize]
+            global_device_data = global_device_data.permute(1, 0, 2, 3) # is_contiguous: False
+
+            # Step5: contiguous() --> [num_blocks*block_size, headsize]
+            device_kvi_tensor = []
+            start_index = 0
+            for i, tensor in enumerate(self.host_cache.kvi_tensors):
+                length = tensor.shape[-1]
+                device_kvi_tensor.append(global_device_data[..., start_index : start_index + length].contiguous().view(-1, self.block_size, 1, length))
+                start_index += length
+            
+            #  Step6: Device To Device Copy
+            self.update_device_cache(prefix_meta, device_kvi_tensor)
+
             self.h2d_event.record(self.h2d_stream)
 
     def _copy_tensor_to_buffer(self, src_tensor, buffer_idx):
