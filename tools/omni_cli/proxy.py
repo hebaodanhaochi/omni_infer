@@ -97,7 +97,11 @@ def process_results(results, inventory, inv_file):
         omni_proxy_max_batch_num_token = vars.get('env', '').get('OMNI_PROXY_MAX_BATCH_NUM_TOKEN', 100000)
         omni_proxy_prefill_max_num_seqs = vars.get('env', '').get('OMNI_PROXY_PREFILL_MAX_NUM_SEQS', 32)
         omni_proxy_decode_max_num_seqs = vars.get('env', '').get('OMNI_PROXY_DECODE_MAX_NUM_SEQS', 48)
+        stream_ops = vars.get('env', '').get('STREAM_OPS', 'off')
+        omni_proxy_schedule_algo = vars.get('env', '').get('OMNI_PROXY_SCHEDULE_ALGO', 'default')
+        omni_proxy_prefill_starvation_timeout = vars.get('env', '').get('OMNI_PROXY_PREFILL_STARVATION_TIMEOUT', 400)
         export_block = _build_export_block(vars.get('env', ''))
+
     prefill_max_num_seqs = 16
     decode_max_num_seqs = 32
     for _, vars in inventory['all']['children']['P']['hosts'].items():
@@ -130,6 +134,9 @@ def process_results(results, inventory, inv_file):
               --access-log-file {access_log_file} \\\n\
               --core-num {core_num} \\\n\
               --start-core-index {start_core_index} \\\n\
+              --stream-ops {stream_ops} \\\n\
+              --omni-proxy-schedule-algo {omni_proxy_schedule_algo} \\\n\
+              --omni-proxy-prefill-starvation-timeout {omni_proxy_prefill_starvation_timeout} \\\n\
               --omni-proxy-pd-policy {omni_proxy_pd_policy} \\\n\
               --omni-proxy-model-path {model_path} \\\n\
               --omni-proxy-max-batch-num-token {omni_proxy_max_batch_num_token} \\\n\
