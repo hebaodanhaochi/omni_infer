@@ -653,8 +653,6 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                             omni_cache, reshaped_table_view, req_ids_record, req_ids_update
                         )
 
-                        omni_cache.selection_kv_block_status[...] = -1
-
                     omni_cache.req_ids_record = req_ids_update.copy()
                     time1 = time.perf_counter()
                     if req_ids_record != req_ids_update:
