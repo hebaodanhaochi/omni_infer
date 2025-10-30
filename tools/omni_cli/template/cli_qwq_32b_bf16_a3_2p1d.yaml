@@ -41,7 +41,10 @@ all:
               max-num-seqs: 12
               max-num-batched-tokens: 61440
               no-enable-prefix-caching: ''
-              speculative-config: '{"method":"eagle","num_speculative_tokens":1,"model":"/data/log/qwq-32b-eagle"}'   
+              speculative-config:
+                method: eagle
+                num_speculative_tokens: '1'
+                model: /tmp/qwq-32b-eagle   
             gpu-util: '0.8'
             kv-transfer-config:
               engine_id: 0
@@ -174,7 +177,10 @@ all:
               max-num-batched-tokens: 61440
               max-num-seqs: 12
               no-enable-prefix-caching: ''
-              speculative-config: '{"method":"eagle","num_speculative_tokens":1,"model":"/data/log/qwq-32b-eagle"}'   
+              speculative-config:
+                method: eagle
+                num_speculative_tokens: '1'
+                model: /tmp/qwq-32b-eagle   
             gpu-util: '0.65'
             kv-transfer-config:
               engine_id: 0
@@ -303,7 +309,10 @@ all:
               max-num-batched-tokens: 61440
               max-num-seqs: 12
               no-enable-prefix-caching: ''
-              speculative-config: '{"method":"eagle","num_speculative_tokens":1,"model":"/data/log/qwq-32b-eagle"}'
+              speculative-config:
+                method: eagle
+                num_speculative_tokens: '1'
+                model: /tmp/qwq-32b-eagle   
             gpu-util: '0.65'
             kv-transfer-config:
               engine_id: 1
