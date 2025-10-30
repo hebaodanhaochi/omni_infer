@@ -187,6 +187,8 @@ class LLMDataDistManager:
 
         # dense model.
         flatten_kv_caches = maybe_merge_kv_caches(flatten_kv_caches)
+        # spec model.
+        flatten_kv_caches = maybe_split_kv_caches_for_spec_layers(flatten_kv_caches)
 
         if self.data_dist_config.is_prefill:
             self._register_caches_prefill(flatten_kv_caches)
@@ -453,4 +455,22 @@ def maybe_merge_kv_caches(flatten_kv_caches):
         return merged_kv_caches
     return flatten_kv_caches
 
+def maybe_split_kv_caches_for_spec_layers(flatten_kv_caches):
+    flatten_kv_caches_split = []
+    need_split = False
+    for caches in flatten_kv_caches:
+        shape_dict = {}
+        for cache in caches:
+            if str(cache.shape) not in shape_dict:
+                shape_dict[str(cache.shape)] = []
+            shape_dict[str(cache.shape)].append(cache)
+        
+        flatten_kv_caches_split.extend(shape_dict.values())
+        if len(shape_dict) > 1 or need_split: 
+            need_split = True
+        
+    if not need_split:
+        return flatten_kv_caches
+    else:
+        return flatten_kv_caches_split
 RankLinkInfo = namedtuple("RankLinkInfo", ["comm_name", "comm_id", "cluster_rank_info"])

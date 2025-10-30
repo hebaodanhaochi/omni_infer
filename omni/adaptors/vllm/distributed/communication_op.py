@@ -19,7 +19,7 @@ from omni.adaptors.vllm.distributed.parallel_state import (
     get_mlp_tp_group,
     GroupCoordinator,
 )
-from omni.models.common.config.model_config import model_extra_config
+from omni.models.config_loader.loader import model_extra_config
 
 
 def expert_parallel_all_reduce(input_: torch.Tensor) -> torch.Tensor:
