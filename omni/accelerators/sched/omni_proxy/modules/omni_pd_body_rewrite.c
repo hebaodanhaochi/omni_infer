@@ -1,17 +1,31 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
+
+#include <omni_pd_body_rewrite.h>
+#include <jsmn.h>
 #define INPUT_ID_PREFIX_LEN  32
 #define INT64_MAX_STR_LEN   22
 #define TOKEN_SEP_LEN  2
-#include <omni_pd_body_rewrite.h>
-#include <jsmn.h>
-
 static char *prefill_response_json_keys[] = {
     "kv_transfer_params",
 };
 
 static unsigned int prefill_response_json_keys_len = sizeof(prefill_response_json_keys) / sizeof(char *);
 
+// master 分支里的 stream 相关常量
+static const ngx_str_t stream_options_content_str =
+    ngx_string("\"stream_options\":{\"include_usage\":true,\"continuous_usage_stats\":true}");
+static const ngx_str_t stream_all_content_str =
+    ngx_string("\"stream\":true,\"stream_options\":{\"include_usage\":true,\"continuous_usage_stats\":true}");
+// Helper to copy a substring from JSON based on token
+void json_token_tostr(const char *json, const jsmntok_t *t, char *buf, size_t buflen)
+{
+    size_t len = t->end - t->start;
+    if (len >= buflen)
+        len = buflen - 1;
+    strncpy(buf, json + t->start, len);
+    buf[len] = '\0';
+}
 // Helper: Find the index of a key in a JSMN token array
 int find_jsmn_key(ngx_http_request_t *r, const char *json, jsmntok_t *tokens, int tokens_size, const char *key)
 {
@@ -27,6 +41,7 @@ int find_jsmn_key(ngx_http_request_t *r, const char *json, jsmntok_t *tokens, in
     }
     return -1;
 }
+
 static void trim_trailing_right_brace(ngx_buf_t *b)
 {
     if (b == NULL || b->pos == NULL || b->last == NULL || b->last <= b->pos)
@@ -44,6 +59,7 @@ static void trim_trailing_right_brace(ngx_buf_t *b)
         p--;
     }
 }
+
 void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_context_t *ctx)
 {
     // Parse prefill_response_body
@@ -130,6 +146,7 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
             continue;
         }
 
+        // 回退到前一个 '}' 之前，方便拼接 ,"<key>":<val>}
         while (b->last > b->pos)
         {
             if (b->last[0] == '}')
@@ -184,16 +201,192 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
             ngx_http_finalize_request(r, NGX_ERROR);
             return;
         }
+        // 之前的 buf 不再是末尾
+        chain->buf->last_buf = 0;
+        chain->buf->last_in_chain = 0;
+
         chain_new->buf = b_new;
+        chain_new->next = NULL;
         chain->next = chain_new;
 
         chain = chain_new;
         b = b_new;
     }
+
+    /*
+     * 先保留 master 的逻辑：按需追加 stream/stream_options
+     * 解析原始 body，判断是否需要加 stream 或 stream_options
+     */
+    jsmntok_t *origin_tokens = ctx->origin_body_tokens;
+    int origin_token_size = ctx->origin_body_tokens_size;
+
+    if (origin_tokens == NULL || origin_token_size <= 0)
+    {
+        // 这里单独开一个 tokens_size，避免和上面 prefill 的 tokens_size 混用
+        int otok_cap = 256;
+        origin_tokens = ngx_palloc(r->pool, otok_cap * sizeof(jsmntok_t));
+        if (origin_tokens == NULL)
+        {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "gen decode json: palloc origin jsmntok_t");
+            ngx_http_finalize_request(r, NGX_ERROR);
+            return;
+        }
+
+        jsmn_init(&parser);
+        origin_token_size = jsmn_parse(
+            &parser, (char *)(ctx->origin_body_data), ctx->origin_body_data_size, origin_tokens, otok_cap);
+        ctx->origin_body_tokens = origin_tokens;
+        ctx->origin_body_tokens_size = origin_token_size;
+    }
+
+    int need_add_stream_option = 0;
+    char *stream_str = "stream";
+    char *stream_opt_str = "stream_options";
+    int stream_idx = -1;
+    int stream_is_true = 0;
+
+    if (origin_tokens != NULL && origin_token_size > 0)
+    {
+        stream_idx = find_jsmn_key(
+            r, (char *)(ctx->origin_body_data), origin_tokens, origin_token_size, stream_str);
+        if (stream_idx != -1)
+        {
+            int stream_val_idx = stream_idx + 1;
+            if (origin_tokens[stream_val_idx].type == JSMN_PRIMITIVE &&
+                strncmp(ctx->origin_body_data + origin_tokens[stream_val_idx].start, "true", 4) == 0)
+            {
+                stream_is_true = 1;
+            }
+        }
+    }
+
+    int include_usage_true = 0;
+    int continuous_usage_true = 0;
+
+    if (stream_is_true)
+    {
+        need_add_stream_option = 0; // 先假设不需要
+        int stream_option_idx = find_jsmn_key(
+            r, (char *)(ctx->origin_body_data), origin_tokens, origin_token_size, stream_opt_str);
+        include_usage_true = 0;
+        continuous_usage_true = 0;
+
+        if (stream_option_idx != -1)
+        {
+            int stream_option_val_idx = stream_option_idx + 1;
+            if (origin_tokens[stream_option_val_idx].type == JSMN_OBJECT)
+            {
+                for (int i = 0; i < origin_tokens[stream_option_val_idx].size; ++i)
+                {
+                    int key_token_idx = stream_option_val_idx + 1 + 2 * i;
+                    char keybuf[32];
+                    json_token_tostr((char *)(ctx->origin_body_data), &origin_tokens[key_token_idx], keybuf, sizeof(keybuf));
+                    int val_token_idx = key_token_idx + 1;
+                    if (strcmp(keybuf, "include_usage") == 0)
+                    {
+                        if (origin_tokens[val_token_idx].type == JSMN_PRIMITIVE &&
+                            strncmp(ctx->origin_body_data + origin_tokens[val_token_idx].start, "true", 4) == 0)
+                        {
+                            include_usage_true = 1;
+                        }
+                    }
+                    if (strcmp(keybuf, "continuous_usage_stats") == 0)
+                    {
+                        if (origin_tokens[val_token_idx].type == JSMN_PRIMITIVE &&
+                            strncmp(ctx->origin_body_data + origin_tokens[val_token_idx].start, "true", 4) == 0)
+                        {
+                            continuous_usage_true = 1;
+                        }
+                    }
+                }
+            }
+        }
+        // stream 为 true 但 options 不齐，才需要补
+        if (!(include_usage_true && continuous_usage_true))
+        {
+            need_add_stream_option = 1;
+        }
+    }
+    else
+    {
+        // 没有 stream:true，则一起补上 "stream":true 和 stream_options
+        need_add_stream_option = 1;
+    }
+
+    if (need_add_stream_option)
+    {
+        // 去掉上一个 buf 尾部的 '}'，准备拼接
+        while (b->last > b->pos)
+        {
+            if (b->last[-1] == '}')
+            {
+                b->last -= 1;
+                break;
+            }
+            b->last -= 1;
+        }
+
+        size_t content_len;
+        u_char *content_data_to_copy;
+
+        if (stream_is_true)
+        {
+            content_len = stream_options_content_str.len;
+            content_data_to_copy = stream_options_content_str.data;
+        }
+        else
+        {
+            content_len = stream_all_content_str.len;
+            content_data_to_copy = stream_all_content_str.data;
+        }
+
+        b_new = ngx_create_temp_buf(r->pool, content_len + 3);
+        if (b_new == NULL)
+        {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "ngx_create_temp_buf: failed! ");
+            ngx_http_finalize_request(r, NGX_ERROR);
+            return;
+        }
+
+        int pos = 0;
+        b_new->pos[pos++] = ',';
+        ngx_memcpy(b_new->pos + pos, content_data_to_copy, content_len);
+        pos += content_len;
+        b_new->pos[pos++] = '}';
+        b_new->pos[pos] = '\0';
+        b_new->last = b_new->pos + pos;
+        b_new->memory = 1;
+
+        chain_new = ngx_alloc_chain_link(r->pool);
+        if (chain_new == NULL)
+        {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0, "ngx_alloc_chain_link: failed! ");
+            ngx_http_finalize_request(r, NGX_ERROR);
+            return;
+        }
+
+        // 之前的 buf 不再是末尾
+        chain->buf->last_buf = 0;
+        chain->buf->last_in_chain = 0;
+        b_new->last_buf = 1;
+        b_new->last_in_chain = 1;
+
+        chain_new->buf = b_new;
+        chain_new->next = NULL;
+        chain->next = chain_new;
+        chain = chain_new;
+        b = b_new;
+    }
+
+    /*
+     * 再保留 inputid 分支的逻辑：继续追加 "input_ids":[...]
+     * 注意顺序：stream/stream_options 已补，则再补 input_ids
+     */
     if (ctx->req &&
         ctx->req->tokenizer_req.input_ids &&
         ctx->req->tokenizer_req.input_ids_len > 0)
     {
+        // 去掉上一个 buf 尾部的 ‘}’，准备继续追加
         while (b->last > b->pos) {
             if (b->last[-1] == '}') {
                 b->last -= 1;
@@ -251,12 +444,18 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
             ngx_http_finalize_request(r, NGX_ERROR);
             return;
         }
+
+        chain->buf->last_buf = 0;
+        chain->buf->last_in_chain = 0;
+
         chain_new->buf = b_new;
+        chain_new->next = NULL;
         chain->next = chain_new;
 
         chain = chain_new;
         b = b_new;
     }
+
     b->last_buf = 1;
     b->last_in_chain = 1;
     chain->next = NULL;
@@ -288,24 +487,6 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
         total_len += ngx_buf_size(cl->buf);
     }
 
-    // #if (NGX_DEBUG)
-    char *json_str = ngx_pcalloc(r->pool, total_len + 1);
-    int cur_pos = 0;
-    for (ngx_chain_t *cl = r->request_body->bufs; cl; cl = cl->next)
-    {
-        ngx_memcpy(json_str + cur_pos, cl->buf->pos, ngx_buf_size(cl->buf));
-        cur_pos += ngx_buf_size(cl->buf);
-    }
-
-    // ngx_log_error(NGX_LOG_INFO,
-    //               r->connection->log,
-    //               0,
-    //               "gen decode request: body for subrequest: %d %s",
-    //               total_len,
-    //               json_str);
-    // #endif
-
-    // Set content length in header
     r->headers_in.content_length_n = total_len;
     if (r->headers_in.content_length)
     {
@@ -317,15 +498,6 @@ void omni_proxy_prepare_decode_request_body(ngx_http_request_t *r, omni_req_cont
     return;
 }
 
-// Helper to copy a substring from JSON based on token
-void json_token_tostr(const char *json, const jsmntok_t *t, char *buf, size_t buflen)
-{
-    size_t len = t->end - t->start;
-    if (len >= buflen)
-        len = buflen - 1;
-    strncpy(buf, json + t->start, len);
-    buf[len] = '\0';
-}
 
 // Info for all modifications, in the order they appear in the JSON
 typedef enum
@@ -334,6 +506,7 @@ typedef enum
     R_STREAM,
     R_STREAM_OPTIONS
 } region_type_t;
+
 typedef struct
 {
     region_type_t type;
@@ -437,6 +610,7 @@ void gen_prefill_json_str_jsmn(
             }
         }
     }
+
     // Estimate additional capacity for "input_ids": array
     omni_req_t *req = ctx->req;
     size_t ids_count = 0;
