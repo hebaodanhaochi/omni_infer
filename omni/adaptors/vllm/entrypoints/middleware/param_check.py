@@ -279,6 +279,8 @@ class ValidateSamplingParams(BaseHTTPMiddleware):
             
             for param_name in unsupported_param:
                 json_load.pop(param_name)
+            if os.environ.get("ROLE", "") == "prefill":
+                json_load["max_tokens"] = 1
             request._body = json.dumps(json_load).encode("utf-8")
 
         if request.method == "GET" and request.url.path == "/v1/models":
