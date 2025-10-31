@@ -117,6 +117,8 @@ class KVCacheMemoryPool:
         
         # Map hugepage shared memory using mmap
         self._map_hugepage_memory(hugepage_path, mmap_size, rank)
+
+        self.ascend_acl_stream = AscendACLStream()
         
         print(f"KV Cache Pool: {self.num_blocks} blocks, {self.block_size_bytes} bytes/block")
     
@@ -212,77 +214,115 @@ class KVCacheMemoryPool:
 
         return block_tensors
 
-    def batch_layer_copy_to_npu(self, block_ids: List[int], npu_blocks, layer_num: int, device_id: int):
+    def batch_layer_copy_to_npu(self,
+                                block_ids: List[int],
+                                npu_blocks,
+                                layer_num: int,
+                                device_id: int):
         """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
         start_time = time.time()
         cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
 
-        if dump_data:
-            dump_dir = f"/data/szh/debug_omni_cache/dump_kv_states_d"
-            os.makedirs(dump_dir, exist_ok=True)
-
-            for i, cpu_block in enumerate(cpu_blocks):
-                torch.save(cpu_blocks, os.path.join(dump_dir, f"cpu_blocks_blockID-{block_ids[i]}.pt"))
-
         num_blocks = len(cpu_blocks)
-        batch_count = num_blocks * layer_num
-
-        device_mem = (ctypes.c_void_p * batch_count)()
-        device_max = (ctypes.c_size_t * batch_count)()
-        host_mem = (ctypes.c_void_p * batch_count)()
-        host_sizes = (ctypes.c_size_t * batch_count)()
-        fails = (ctypes.c_size_t * 1)()
-
-        attrs = (aclrtMemcpyBatchAttr * 1)()
-        attrsIndex = (ctypes.c_size_t * 1)()
-
         layers = len(npu_blocks[0])
-        print(f"Layers count: {layers}")
+        batch_count = num_blocks * layers
 
-        offset = 0
         for block_idx, (cpu_block, npu_block) in enumerate(zip(cpu_blocks, npu_blocks)):
             for layer_idx in range(layers):
                 cpu_tensor = cpu_block[0][layer_idx].unsqueeze(-2)
                 npu_tensor = npu_block[layer_idx][0]
 
-                device_mem[offset] = ctypes.c_void_p(npu_tensor.data_ptr())
-                device_max[offset] = self.layer_sizes[2] * self.element_size
+                device_mem = ctypes.c_void_p(npu_tensor.data_ptr())
+                device_max = self.layer_sizes[2] * self.element_size
 
-                host_mem[offset] = ctypes.c_void_p(cpu_tensor.data_ptr())
-                host_sizes[offset] = self.layer_sizes[2] * self.element_size
+                host_mem = ctypes.c_void_p(cpu_tensor.data_ptr())
+                host_sizes = self.layer_sizes[2] * self.element_size
 
-                offset += 1
-
-        fails[0] = ctypes.c_size_t(-1).value
-
-        attrs[0].dstLoc.id = device_id
-        attrs[0].dstLoc.type = ACL_MEM_LOCATION_TYPE_DEVICE
-        attrs[0].srcLoc.id = 0
-        attrs[0].srcLoc.type = ACL_MEM_LOCATION_TYPE_HOST
-        attrsIndex[0] = 0
-
-        rc = aclrtMemcpyBatch(
-            device_mem,
-            device_max,
-            host_mem,
-            host_sizes,
-            batch_count,
-            attrs,
-            attrsIndex,
-            1,
-            fails
-        )
-
-        if rc != 0:
-            raise ValueError(f"Batch copy failed with return code {rc}")
+                self.ascend_cl_stream.memcpy_async(
+                    device_mem,
+                    device_max,
+                    host_mem,
+                    host_sizes,
+                    ACL_MEMCPY_HOST_TO_DEVICE
+                )
+        self.ascend_cl_stream.sync()
 
         duration = time.time() - start_time
-        mb_copied = (self.block_size_bytes * num_blocks) >> 20
-        logger.warning(f"Batch {batch_count} copy {mb_copied} MB took {duration * 1000:.2f} ms")
+        mb_copied = (self.block_size_bytes * len(block_ids)) >> 20
+        logger.warning(f"**** AclMemoryCopyAsync copy {mb_copied} MB took {duration * 1000:.2f} ms")
+
+    '''Switched to aclMemcpyAsync, this code is kept for backup only'''
+    # def batch_layer_copy_to_npu(self, block_ids: List[int], npu_blocks, layer_num: int, device_id: int):
+    #     """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
+    #     start_time = time.time()
+    #     cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
+
+    #     if dump_data:
+    #         dump_dir = f"/data/szh/debug_omni_cache/dump_kv_states_d"
+    #         os.makedirs(dump_dir, exist_ok=True)
+
+    #         for i, cpu_block in enumerate(cpu_blocks):
+    #             torch.save(cpu_blocks, os.path.join(dump_dir, f"cpu_blocks_blockID-{block_ids[i]}.pt"))
+
+    #     num_blocks = len(cpu_blocks)
+    #     batch_count = num_blocks * layer_num
+
+    #     device_mem = (ctypes.c_void_p * batch_count)()
+    #     device_max = (ctypes.c_size_t * batch_count)()
+    #     host_mem = (ctypes.c_void_p * batch_count)()
+    #     host_sizes = (ctypes.c_size_t * batch_count)()
+    #     fails = (ctypes.c_size_t * 1)()
+
+    #     attrs = (aclrtMemcpyBatchAttr * 1)()
+    #     attrsIndex = (ctypes.c_size_t * 1)()
+
+    #     layers = len(npu_blocks[0])
+    #     print(f"Layers count: {layers}")
+
+    #     offset = 0
+    #     for block_idx, (cpu_block, npu_block) in enumerate(zip(cpu_blocks, npu_blocks)):
+    #         for layer_idx in range(layers):
+    #             cpu_tensor = cpu_block[0][layer_idx].unsqueeze(-2)
+    #             npu_tensor = npu_block[layer_idx][0]
+
+    #             device_mem[offset] = ctypes.c_void_p(npu_tensor.data_ptr())
+    #             device_max[offset] = self.layer_sizes[2] * self.element_size
+
+    #             host_mem[offset] = ctypes.c_void_p(cpu_tensor.data_ptr())
+    #             host_sizes[offset] = self.layer_sizes[2] * self.element_size
+
+    #             offset += 1
+
+    #     fails[0] = ctypes.c_size_t(-1).value
+
+    #     attrs[0].dstLoc.id = device_id
+    #     attrs[0].dstLoc.type = ACL_MEM_LOCATION_TYPE_DEVICE
+    #     attrs[0].srcLoc.id = 0
+    #     attrs[0].srcLoc.type = ACL_MEM_LOCATION_TYPE_HOST
+    #     attrsIndex[0] = 0
+
+    #     rc = aclrtMemcpyBatch(
+    #         device_mem,
+    #         device_max,
+    #         host_mem,
+    #         host_sizes,
+    #         batch_count,
+    #         attrs,
+    #         attrsIndex,
+    #         1,
+    #         fails
+    #     )
+
+    #     if rc != 0:
+    #         raise ValueError(f"Batch copy failed with return code {rc}")
+
+    #     duration = time.time() - start_time
+    #     mb_copied = (self.block_size_bytes * num_blocks) >> 20
+    #     logger.warning(f"Batch {batch_count} copy {mb_copied} MB took {duration * 1000:.2f} ms")
 
     
-        duration = time.time() - start_time
-        logger.warning(f"Batch {batch_count} copy {(self.block_size_bytes * len(block_ids)) >> 20} MB takes {duration * 1000}ms")
+    #     duration = time.time() - start_time
+    #     logger.warning(f"Batch {batch_count} copy {(self.block_size_bytes * len(block_ids)) >> 20} MB takes {duration * 1000}ms")
     
     def set_block(self, block_idx: int, tensors: List[torch.Tensor]) -> None:
         """Set key, value, metadata tensors for the specified block index."""

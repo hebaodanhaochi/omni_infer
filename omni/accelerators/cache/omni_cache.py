@@ -744,13 +744,14 @@ class DecodeOmniCache(BaseOmniCache):
                         )
                     )
             npu_blocks.append(layers)
-        for idx_blc in range((len(local_block_ids[1]) + 10 - 1) // 10):
-            if (idx_blc + 1) * 10 > len(local_block_ids[1]):
-                end_idx = len(local_block_ids[1])
-            else:
-                end_idx = (idx_blc + 1) * 10
-            self.host_cache.batch_layer_copy_to_npu(local_block_ids[1][idx_blc*10:end_idx],
-                                                    npu_blocks[idx_blc*10:end_idx], len(layers), device_id)
+        self.host_cache.batch_layer_copy_to_npu(local_block_ids[1], npu_blocks, len(layers), device_id)
+        # for idx_blc in range((len(local_block_ids[1]) + 10 - 1) // 10):
+        #     if (idx_blc + 1) * 10 > len(local_block_ids[1]):
+        #         end_idx = len(local_block_ids[1])
+        #     else:
+        #         end_idx = (idx_blc + 1) * 10
+        #     self.host_cache.batch_layer_copy_to_npu(local_block_ids[1][idx_blc*10:end_idx],
+        #                                             npu_blocks[idx_blc*10:end_idx], len(layers), device_id)
 
 
     def synchronize_d2h(self, key_states: torch.Tensor, value_states: torch.Tensor, slot_mapping: torch.Tensor, layer_idx: int, kv_event: torch.npu.Event) -> None:
