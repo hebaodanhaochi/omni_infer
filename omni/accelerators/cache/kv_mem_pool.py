@@ -118,7 +118,7 @@ class KVCacheMemoryPool:
         # Map hugepage shared memory using mmap
         self._map_hugepage_memory(hugepage_path, mmap_size, rank)
 
-        self.ascend_acl_stream = AscendCLStream()
+        self.ascend_cl_stream = AscendCLStream()
         
         print(f"KV Cache Pool: {self.num_blocks} blocks, {self.block_size_bytes} bytes/block")
     
