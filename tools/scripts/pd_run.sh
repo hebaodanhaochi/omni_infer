@@ -240,6 +240,7 @@ parse_long_option() {
             ;;
         --kv-producer-pp-size)
             KV_PRODUCER_PP_SIZE="$2"
+            ;;
         --llm-waiting-out)
             LLM_WAITING_OUT="$2"
             ;;

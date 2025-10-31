@@ -502,7 +502,7 @@ class DeepseekV3Model(nn.Module):
             attn_metadata: AttentionMetadata,
             intermediate_tensors: Optional[IntermediateTensors],
     ) -> Union[torch.Tensor, IntermediateTensors]:
-        attn_metadata_first = self.get_layer_attn_metadata(attn_metadata, 0)
+        attn_metadata_first = self.get_layer_attn_metadata(attn_metadata, self.start_layer_key)
         is_prefill = attn_metadata is None or (attn_metadata_first is not None and attn_metadata_first.prefill is not None)
         if is_prefill:
             DeepseekDecoderLayer.is_split_hidden_states = False

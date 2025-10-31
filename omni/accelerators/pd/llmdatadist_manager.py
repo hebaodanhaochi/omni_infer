@@ -119,7 +119,7 @@ class LLMDataDistConfig:
         self.kv_producer_dp_size = self.kv_transfer_config.kv_connector_extra_config.get("kv_producer_dp_size", 1)
         self.kv_producer_pp_size = self.kv_transfer_config.kv_connector_extra_config.get("kv_producer_pp_size", 1)
         hf_config = vllm_config.model_config.hf_config
-        num_mtp_layers = getattr(hf_config, 'num_nextn_predict_layers', 0)
+        num_mtp_layers = getattr(hf_config, 'num_nextn_predict_layers', getattr(hf_config, 'num_mtp_layers', getattr(hf_config, 'n_predict', 0)))
         self.kv_producer_pp_partitions = get_kv_producer_pp_partitions(hf_config.num_hidden_layers,
                                                                        self.kv_producer_pp_size,
                                                                        num_mtp_layers,
