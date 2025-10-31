@@ -46,7 +46,7 @@ index 814c87762..33f1bdd6e 100644
      if remain_len <= 0:
          request.status = RequestStatus.FINISHED_LENGTH_CAPPED
 diff --git a/vllm/v1/request.py b/vllm/v1/request.py
-index eeb928ac3..3fdbf703f 100755
+index eeb928ac3..e1cb78005 100755
 --- a/vllm/v1/request.py
 +++ b/vllm/v1/request.py
 @@ -85,7 +85,30 @@ class Request:
@@ -56,28 +56,28 @@ index eeb928ac3..3fdbf703f 100755
 -
 +        self._cot_end_symbol = False
 +    def is_cot_end(self):
-+    SLIDING_WINDOW_SIZE = -16
-+    if self._cot_end_symbol:
-+        return True
++        SLIDING_WINDOW_SIZE = -16
++        if self._cot_end_symbol:
++            return True
 +
-+    if len(self.output_token_ids) <= 1:
-+        return False
++        if len(self.output_token_ids) <= 1:
++            return False
 +
-+    cot_end = False
-+    check_token_ids = self.output_token_ids[SLIDING_WINDOW_SIZE:]
++        cot_end = False
++        check_token_ids = self.output_token_ids[SLIDING_WINDOW_SIZE:]
 +
-+    if THINK_END_TOKEN_ID in check_token_ids:
-+        check_index = check_token_ids.index(THINK_END_TOKEN_ID) + 1
-+        if (
-+            check_index < len(check_token_ids)
-+            and check_token_ids[check_index] in AFTER_THINK_TOKEN_IDS
-+        ):
-+            cot_end = True
++        if THINK_END_TOKEN_ID in check_token_ids:
++            check_index = check_token_ids.index(THINK_END_TOKEN_ID) + 1
++            if (
++                check_index < len(check_token_ids)
++                and check_token_ids[check_index] in AFTER_THINK_TOKEN_IDS
++            ):
++                cot_end = True
 +
-+    if cot_end:
-+        self._cot_end_symbol = True
++        if cot_end:
++            self._cot_end_symbol = True
 +
-+    return self._cot_end_symbol
++        return self._cot_end_symbol
      @classmethod
      def from_engine_core_request(cls, request: EngineCoreRequest) -> "Request":
          if request.mm_inputs is not None:
