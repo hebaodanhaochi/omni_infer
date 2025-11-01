@@ -188,13 +188,13 @@ class NPUModelRunner(GPUModelRunner):
         )
 
         self.cu_num_draft_tokens_cpu = torch.zeros(
-            self.decode_max_num_tokens, dtype=torch.int32, pin_memory=is_pin_memory_available(),
+            self.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
         )
         self.logits_indices_cpu = torch.zeros(
             self.decode_max_num_tokens, dtype=torch.int32, pin_memory=is_pin_memory_available(),
         )
         self.target_logits_indices_cpu = torch.zeros(
-            self.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
+            self.decode_max_num_tokens, dtype=torch.int32, pin_memory=is_pin_memory_available(),
         )
         self.bonus_logits_indices_cpu = torch.zeros(
             self.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
