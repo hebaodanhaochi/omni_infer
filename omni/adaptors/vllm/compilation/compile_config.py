@@ -119,6 +119,7 @@ class NPUCompilationConfig:
         ]:
             if not self.backend or self.backend == "":
                 config = get_torchair_config()
+                config.ge_config.optimization_switch = "InplaceAddRmsNormFusionPass:off"
                 npu_backend = torchair.get_npu_backend(compiler_config=config)
                 logger.info(f"Using torchair backend!")
                 return npu_backend
