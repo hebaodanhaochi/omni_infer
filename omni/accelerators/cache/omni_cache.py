@@ -746,7 +746,7 @@ class DecodeOmniCache(BaseOmniCache):
             npu_blocks.append(layers)
         # self.host_cache.batch_layer_copy_to_npu(local_block_ids[1], npu_blocks, len(layers), device_id)
         if model_extra_config.operator_opt_config.enable_dsa:
-            blc_num_batch = 50
+            blc_num_batch = 30
         else:
             blc_num_batch = 10
         for idx_blc in range((len(local_block_ids[1]) + blc_num_batch - 1) // blc_num_batch):
