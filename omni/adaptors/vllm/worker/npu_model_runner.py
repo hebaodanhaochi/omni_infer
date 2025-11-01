@@ -38,6 +38,7 @@ from vllm.utils import (DeviceMemoryProfiler, is_pin_memory_available,
 from vllm.v1.kv_cache_interface import (AttentionSpec, FullAttentionSpec,
                                         KVCacheConfig, KVCacheSpec)
 from vllm.v1.outputs import EMPTY_MODEL_RUNNER_OUTPUT, ModelRunnerOutput
+from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 from vllm.v1.utils import bind_kv_cache
 from vllm.v1.worker.gpu_input_batch import InputBatch
 from vllm.distributed.kv_transfer import get_kv_transfer_group, has_kv_transfer_group
@@ -136,7 +137,7 @@ class NPUModelRunner(GPUModelRunner):
             from omni.adaptors.vllm.sample.validator import SimpleValidator, SparseRejectionSamplerValidator
             
             self.sampler = NewAscendSamplerV1(self)
-            self.rejection_sampler = SimpleValidator(self.sampler) if not self.use_rejection_sampler else SparseRejectionSamplerValidator(self.sampler, self.topk, self.decode_max_num_tokens)
+            self.rejection_sampler = SimpleValidator(self) if not self.use_rejection_sampler else SparseRejectionSamplerValidator(self.sampler, self.topk, self.decode_max_num_tokens)
             self.drafter = PostDrafter(vllm_config, device, self)
         else:
             from omni.adaptors.vllm.sample.sampler import AscendSamplerV1 as NewAscendSamplerV1
@@ -172,6 +173,33 @@ class NPUModelRunner(GPUModelRunner):
             (self.max_num_reqs * num_tokens_per_reqs_decode,
              (self.model_config.max_model_len + self.block_size - 1) // self.block_size),
             dtype=np.int32)
+
+        self.cu_num_draft_tokens = torch.zeros(
+            self.max_num_reqs, dtype=torch.int32, device=self.device,
+        )
+        self.logits_indices = torch.zeros(
+            self.decode_max_num_tokens, dtype=torch.int32, device=self.device,
+        )
+        self.target_logits_indices = torch.zeros(
+            self.max_num_reqs, dtype=torch.int32, device=self.device,
+        )
+        self.bonus_logits_indices = torch.zeros(
+            self.max_num_reqs, dtype=torch.int32, device=self.device,
+        )
+
+        self.cu_num_draft_tokens_cpu = torch.zeros(
+            self.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
+        )
+        self.logits_indices_cpu = torch.zeros(
+            self.decode_max_num_tokens, dtype=torch.int32, pin_memory=is_pin_memory_available(),
+        )
+        self.target_logits_indices_cpu = torch.zeros(
+            self.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
+        )
+        self.bonus_logits_indices_cpu = torch.zeros(
+            self.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
+        )
+
         self.attn_mask = None
         self.attn_state = None
         self.max_num_blocks_per_req = cdiv(self.model_config.max_model_len,
@@ -221,7 +249,87 @@ class NPUModelRunner(GPUModelRunner):
         if self.decode_gear_list is None:
             self.decode_gear_list = []
             self.decode_gear_list.append(self.max_batch_size)
-    
+
+    def _calc_spec_decode_metadata(
+        self,
+        num_draft_tokens: np.ndarray,
+        cu_num_scheduled_tokens: np.ndarray,
+    ) -> SpecDecodeMetadata:
+        # Inputs:
+        # cu_num_scheduled_tokens:  [  4, 104, 107, 207, 209]
+        # num_draft_tokens:         [  3,   0,   2,   0,   1]
+        # Outputs:
+        # cu_num_draft_tokens:      [  3,   3,   5,   5,   6]
+        # logits_indices:           [  0,   1,   2,   3, 103, 104, 105, 106,
+        #                            206, 207, 208]
+        # target_logits_indices:    [  0,   1,   2,   5,   6,   9]
+        # bonus_logits_indices:     [  3,   4,   7,   8,  10]
+
+        # Compute the logits indices.
+        # [4, 1, 3, 1, 2]
+        num_sampled_tokens = num_draft_tokens + 1
+        # Step 1. [4, 5, 8, 9, 11]
+        cu_num_sampled_tokens = np.cumsum(num_sampled_tokens, dtype=np.int32)
+        total_num_sampled_tokens = cu_num_sampled_tokens[-1]
+        # Step 2. [0, 0, 0, 0, 4, 5, 5, 5, 8, 9, 9]
+        cumsums_offsets = np.repeat(cu_num_sampled_tokens - num_sampled_tokens,
+                                    num_sampled_tokens)
+        # Step 3. [0, 1, 2, 3, 0, 0, 1, 2, 0, 0, 1]
+        arange = self.arange_np[:total_num_sampled_tokens] - cumsums_offsets
+        # Step 4. [0, 0, 0, 0, 103, 104, 104, 104, 206, 207, 207]
+        logits_indices = np.repeat(
+            cu_num_scheduled_tokens - num_sampled_tokens, num_sampled_tokens)
+        # Step 5. [0, 1, 2, 3, 103, 104, 105, 106, 206, 207, 208]
+        logits_indices += arange
+
+        # Compute the bonus logits indices.
+        bonus_logits_indices = cu_num_sampled_tokens - 1
+
+        # Compute the draft logits indices.
+        # [3, 3, 5, 5, 6]
+        cu_num_draft_tokens = np.cumsum(num_draft_tokens, dtype=np.int32)
+        total_num_draft_tokens = cu_num_draft_tokens[-1]
+        # [0, 0, 0, 3, 3, 5]
+        cumsums_offsets = np.repeat(cu_num_draft_tokens - num_draft_tokens,
+                                    num_draft_tokens)
+        # [0, 1, 2, 0, 1, 0]
+        arange = self.arange_np[:total_num_draft_tokens] - cumsums_offsets
+        # [0, 0, 0, 5, 5, 9]
+        target_logits_indices = np.repeat(
+            cu_num_sampled_tokens - num_sampled_tokens, num_draft_tokens)
+        # [0, 1, 2, 5, 6, 9]
+        target_logits_indices += arange
+
+        # Adapt: Optimize the CPU -> NPU copy.
+        self.cu_num_draft_tokens_cpu[:cu_num_draft_tokens.size] = torch.from_numpy(cu_num_draft_tokens)
+        self.logits_indices_cpu[:logits_indices.size] = torch.from_numpy(logits_indices)
+        self.target_logits_indices_cpu[:target_logits_indices.size] = torch.from_numpy(target_logits_indices)
+        self.bonus_logits_indices_cpu[:bonus_logits_indices.size] = torch.from_numpy(bonus_logits_indices)
+
+        self.cu_num_draft_tokens.copy_(self.cu_num_draft_tokens_cpu, non_blocking=True)
+        self.logits_indices.copy_(self.logits_indices_cpu, non_blocking=True)
+        self.target_logits_indices.copy_(self.target_logits_indices_cpu, non_blocking=True)
+        self.bonus_logits_indices.copy_(self.bonus_logits_indices_cpu, non_blocking=True)
+
+        cu_num_draft_tokens = self.cu_num_draft_tokens[:cu_num_draft_tokens.size]
+        logits_indices = self.logits_indices[:logits_indices.size]
+        target_logits_indices = self.target_logits_indices[:target_logits_indices.size]
+        bonus_logits_indices = self.bonus_logits_indices[:bonus_logits_indices.size]
+
+        # Compute the draft token ids.
+        # draft_token_indices:      [  1,   2,   3, 105, 106, 208]
+        draft_token_ids = self.input_ids[logits_indices]
+        draft_token_ids = draft_token_ids[target_logits_indices + 1]
+
+        metadata = SpecDecodeMetadata(
+            draft_token_ids=draft_token_ids,
+            num_draft_tokens=num_draft_tokens.tolist(),
+            cu_num_draft_tokens=cu_num_draft_tokens,
+            target_logits_indices=target_logits_indices,
+            bonus_logits_indices=bonus_logits_indices,
+            logits_indices=logits_indices,
+        )
+        return metadata
     
     def _prepare_inputs(
         self,
@@ -680,7 +788,7 @@ class NPUModelRunner(GPUModelRunner):
         scheduler_output: "SchedulerOutput",
         intermediate_tensors: Optional[IntermediateTensors] = None,
     ) -> Union[ModelRunnerOutput, IntermediateTensors]:
-        start = time.time()
+        start_0 = time.time()
 
         if self.save_token_ids:
             self.save_tokens(scheduler_output)
@@ -706,6 +814,16 @@ class NPUModelRunner(GPUModelRunner):
         finished_recving = set()
         loading_kv_failure = set()
         sampled_token_ids_list = []
+
+        cost_upd_states = time.time() - start_0
+        cost_proc_reqs = 0
+        cost_logits = 0
+        cost_bitmask = 0
+        cost_disc = 0
+        cost_sampler = 0
+        cost_drafter = 0
+        cost_device_output = 0
+
         for self.curr_step in range(self.total_step):
             start_1 = time.time()
             if not scheduler_output.total_num_scheduled_tokens:
@@ -832,18 +950,16 @@ class NPUModelRunner(GPUModelRunner):
             if has_kv_transfer_group():
                 get_kv_transfer_group().clear_connector_metadata()
 
-            cost_upd_states = start_1 - start
-            cost_proc_reqs = start_2 - start_1
-            cost_logits = start_3 - start_2
-            cost_bitmask = start_4 - start_3
-            cost_disc = start_5 - start_4
-            cost_sampler = start_6 - start_5
-            cost_drafter = start_7 - start_6
-            cost_output = time.time() - start_7
-            cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_drafter + cost_output
-            logger.info(f" ***** execute model cost:{cost:.6f}="
-                        f"{cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}"
-                        f"+{cost_disc:.6f}+{cost_sampler:.6f}+{cost_drafter:.6f}+{cost_output:.6f}")
+            start_8 = time.time()
+            cost_proc_reqs += start_2 - start_1
+            cost_logits += start_3 - start_2
+            cost_bitmask += start_4 - start_3
+            cost_disc += start_5 - start_4
+            cost_sampler += start_6 - start_5
+            cost_drafter += start_7 - start_6
+            cost_device_output += start_8 - start_7
+
+        start_9 = time.time()
 
         spec_token_ids = None if spec_tokens_tensor is None else self.rejection_sampler.parse_output(
             spec_tokens_tensor,
@@ -874,6 +990,12 @@ class NPUModelRunner(GPUModelRunner):
             cached_sampled_token_ids[i].clear()
             if spec_token_ids is not None:
                 spec_token_ids[i].clear()
+
+        cost_output = time.time() - start_9
+        cost = cost_upd_states + cost_proc_reqs + cost_logits + cost_bitmask + cost_sampler + cost_disc + cost_drafter + cost_device_output + cost_output
+        logger.info(f" ***** execute model cost:{cost:.6f}="
+                    f"{cost_upd_states:.6f}+{cost_proc_reqs:.6f}+{cost_logits:.6f}+{cost_bitmask:.6f}"
+                    f"+{cost_disc:.6f}+{cost_sampler:.6f}+{cost_drafter:.6f}+{cost_device_output:.6f}+{cost_output:.6f}")
 
         return ModelRunnerOutput(
             req_ids=self.input_batch.req_ids,
