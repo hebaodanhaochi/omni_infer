@@ -102,6 +102,8 @@ class ModelOperatorOptConfig:
 
     enable_scale_parallel: bool = False #用于qwen235b的scale_parallel优化启用开关，默认关闭
 
+    enable_mlp_seq_split: bool = False
+
 @dataclass 
 class ModelExtraConfig:
     parall_config: ModelParallelConfig = field(default_factory = ModelParallelConfig)
