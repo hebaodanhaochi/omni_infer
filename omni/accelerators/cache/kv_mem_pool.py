@@ -215,43 +215,99 @@ class KVCacheMemoryPool:
         return block_tensors
 
     def batch_layer_copy_to_npu(self,
-                                block_ids: List[int],
-                                npu_blocks,
-                                layer_num: int,
-                                device_id: int):
-        """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
+                            block_ids: list,
+                            npu_blocks,
+                            layer_num: int,
+                            device_id: int):
+        """ Do MemcpyAsync for multiple blocks layer by layer from CPU shared memory to NPU, with merging consecutive blocks to copy at once. """
         start_time = time.time()
         cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
-
-        num_blocks = len(cpu_blocks)
         layers = len(npu_blocks[0])
-        batch_count = num_blocks * layers
+        tensor_size = self.layer_sizes[2] * self.element_size
 
-        for block_idx, (cpu_block, npu_block) in enumerate(zip(cpu_blocks, npu_blocks)):
-            for layer_idx in range(layers):
-                cpu_tensor = cpu_block[0][layer_idx].unsqueeze(-2)
-                npu_tensor = npu_block[layer_idx][0]
+        copy_times = 0
+        for layer_idx in range(layers):
+            # preprocess host/device addresses for all blocks
+            cpu_addrs = [cpu_blocks[i][0][layer_idx].unsqueeze(-2).data_ptr() for i in range(len(block_ids))]
+            npu_addrs = [npu_blocks[i][layer_idx][0].data_ptr() for i in range(len(block_ids))]
+            batch_start = 0
+            while batch_start < len(block_ids):
+                batch_end = batch_start + 1
+                prev_cpu_addr = cpu_addrs[batch_start]
+                prev_npu_addr = npu_addrs[batch_start]
+                while batch_end < len(block_ids):
+                    curr_cpu_addr = cpu_addrs[batch_end]
+                    curr_npu_addr = npu_addrs[batch_end]
+                    if (curr_cpu_addr == prev_cpu_addr + tensor_size and
+                        curr_npu_addr == prev_npu_addr + tensor_size):
+                        prev_cpu_addr = curr_cpu_addr
+                        prev_npu_addr = curr_npu_addr
+                        batch_end += 1
+                    else:
+                        break
+                # merge consecutive blocks
+                count_blocks = batch_end - batch_start
+                device_mem = ctypes.c_void_p(npu_addrs[batch_start])
+                device_max = tensor_size * count_blocks
+                host_mem = ctypes.c_void_p(cpu_addrs[batch_start])
+                host_sizes = tensor_size * count_blocks
 
-                device_mem = ctypes.c_void_p(npu_tensor.data_ptr())
-                device_max = self.layer_sizes[2] * self.element_size
-
-                host_mem = ctypes.c_void_p(cpu_tensor.data_ptr())
-                host_sizes = self.layer_sizes[2] * self.element_size
-
-                self.ascend_cl_stream.memcpy_async(
+                rc = self.ascend_cl_stream.memcpy_async(
                     device_mem,
                     device_max,
                     host_mem,
                     host_sizes,
                     ACL_MEMCPY_HOST_TO_DEVICE
                 )
+                batch_start = batch_end
+                copy_times += 1
         self.ascend_cl_stream.sync()
 
         duration = time.time() - start_time
         mb_copied = (self.block_size_bytes * len(block_ids)) >> 20
-        logger.warning(f"**** AclMemoryCopyAsync copy {mb_copied} MB took {duration * 1000:.2f} ms")
+        logger.warning(f"AclMemoryCopyAsync copy {mb_copied} MB"
+                       f" (total batch count is {layer_num*len(block_ids)}, merged to {copy_times} times) "
+                       f"took {duration * 1000:.2f} ms")
 
-    '''Switched to aclMemcpyAsync, this code is kept for backup only'''
+    """ Switched to MemcpyAsync with merging consecutive blocks, this code is kept for backup only"""
+    # def batch_layer_copy_to_npu(self,
+    #                             block_ids: List[int],
+    #                             npu_blocks,
+    #                             layer_num: int,
+    #                             device_id: int):
+    #     """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
+    #     start_time = time.time()
+    #     cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
+
+    #     num_blocks = len(cpu_blocks)
+    #     layers = len(npu_blocks[0])
+    #     batch_count = num_blocks * layers
+
+    #     for block_idx, (cpu_block, npu_block) in enumerate(zip(cpu_blocks, npu_blocks)):
+    #         for layer_idx in range(layers):
+    #             cpu_tensor = cpu_block[0][layer_idx].unsqueeze(-2)
+    #             npu_tensor = npu_block[layer_idx][0]
+
+    #             device_mem = ctypes.c_void_p(npu_tensor.data_ptr())
+    #             device_max = self.layer_sizes[2] * self.element_size
+
+    #             host_mem = ctypes.c_void_p(cpu_tensor.data_ptr())
+    #             host_sizes = self.layer_sizes[2] * self.element_size
+
+    #             rc = self.ascend_cl_stream.memcpy_async(
+    #                     device_mem,
+    #                     device_max,
+    #                     host_mem,
+    #                     host_sizes,
+    #                     ACL_MEMCPY_HOST_TO_DEVICE
+    #                 )
+    #     self.ascend_cl_stream.sync()
+
+    #     duration = time.time() - start_time
+    #     mb_copied = (self.block_size_bytes * len(block_ids)) >> 20
+    #     logger.warning(f"**** AclMemoryCopyAsync copy {mb_copied} MB took {duration * 1000:.2f} ms")
+
+    """ Switched to aclMemcpyAsync, this code is kept for backup only """
     # def batch_layer_copy_to_npu(self, block_ids: List[int], npu_blocks, layer_num: int, device_id: int):
     #     """Batch copy specific layers of multiple blocks from CPU shared memory to NPU."""
     #     start_time = time.time()

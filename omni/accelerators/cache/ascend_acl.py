@@ -88,7 +88,38 @@ class AscendCLStream:
         return self._stream
     
     def memcpy_async(self, dst, dst_max, src, count, kind):
-        return aclrtMemcpyAsync(dst, dst_max, src, count, kind, self._stream)
+        rc = aclrtMemcpyAsync(dst, dst_max, src, count, kind, self._stream)
+        if rc != 0:
+            raise RuntimeError(f"aclrtMemcpyAsync failed with error code: {rc}")
+        return rc
+
+    def memcpy_batch(self, dst, dst_max, src, count, batch_count, attrs, attrsIndex, kind, fails):
+        rc = aclrtMemcpyBatch(dst,
+                            dst_max,
+                            src,
+                            count,
+                            batch_count,
+                            attrs,
+                            attrsIndex,
+                            kind,
+                            fails)
+        if rc != 0:
+            raise RuntimeError(f"aclrtMemcpyBatch failed with error code: {rc}")
+        return rc
+
+    # def memcpy_batch_async(self, dst, dst_max, src, count, batch_count, attrs, attrsIndex, kind, fails):
+    #     rc = aclrtMemcpyBatchAsync(dst,
+    #                             dst_max,
+    #                             src,
+    #                             count,
+    #                             batch_count,
+    #                             attrs,
+    #                             attrsIndex,
+    #                             kind, fails,
+    #                             self._stream)
+    #     if rc != 0:
+    #         raise RuntimeError(f"aclrtMemcpyBatch failed with error code: {rc}")
+    #     return rc
     
     def __del__(self):
         aclrtDestroyStream(self._stream)
