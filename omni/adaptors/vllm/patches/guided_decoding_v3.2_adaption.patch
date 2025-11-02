@@ -107,7 +107,7 @@ index a6d745cd1..a4fc65758 100644
 +            assert request.structured_output_request.grammar is not None
 +
 +        if self.reasoner is not None:
-+           return self.reasoner.is_reasoning_end(request.all_token_ids)
++            return self.reasoner.is_reasoning_end(request.all_token_ids)
 +        else:
 +            return True
 +
