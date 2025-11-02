@@ -985,7 +985,7 @@ class NPUModelRunner(GPUModelRunner):
                     positions=positions,
                     kv_caches=self.kv_caches,
                     attn_metadata=attn_metadata,
-                    previous_hidden_states=raw_hidden_states,
+                    previous_hidden_states=raw_hidden_states if raw_hidden_states is not None else hidden_states,
                     last_accepted_index=last_accepted_index,
                     sample_indices=sample_indices,
                     sampling_metadata=sampling_metadata,
@@ -1104,7 +1104,7 @@ class NPUModelRunner(GPUModelRunner):
                         positions=positions,
                         kv_caches=None,
                         attn_metadata=None,
-                        previous_hidden_states=raw_hidden_states,
+                        previous_hidden_states=raw_hidden_states if raw_hidden_states is not None else hidden_states,
                         last_accepted_index=None,
                         sample_indices=None,
                     )
@@ -1185,7 +1185,7 @@ class NPUModelRunner(GPUModelRunner):
                     positions=positions,
                     kv_caches=self.kv_caches,
                     attn_metadata=attn_metadata,
-                    previous_hidden_states=raw_hidden_states,
+                    previous_hidden_states=raw_hidden_states if raw_hidden_states is not None else hidden_states,
                     last_accepted_index=None,
                     sample_indices=None,
                 )
