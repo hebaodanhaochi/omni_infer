@@ -1,47 +1,5 @@
-diff --git a/vllm/reasoning/abs_reasoning_parsers.py b/vllm/reasoning/abs_reasoning_parsers.py
-index 9dd5191da..06b456568 100644
---- a/vllm/reasoning/abs_reasoning_parsers.py
-+++ b/vllm/reasoning/abs_reasoning_parsers.py
-@@ -51,6 +51,23 @@ class ReasoningParser:
-             True if the reasoning content ends in the input_ids.
-         """
-
-+    @abstractmethod
-+    def is_reasoning_start(self, input_ids: list[int]) -> bool:
-+                """
-+        Check if the reasoning content starts in the input_ids.
-+
-+        It is used in structured engines like `xgrammar` to check if the
-+        reasoning content ends in the model output.
-+
-+        Parameters:
-+        input_ids: list[int]
-+            The input_ids of the model output.
-+
-+        Returns:
-+        bool
-+            True if the reasoning content start in the input_ids.
-+        """
-+
-     @abstractmethod
-     def extract_content_ids(self, input_ids: list[int]) -> list[int]:
-         """
-diff --git a/vllm/reasoning/deepseek_r1_reasoning_parser.py b/vllm/reasoning/deepseek_r1_reasoning_parser.py
-index ebb0c58c1..905a69860 100644
---- a/vllm/reasoning/deepseek_r1_reasoning_parser.py
-+++ b/vllm/reasoning/deepseek_r1_reasoning_parser.py
-@@ -46,6 +46,9 @@ class DeepSeekR1ReasoningParser(ReasoningParser):
-     def is_reasoning_end(self, input_ids: list[int]) -> bool:
-         return self.end_token_id in input_ids
-
-+    def is_reasoning_start(self, input_ids: list[int]) -> bool:
-+        return self.start_token_id in input_ids
-+
-     def extract_content_ids(self, input_ids: list[int]) -> list[int]:
-         """
-         Extract the content after the end tokens
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
-index 9159a8870..bdd877b17 100755
+index 9159a8870..c65514bb9 100755
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
 @@ -940,6 +940,10 @@ class Scheduler(SchedulerInterface):
@@ -65,24 +23,16 @@ index 9159a8870..bdd877b17 100755
          request.num_computed_tokens = request.num_tokens - 1
 
 diff --git a/vllm/v1/structured_output/__init__.py b/vllm/v1/structured_output/__init__.py
-index a6d745cd1..a4fc65758 100644
+index a6d745cd1..b5507dc4f 100644
 --- a/vllm/v1/structured_output/__init__.py
 +++ b/vllm/v1/structured_output/__init__.py
-@@ -154,9 +154,20 @@ class StructuredOutputManager:
+@@ -154,9 +154,12 @@ class StructuredOutputManager:
                  assert request is not None
                  assert request.grammar is not None
 
 -            apply_bitmask = (
 -                request.reasoning_ended if self.reasoner is not None else True
 -            )  # noqa: E501
-+            # Check whether thinking started
-+            if not request.reasoning_ended and self.reasoner:
-+                is_thinking_start = self.reasoner.is_reasoning_start(requests[req_id].all_token_ids)
-+
-+                # There is no thinking process
-+                if not is_thinking_start:
-+                    request.reasoning_ended = True
-+
 +            # Check whether thinking ended
 +            if not request.reasoning_ended:
 +                request.reasoning_ended = self.is_cot_end(requests[req_id])
@@ -92,7 +42,7 @@ index a6d745cd1..a4fc65758 100644
 
              state_advancements = 0
              req_tokens = scheduled_spec_decode_tokens.get(req_id, []) + [None]
-@@ -221,6 +232,25 @@ class StructuredOutputManager:
+@@ -221,6 +224,25 @@ class StructuredOutputManager:
          else:
              return True
 
