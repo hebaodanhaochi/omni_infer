@@ -76,7 +76,7 @@ index a6d745cd1..a4fc65758 100644
 -                request.reasoning_ended if self.reasoner is not None else True
 -            )  # noqa: E501
 +            # Check whether thinking started
-+            if not request.reasoning_ended:
++            if not request.reasoning_ended and self.reasoner:
 +                is_thinking_start = self.reasoner.is_reasoning_start(requests[req_id].all_token_ids)
 +
 +                # There is no thinking process
