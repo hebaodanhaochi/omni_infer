@@ -694,7 +694,20 @@ class DecodeConnectorScheduler:
         self._stop_sub_thread = threading.Event()
         self._init_zmq_sub_socket()
         self._start_sub_listener()
-        self.subscribed_kv_trans_params = {}
+        # TTL/cleanup configuration (可从 vllm_config.additional_config 覆盖)
+        additional_config = getattr(vllm_config, "additional_config", {}) or {}
+        self._kv_params_ttl = additional_config.get("kv_params_ttl_seconds", 300)        # 5 minutes default
+        self._kv_cleanup_interval = additional_config.get("kv_cleanup_interval_seconds", 10)  # cleanup every 30s
+        self._kv_params_max_entries = additional_config.get("kv_params_max_entries", 50000)    # max entries before pruning
+
+        # subscribed_kv_trans_params: request_id -> (data_dict, timestamp)
+        self.subscribed_kv_trans_params: Dict[str, Tuple[dict, float]] = {}
+        self._subs_lock = threading.Lock()
+
+        # cleaner thread control
+        self._stop_kv_cleaner = threading.Event()
+        self._kv_cleaner_thread = threading.Thread(target=self._kv_cleanup_loop, name="kv-params-cleaner", daemon=True)
+        self._kv_cleaner_thread.start()
 
     # TODO: === SUB socket + listener + optional PUSH ready socket ===
     def _init_zmq_sub_socket(self):
@@ -730,7 +743,7 @@ class DecodeConnectorScheduler:
         self.zmq_sub_socket = sub
         return sub
 
-     # TODO: === SUB socket + listener + optional PUSH ready socket ===
+    # TODO: === SUB socket + listener + optional PUSH ready socket ===
     def _start_sub_listener(self):
         """Start background thread that listens for PUB messages and dispatches them."""
         if self.zmq_sub_socket is None:
@@ -746,7 +759,7 @@ class DecodeConnectorScheduler:
         t.start()
         logger.info("Started SUB listener thread.")
 
-     # TODO: === SUB socket + listener + optional PUSH ready socket ===
+    # TODO: === SUB socket + listener + optional PUSH ready socket ===
     def _sub_listen_loop(self):
         """Listener thread loop: polls and receives messages from the SUB socket."""
         poller = zmq.Poller()
@@ -774,7 +787,58 @@ class DecodeConnectorScheduler:
 
         logger.info("SUB listener thread exiting.")
 
-     # TODO: === SUB socket + listener + optional PUSH ready socket ===
+    def _kv_cleanup_loop(self):
+        """Background loop that evicts stale entries from subscribed_kv_trans_params."""
+        try:
+            while not self._stop_kv_cleaner.is_set():
+                # Sleep in small increments to respond to stop quickly
+                wait = 0
+                interval = self._kv_cleanup_interval
+                while wait < interval and not self._stop_kv_cleaner.is_set():
+                    time.sleep(1.0)
+                    wait += 1.0
+
+                if self._stop_kv_cleaner.is_set():
+                    break
+
+                now = time.monotonic()
+                cutoff = now - self._kv_params_ttl
+                removed = 0
+                with self._subs_lock:
+                    keys = list(self.subscribed_kv_trans_params.keys())
+                    for k in keys:
+                        _, ts = self.subscribed_kv_trans_params.get(k, (None, 0.0))
+                        if ts < cutoff:
+                            del self.subscribed_kv_trans_params[k]
+                            removed += 1
+                if removed:
+                    logger.info("KV params cleaner removed %d stale entries older than %ds", removed, self._kv_params_ttl)
+        except Exception:
+            logger.exception("Unexpected error in kv params cleaner thread")
+        finally:
+            logger.info("KV params cleaner thread exiting")
+
+    def _prune_if_exceeds_max(self):
+        """
+        If subscribed_kv_trans_params grows beyond max_entries, prune the oldest entries
+        until size <= max_entries. Must be called with lock held or it will acquire lock itself.
+        """
+        with self._subs_lock:
+            size = len(self.subscribed_kv_trans_params)
+            if size <= self._kv_params_max_entries:
+                return
+            # Build a list of (timestamp, key) and sort by oldest first
+            items = [(val[1], key) for key, val in self.subscribed_kv_trans_params.items()]
+            items.sort()  # ascending by timestamp (oldest first)
+            to_remove = size - self._kv_params_max_entries
+            for i in range(to_remove):
+                _, key = items[i]
+                try:
+                    del self.subscribed_kv_trans_params[key]
+                except KeyError:
+                    pass
+            logger.warning("Pruned %d oldest KV params to enforce max_entries=%d", to_remove, self._kv_params_max_entries)
+
     def _on_pub_message(self, raw_msg: str):
         try:
             payload = raw_msg
@@ -786,14 +850,34 @@ class DecodeConnectorScheduler:
             logger.exception("Failed to parse PUB message: %s", raw_msg)
             data = raw_msg
 
-        if data.get("request_id") is not None:
-            self.subscribed_kv_trans_params[data.get("request_id", "unknown")] = data
+        # support both "request_id" and "remote_request_id" naming
+        req_id = None
+        if isinstance(data, dict):
+            req_id = data.get("request_id") or data.get("remote_request_id")
+        # only store dict-like payloads that contain a request id
+        if req_id is not None:
+            now = time.monotonic()
+            with self._subs_lock:
+                # store (data, timestamp)
+                self.subscribed_kv_trans_params[req_id] = (data, now)
+                # optional: prune right away if too big
+                if len(self.subscribed_kv_trans_params) > self._kv_params_max_entries:
+                    # release lock inside helper as it acquires lock itself; so call after releasing:
+                    self._prune_if_exceeds_max()
+            # call prune outside lock to avoid double locking
+            if len(self.subscribed_kv_trans_params) > self._kv_params_max_entries:
+                self._prune_if_exceeds_max()
+
         logger.info("Handled PUB data: %s", data)
 
-    # TODO: === SUB socket + listener + optional PUSH ready socket ===
     def get_kv_trans_parms(self, request: "Request") -> Optional[Dict[str, Any]]:
-        if request.request_id in self.subscribed_kv_trans_params:
-            request.kv_transfer_params = self.subscribed_kv_trans_params.pop(request.request_id)
+        req_id = request.request_id
+        with self._subs_lock:
+            entry = self.subscribed_kv_trans_params.pop(req_id, None)
+        if entry is None:
+            return request.kv_transfer_params
+        data, _ts = entry
+        request.kv_transfer_params = data
         return request.kv_transfer_params
 
     def get_num_new_matched_tokens(
