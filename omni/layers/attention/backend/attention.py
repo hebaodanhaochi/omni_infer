@@ -512,7 +512,7 @@ class AscendAttentionBackendImpl(AttentionImpl):
         query = query.view(-1, self.num_heads, self.head_size).contiguous()
         key = key.view(-1, self.num_kv_heads, self.head_size).contiguous()
         value = value.view(-1, self.num_kv_heads, self.head_size).contiguous()
-        num_batch = attn_metadata.seq_lens.shape[0]
+        num_batch = attn_metadata.seq_lens.shape[0] 
         # value = value.contiguous()
 
         # update kv cache
