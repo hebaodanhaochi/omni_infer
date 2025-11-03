@@ -28,11 +28,9 @@ class BaseValidator(ABC):
         self.param_name = param_name
         self.error_msg = error_msg
 
-    @abstractmethod
     def validate(self, value: Any) -> Optional[str]:
         pass
 
-    @abstractmethod
     def validate_json(self, value: Any) -> Optional[str]:
         pass
 
