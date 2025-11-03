@@ -19,6 +19,7 @@ omni_proxy_max_batch_num_token="32000"
 omni_proxy_prefill_max_num_seqs="32"
 omni_proxy_decode_max_num_seqs="32"
 omni_proxy_prefill_starvation_timeout="400"
+omni_proxy_schedule_algo="default"
 stream_ops="off"
 
 dry_run=false
@@ -283,6 +284,8 @@ function gen_access_log() {
         'decoded_tks:\"\$decoded_tks\",'
         'max_tks:\"\$max_tks\",'
         'max_match:\"\$max_match\",'
+        'prefill_idx:\"\$prefill_idx\",'
+        'decode_idx:\"\$decode_idx\",'
         'rcved:\"\$rcved\",'
         'cont_rcved:\"\$cont_rcved\",'
         'tknized:\"\$tknized\",'
@@ -316,6 +319,11 @@ function generate_nginx_conf() {
         if [[ ! -d "$log_dir" ]]; then
             mkdir -p "$log_dir"
         fi
+    fi
+
+    local omni_proxy_schedule_algo_directive=""
+    if [[ -n "$omni_proxy_schedule_algo" ]]; then
+        omni_proxy_schedule_algo_directive="            omni_proxy_schedule_algo $omni_proxy_schedule_algo;"
     fi
 
     cat > "$nginx_conf_file" <<EOF
@@ -369,7 +377,7 @@ $(gen_upstream_block "decode_endpoints" "$decode_endpoints")
             omni_proxy_prefill_max_num_seqs $omni_proxy_prefill_max_num_seqs;
             omni_proxy_decode_max_num_seqs $omni_proxy_decode_max_num_seqs;
             omni_proxy_prefill_starvation_timeout $omni_proxy_prefill_starvation_timeout;
-            omni_proxy_schedule_algo $omni_proxy_schedule_algo;
+${omni_proxy_schedule_algo_directive}
 EOF
 
     if [[ -n "$omni_proxy_model_path" ]]; then
