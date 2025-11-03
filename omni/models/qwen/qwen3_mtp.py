@@ -107,7 +107,7 @@ class Qwen3MultiTokenPredictorLayer(Qwen3MoeDecoderLayer):
             2 * self.config.hidden_size, self.config.hidden_size, bias=False
         )
         self.logits_processor = LogitsProcessor(
-            self.config.vocab_size, logits_as_inpute=True
+            self.config.vocab_size, logits_as_input=True
         )
         self.layer_idx = int(prefix.split(".")[-1])
 
