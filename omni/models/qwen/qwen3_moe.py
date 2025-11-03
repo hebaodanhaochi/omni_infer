@@ -501,8 +501,10 @@ class Qwen3MoeModel(nn.Module):
             if 'weight_scale' in name:
                 loaded_weight = loaded_weight.view(-1)
 
-            if self.config.architectures[0] == "Qwen3MoeForCausalLM" and self.config.num_nextn_predict_layers > 0:
-                mtp_prefix = [f"layers.{self.config.num_hidden_layers+layer_idx}" for layer_idx in range(self.config.num_nextn_predict_layers)]
+            num_mtp_layers = getattr(self.config, "num_nextn_predict_layers", 0)
+
+            if self.config.architectures[0] == "Qwen3MoeForCausalLM" and num_mtp_layers > 0:
+                mtp_prefix = [f"layers.{self.config.num_hidden_layers+layer_idx}" for layer_idx in range(num_mtp_layers)]
 
                 if name.startswith(tuple(mtp_prefix)):
                     continue

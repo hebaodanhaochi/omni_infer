@@ -207,7 +207,7 @@ class Qwen3MultiTokenPredictor(nn.Module):
         self.cache_config = vllm_config.cache_config
         self.quant_config = vllm_config.quant_config
         self.mtp_start_layer_idx = self.config.num_hidden_layers
-        self.num_mtp_layers = self.config.num_nextn_predict_layers
+        self.num_mtp_layers = getattr(self.config, "num_nextn_predict_layers", 0)
         self.ignore_share_weight = True
 
         if self.num_mtp_layers > 3:
