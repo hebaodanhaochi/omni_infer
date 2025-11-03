@@ -41,6 +41,7 @@ class TaskConfig:
     prefill_node_num: int = 0
     decode_node_num: int = 0
     enable_omni_placement: bool = False
+    enable_pd_elastic_scaling: bool = False # 是否支持动态扩缩容，开启时使用默认一套配置
     decode_gear_list: list[int] = field(default_factory = lambda: [1])
     enable_chunked_prefill: bool = False
     enable_graph_mode: bool = True
@@ -75,7 +76,8 @@ class ModelOperatorOptConfig:
     mla_multistream_limit_core: str = '' # 空字符串代表不开启多流分核，形如'20|36'代表主流分配的AIC和AIV核数分别为20和36
     shared_experts_to_gmm: bool = False # 当redundancy_shared_expert_num > 0时，共享专家使用GMM代替BMM进行计算（限定收益场景：EP288 + 单die bs >= 48，仅针对Decode阶段）
     enable_gmm_swiglu_quant: bool = False # 当redundancy_shared_expert_num > 0时，使用npu_grouped_matmul_swiglu_quant_v2融合算子
-
+    mtp_remove_redundant_kv: bool = False # MTP场景下，去除FIA算子对同一请求的冗余KV cache搬运，当前不支持与Omni Attention同时使用
+    
     use_prefetch: bool = True # 是否开启预取
     expert_gate_up_prefetch: int = 50 # 默认预取大小为 50Mb；如果是权重是BF16型，设置为 30Mb
     expert_down_prefetch: int = 28 # 当权重是w8a8且ep_size > 64 时，默认预取大小为 28Mb，否则为0
@@ -115,9 +117,6 @@ class ModelExtraConfig:
             self.operator_opt_config.attn_prefetch = 0
             logger.warning(f"[WARNING] When enable_prefetch is false, prefetch_Mb must be set to 0.")
         
-        if self.task_config.hardware_platform.startswith("A2") and \
-                self.operator_opt_config.prefill_moe_all_to_all:
-            raise ValueError(f"When hardware_platform is A2, prefill_moe_all_to_all must be set to false.")
 
         if self.operator_opt_config.enable_round_pipeline_comm:
             # Determine NPU count based on hardware platform
@@ -207,9 +206,12 @@ def parse_hf_config(hf_config):
     if hasattr(hf_config, "quantization_config") and hf_config.quantization_config['format'].strip() == 'int-quantized':
         weights_type = hf_config.quantization_config["config_groups"]["group_0"]["weights"]["num_bits"]
         input_activations_type = hf_config.quantization_config["config_groups"]["group_0"]["input_activations"]["num_bits"]
+        kv_cache_scheme_type = hf_config.quantization_config["kv_cache_scheme"]
         quant_type = f"w{weights_type}a{input_activations_type}"
         if isinstance(weights_type, dict) and weights_type.get('mlp.experts', None) == 4:
             quant_type = "w4a8"
+        if kv_cache_scheme_type == "Opti-C8":
+            quant_type = quant_type+"_fa_c8"
     else:
         quant_type = "bf16"
 
@@ -243,18 +245,29 @@ def _load_best_practice_config():
     config_map = {
         (c["model"], c["hardware"], c["precision"], c["pd_disaggregation"],c["prefill_node_num"],c["decode_node_num"]): \
         (c["prefill_config_file"], c["decode_config_file"])
-        for c in configs_data
+        for c in configs_data if c.get("pd_disaggregation") is not None
     }
 
-    return config_map
+    node_elasticly_config_map = {
+        (c["model"], c["hardware"], c["precision"],c["enable_pd_elastic_scaling"]): \
+        (c["prefill_config_file"], c["decode_config_file"])
+        for c in configs_data if c.get("enable_pd_elastic_scaling") is not None
+    }
+
+    return config_map, node_elasticly_config_map
+
 
 
 def _get_best_practice_config(task_config):
-    config_map = _load_best_practice_config()
+    config_map, node_elasticly_config_map = _load_best_practice_config()
 
-    best_practice_model_config_path = config_map.get((task_config.model_name,
-        task_config.hardware_platform, task_config.quant_type, task_config.is_pd_disaggregation,
-        task_config.prefill_node_num,task_config.decode_node_num), None)
+    if not task_config.enable_pd_elastic_scaling:
+        best_practice_model_config_path = config_map.get((task_config.model_name,
+            task_config.hardware_platform, task_config.quant_type, task_config.is_pd_disaggregation,
+            task_config.prefill_node_num,task_config.decode_node_num), None)
+    else:
+        best_practice_model_config_path = node_elasticly_config_map.get((task_config.model_name,
+            task_config.hardware_platform, task_config.quant_type, task_config.enable_pd_elastic_scaling), None)
     
     task_info = f'{task_config.model_name}_{task_config.quant_type}_{task_config.hardware_platform}'
     if best_practice_model_config_path:
