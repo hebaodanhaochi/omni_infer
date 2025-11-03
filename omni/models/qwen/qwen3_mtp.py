@@ -19,7 +19,6 @@ from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.model_executor.layers.sampler import Sampler
 from vllm.model_executor.layers.logits_processor import LogitsProcessor
-from vllm.model_executor.models.deepseek_v2 import get_spec_layer_idx_from_weight_name
 from vllm.distributed.parallel_state import (
     get_dp_group,
     get_tensor_model_parallel_rank,
@@ -136,7 +135,7 @@ class Qwen3MultiTokenPredictorLayer(Qwen3MoeDecoderLayer):
 
         previous = self.hnorm(previous_hidden_states)
         cat_hidden_states = torch.cat([tok_embeds, previous], dim=-1)
-        hidden_states = self.eh_proj(cat_hidden_states)
+        hidden_states = self.eh_proj.forward(cat_hidden_states)
 
         encoded_states, residual = Qwen3MoeDecoderLayer.forward(
             self,
@@ -330,17 +329,18 @@ class Qwen3MTP(nn.Module):
                 # skip non-stacked layers and experts
                 if weight_name not in name:
                     continue
-                # we hace mlp.experts[0].gate_proj in the checkpoint.
+                # we have mlp.experts[0].gate_proj in the checkpoint.
                 # Since we handle the experts below in expert_params_mapping,
                 # we need to skip here BEFORE we update the name, otherwise
                 # name will be updated to mlp.experts[0].gate_up_proj,which
-                # will then be updated below in expert_params_mapping # from mlp.experts[0].gate_proj to mlp.experts[0].gate_up_proj,which breaks the load.
+                # will then be updated below in expert_params_mapping
+                # for mlp.experts[0].gate_up_proj,which breaks load.
 
-                if ("mlp_experts." in name) and name not in params_dict:
+                if ("mlp.experts." in name) and name not in params_dict:
                     continue
 
                 name = name.replace(weight_name, param_name)
-                # Skip loading extra bias from GPTQ models
+                # Skip loading extra bias for GPTQ models
                 if name.endswith(".bias") and name not in params_dict:
                     continue
 
@@ -378,7 +378,7 @@ class Qwen3MTP(nn.Module):
                     )
                     break
                 else:
-                    # Skip loading extra bias from GPTQ models
+                    # Skip loading extra bias for GPTQ models
                     if name.endswith(".bias") and name not in params_dict:
                         continue
                     if is_pp_missing_parameter(name, self):
