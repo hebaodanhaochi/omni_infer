@@ -32,6 +32,10 @@ class BaseValidator(ABC):
     def validate(self, value: Any) -> Optional[str]:
         pass
 
+    @abstractmethod
+    def validate_json(self, value: Any) -> Optional[str]:
+        pass
+
 
 class NestedBaseValidator(BaseValidator):
     def __init__(
@@ -120,6 +124,19 @@ class NestedValueValidator(NestedBaseValidator):
         
         super().__init__(param_name, error_msg, subfields, checker_condition, checker)
 
+class IncompatibilityValidator(BaseValidator):
+    def __init__(self,
+                 param_name: str,
+                 error_msg: Optional[str] = None,
+                 subfields: list[str] = []
+                 ):
+        super().__init__(param_name, error_msg)
+        self.subfields = subfields
+
+    def validate_json(self, request_json):
+        for subfield in self.subfields:
+            request_json.pop(subfield, None)
+
 
 class RangeValidator(BaseValidator):
     def __init__(self,
@@ -178,6 +195,13 @@ def create_validator(param_name: str, config: dict[str, Any]) -> Optional[BaseVa
     
     if validator_type == "supported":
         return SupportedValidator(
+            param_name=config.get("param_name", param_name),
+            error_msg=config.get("error_msg"),
+            subfield=config.get("subfield", [])
+        )
+    
+    elif validator_type == "incompatibility":
+        return IncompatibilityValidator(
             param_name=config.get("param_name", param_name),
             error_msg=config.get("error_msg"),
             subfield=config.get("subfield", [])
