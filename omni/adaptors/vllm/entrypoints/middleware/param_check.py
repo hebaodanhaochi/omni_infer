@@ -40,17 +40,17 @@ class NestedBaseValidator(BaseValidator):
         self,
         param_name: str,
         error_msg: Optional[str] = None,
-        subfields: list[str] = [],
+        subfield: list[str] = [],
         checker_condition = None,
         checker: Callable[[str, Any], Tuple[Optional[str], Optional[Any]]] | None = None
     ):
         super(NestedBaseValidator, self).__init__(param_name, error_msg)
-        self.subfields = subfields
+        self.subfield = subfield
         self.checker_condition = checker_condition
         self.checker = checker
     
     def validate(self, value):
-        if not self.subfields:
+        if not self.subfield:
             return None
         return self.check_field(value, self.param_name)
     
@@ -95,7 +95,7 @@ class SupportedValidator(NestedBaseValidator):
             subfield: list = []
     ):
         def checker_condition(param_name: str):
-            return param_name not in self.subfields
+            return param_name not in self.subfield
         
         def checker(param_name: str, value: Any):
             value.pop(param_name.split('.')[-1])
@@ -109,31 +109,31 @@ class NestedValueValidator(NestedBaseValidator):
         self,
         param_name: str,
         error_msg: Optional[str] = None,
-        subfields: list[str] = [],
+        subfield: list[str] = [],
         target_values: list[str] = []
     ):
         def checker_condition(param_name: str):
-            return param_name in self.subfields
+            return param_name in self.subfield
         
         def checker(param_name: str, value: Any):
             if value[param_name.split('.')[-1]] not in target_values:
                 return (f'{param_name} only support the value in {target_values}', None)
             return None
         
-        super().__init__(param_name, error_msg, subfields, checker_condition, checker)
+        super().__init__(param_name, error_msg, subfield, checker_condition, checker)
 
 class IncompatibilityValidator(BaseValidator):
     def __init__(self,
                  param_name: str,
                  error_msg: Optional[str] = None,
-                 subfields: list[str] = []
+                 subfield: list[str] = []
                  ):
         super().__init__(param_name, error_msg)
-        self.subfields = subfields
+        self.subfield = subfield
 
     def validate_json(self, request_json):
-        for subfield in self.subfields:
-            request_json.pop(subfield, None)
+        for param_name in self.subfield:
+            request_json.pop(param_name, None)
 
 
 class RangeValidator(BaseValidator):
@@ -228,7 +228,7 @@ def create_validator(param_name: str, config: dict[str, Any]) -> Optional[BaseVa
         return NestedValueValidator(
             param_name=config.get('param_name', param_name),
             error_msg=config.get('error_msg'),
-            subfields=config.get('subfield', []),
+            subfield=config.get('subfield', []),
             target_values=config.get('target_value', [])
         )
     
