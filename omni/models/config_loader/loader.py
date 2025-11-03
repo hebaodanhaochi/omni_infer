@@ -13,7 +13,7 @@ from omni.models.config_loader.features import apply_eager_mode_config
 default_config_path = os.path.normpath(os.path.join(os.path.abspath(__file__), '../../configs'))
 
 _MODEL_EXTRA_CONFIG_UPDATERS = {}
-INPLACE_ADD_RMS_NORM_FUSION_PASS
+INPLACE_ADD_RMS_NORM_FUSION_PASS = False
 
 def register_config_updaters(config_updater_name: str):
     def warpper(func):
