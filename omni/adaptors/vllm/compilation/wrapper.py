@@ -11,6 +11,7 @@ import vllm.envs as envs
 from vllm.utils import supports_dynamo
 
 from omni.adaptors.vllm.compilation.compile_config import get_torchair_config
+import omni.models.config_loader.loader as loader
 
 logger = init_logger(__name__)
 torch._dynamo.config.inline_inbuilt_nn_modules=False
@@ -51,7 +52,8 @@ class TorchNpuCompilerWrapperWithCustomDispatcher:
                                               argdefs=self.forward.__defaults__)
                 self.__dict__[new_forward_proxy_name] = new_func.__get__(self, nn.Module)
                 config = get_torchair_config()
-                config.ge_config.optimization_switch = "InplaceAddRmsNormFusionPass:off"
+                if loader.INPLACE_ADD_RMS_NORM_FUSION_PASS:
+                    config.ge_config.optimization_switch = "InplaceAddRmsNormFusionPass:off"
                 self.cached_compiled_models[gear_size] = torchair.inference.cache_compile(
                     self.__dict__[new_forward_proxy_name],
                     config=config,
