@@ -165,7 +165,7 @@ class Qwen3MultiTokenPredictorLayer(Qwen3MoeDecoderLayer):
         selected_indices: Optional[torch.Tensor] = None,
         embedding_bias: Optional[torch.Tensor] = None,
     ) -> Optional[torch.Tensor]:
-        if get_dp_group().world_size() <= 1 and selected_indices is not None:
+        if get_dp_group().world_size <= 1 and selected_indices is not None:
             hidden_states = hidden_states.view(-1, hidden_states.shape[-1])
             if hidden_states.shape[0] != selected_indices.shape[0]:
                 hidden_states = hidden_states.index_select(0, selected_indices)
@@ -317,7 +317,7 @@ class Qwen3MTP(nn.Module):
                 continue
             if self.model.ignore_share_weight and any(
                 substring in name
-                for substring in ("embed_tokens.weight", "shared_head.head")
+                for substring in ["embed_tokens.weight", "shared_head.head"]
             ):
                 continue
 
@@ -326,7 +326,7 @@ class Qwen3MTP(nn.Module):
                 continue
 
             for param_name, weight_name, shard_id in stacked_params_mapping:
-                # skip non-stacked layers and experts
+                # skip non-stacked layers and experts (experts handled below)
                 if weight_name not in name:
                     continue
                 # we have mlp.experts[0].gate_proj in the checkpoint.
