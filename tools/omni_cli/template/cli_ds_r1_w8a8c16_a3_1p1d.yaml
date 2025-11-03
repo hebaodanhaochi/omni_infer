@@ -351,7 +351,7 @@ all:
             ASCEND_AICPU_PATH: /usr/local/Ascend/latest
             ASCEND_GLOBAL_LOG_LEVEL: 3
             ASCEND_HOME_PATH: /usr/local/Ascend/latest
-            ASCEND_LAUNCH_BLOCKING: 0
+            ASCEND_LAUNCH_BLOCKING: 1
             ASCEND_OPP_PATH: /usr/local/Ascend/latest/opp
             ASCEND_RT_VISIBLE_DEVICES: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             ASCEND_TOOLKIT_HOME: /usr/local/Ascend/latest
@@ -488,7 +488,7 @@ all:
             ASCEND_AICPU_PATH: /usr/local/Ascend/latest
             ASCEND_GLOBAL_LOG_LEVEL: 3
             ASCEND_HOME_PATH: /usr/local/Ascend/latest
-            ASCEND_LAUNCH_BLOCKING: 0
+            ASCEND_LAUNCH_BLOCKING: 1
             ASCEND_OPP_PATH: /usr/local/Ascend/latest/opp
             ASCEND_RT_VISIBLE_DEVICES: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
             ASCEND_TOOLKIT_HOME: /usr/local/Ascend/latest
