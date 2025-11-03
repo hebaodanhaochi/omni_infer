@@ -500,12 +500,12 @@ class Qwen3MoeModel(nn.Module):
             ### The weight_scale often has shape (n,1)
             if 'weight_scale' in name:
                 loaded_weight = loaded_weight.view(-1)
-            
+
             if self.config.architectures[0] == "Qwen3MoeForCausalLM" and self.config.num_nextn_predict_layers > 0:
                 mtp_prefix = [f"layers.{self.config.num_hidden_layers+layer_idx}" for layer_idx in range(self.config.num_nextn_predict_layers)]
 
-            if name.startswith(tuple(mtp_prefix)) :
-                continue
+                if name.startswith(tuple(mtp_prefix)):
+                    continue
 
             for (param_name, weight_name, shard_id) in stacked_params_mapping:
 

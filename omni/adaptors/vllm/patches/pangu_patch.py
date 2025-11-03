@@ -118,7 +118,7 @@ def patch_pangu():
                         == "mimo" or
                     self.target_model_config.hf_text_config.model_type \
                         == "pangu_ultra_moe" or
-                self.target_model_config.model_type \
+                self.target_model_config.hf_text_config.model_type \
                         == "qwen3_moe"):
                 # use the draft model from the same model:
                 self.model = self.target_model_config.model
