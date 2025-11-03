@@ -132,7 +132,6 @@ all:
             PREFILL_POD_NUM: 2
             DEVICE_ID_STR: $(echo "$ASCEND_RT_VISIBLE_DEVICES" | tr -d ',')
             RANK_TABLE_FILE_PATH: $(ls ${RANKTABLE_SAVE_PATH}/decode_config/local_ranktable_${HOST_IP}_*$(echo $DECODE_SERVER_LIST | tr -d ",").json)
-            MODEL_EXTRA_CFG_PATH: ${CODE_PATH}/tests/test_config/test_config_decode_qwen32b.json
             ROLE: decode
             SERVER_IP_LIST: 127.0.0.2
             SERVER_OFFSET: 0
