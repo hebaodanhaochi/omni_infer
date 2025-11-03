@@ -828,12 +828,9 @@ class DeepseekV3ForCausalLM(nn.Module):
 
         self.config = vllm_config.model_config.hf_config
         self.quant_config = vllm_config.quant_config
+        self.vllm_config = vllm_config
         
-        if model_extra_config.task_config.hardware_platform.startswith("A2") and not model_extra_config.operator_opt_config.prefill_moe_all_to_all:
-            from omni.models.deepseek.deepseek_v3_a2 import DeepseekV3Model as DeepseekV3Model_A2
-            self.model = DeepseekV3Model_A2(vllm_config=vllm_config, prefix="model")
-        else:
-            self.model = DeepseekV3Model(vllm_config=vllm_config, prefix="model")
+        self.model = self.get_model()
 
         self.lm_head = ParallelLMHead(self.config.vocab_size,
                                       self.config.hidden_size,
@@ -858,6 +855,14 @@ class DeepseekV3ForCausalLM(nn.Module):
 
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.model.get_input_embeddings(input_ids)
+
+    def get_model(self):
+        if model_extra_config.task_config.hardware_platform.startswith("A2") and not model_extra_config.operator_opt_config.prefill_moe_all_to_all:
+            from omni.models.deepseek.deepseek_v3_a2 import DeepseekV3Model as DeepseekV3Model_A2
+            return DeepseekV3Model_A2(vllm_config=self.vllm_config, prefix="model")
+        else:
+            return DeepseekV3Model(vllm_config=self.vllm_config, prefix="model")
+        
 
     def forward(
             self,
