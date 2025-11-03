@@ -62,7 +62,7 @@ all:
             model-path: $MODEL_PATH
             num-dp: 32
             num-servers: 16
-            served-model-name: deepseek_r1
+            served-model-name: pangu_ultra_moe
             server-offset: $SERVER_OFFSET
             tp: 1
           ascend_rt_visible_devices: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
@@ -194,7 +194,7 @@ all:
             model-path: $MODEL_PATH
             num-dp: 32
             num-servers: 16
-            served-model-name: deepseek_r1
+            served-model-name: pangu_ultra_moe
             server-offset: $SERVER_OFFSET
             tp: 1
           ascend_rt_visible_devices: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
@@ -326,7 +326,7 @@ all:
             model-path: $MODEL_PATH
             num-dp: 1
             num-servers: 1
-            served-model-name: deepseek_r1
+            served-model-name: pangu_ultra_moe
             server-offset: $SERVER_OFFSET
             tp: 8
           ascend_rt_visible_devices: 0,1,2,3,4,5,6,7
@@ -460,7 +460,7 @@ all:
             model-path: $MODEL_PATH
             num-dp: 1
             num-servers: 1
-            served-model-name: deepseek_r1
+            served-model-name: pangu_ultra_moe
             server-offset: $SERVER_OFFSET
             tp: 8
           ascend_rt_visible_devices: 8,9,10,11,12,13,14,15
@@ -594,7 +594,7 @@ all:
             model-path: $MODEL_PATH
             num-dp: 1
             num-servers: 1
-            served-model-name: deepseek_r1
+            served-model-name: pangu_ultra_moe
             server-offset: $SERVER_OFFSET
             tp: 8
           ascend_rt_visible_devices: 0,1,2,3,4,5,6,7
@@ -728,7 +728,7 @@ all:
             model-path: $MODEL_PATH
             num-dp: 1
             num-servers: 1
-            served-model-name: deepseek_r1
+            served-model-name: pangu_ultra_moe
             server-offset: $SERVER_OFFSET
             tp: 8
           ascend_rt_visible_devices: 8,9,10,11,12,13,14,15
