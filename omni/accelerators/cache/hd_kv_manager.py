@@ -86,7 +86,7 @@ class HostDeviceKVCacheManager(OmniKVCacheManager):
                 head_size=head_size,
                 dtype=dtype
             )[1]
-            if model.extra_config.operator_opt_config.enable_dsa:
+            if model_extra_config.operator_opt_config.enable_dsa:
                 num_host_blocks -= 10
                 self.num_gpu_blocks -= 10
                 if num_host_blocks >= self.num_gpu_blocks:
