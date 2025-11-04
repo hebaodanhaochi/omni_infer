@@ -556,6 +556,7 @@ class AscendAttentionBackendImpl(AttentionImpl):
                 kv_cache[1],
                 attn_metadata.slot_mapping
             )         
+
         if (self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly) or (self.is_hybrid_chunked_prefill_graph_mode and attn_metadata.attn_state == AscendAttentionState.ChunkedPrefill):
             attn_output = tng.ops.npu_fused_infer_attention_score_v2(
                 torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
