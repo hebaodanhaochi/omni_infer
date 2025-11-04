@@ -63,6 +63,7 @@ class HostDeviceKVCacheManager(OmniKVCacheManager):
         dtype = kv_cache_spec.dtype
 
         if model_extra_config.operator_opt_config.enable_dsa:
+            head_size = sum([512, 64, 128, 1])
             head_size -= 1
 
         if os.getenv("ROLE") == "prefill":
@@ -85,6 +86,13 @@ class HostDeviceKVCacheManager(OmniKVCacheManager):
                 head_size=head_size,
                 dtype=dtype
             )[1]
+            if model.extra_config.operator_opt_config.enable_dsa:
+                num_host_blocks -= 10
+                self.num_gpu_blocks -= 10
+                if num_host_blocks >= self.num_gpu_blocks:
+                    num_host_blocks = self.num_gpu_blocks
+                else:
+                    self.num_gpu_blocks = num_host_blocks
             self.block_pools: list[BlockPool] = [
                 BlockPool(self.num_gpu_blocks, enable_caching, enable_kv_cache_events),
                 BlockPool(num_host_blocks, enable_caching, enable_kv_cache_events),

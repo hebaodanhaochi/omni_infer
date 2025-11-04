@@ -1080,6 +1080,7 @@ class NPUModelRunner(GPUModelRunner):
         return self._get_kv_cache_spec_dsa()
 
     def _get_kv_cache_spec_dsa(self):
+        from omni.accelerators.cache.omni_cache import DecodeOmniCache
         layers = get_layers_from_vllm_config(self.vllm_config, Attention)
         block_size = self.vllm_config.cache_config.block_size
         use_mla = self.vllm_config.model_config.use_mla
@@ -1089,6 +1090,13 @@ class NPUModelRunner(GPUModelRunner):
             if model_extra_config.operator_opt_config.enable_dsa:
                 if model_extra_config.operator_opt_config.use_omni_cache:
                     if self.vllm_config.kv_transfer_config.kv_role == "kv_consumer":
+                        head_size = sum([512, 64, 128])
+                        self.vllm_config.cache_config.num_gpu_blocks_override = \
+                            DecodeOmniCache.calc_cache_shape_for_decode(
+                                num_layers=num_layers,
+                                block_size=block_size,
+                                head_size=head_size,
+                                dtype=self.kv_cache_dtype)[1]
                         attn_module.head_size = 128 + 2 # indexer and scale
             # TODO: Support other attention modules, e.g., cross-attention
             if attn_module.attn_type == AttentionType.DECODER:
