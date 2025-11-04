@@ -92,7 +92,7 @@ class DeepseekMultiTokenPredictorLayer(DeepseekDecoderLayer):
         self.eh_tp_rank = get_eh_proj_tp_group().rank_in_group if tp_size == 1 else 0
         # self.eh_proj = nn.Linear(2 * self.config.hidden_size, self.config.hidden_size, bias=False)
         self.eh_proj = ColumnParallelFlashCommLinear(
-            intput_size=2 * self.config.hidden_size,
+            input_size=2 * self.config.hidden_size,
             output_size=self.config.hidden_size,
             bias=False,
             tp_size=self.eh_tp_size,
