@@ -10,6 +10,9 @@
         "merge_qkv": false,
         "gmm_nz": true,
         "control_accept_rate": -1,
-        "enable_prefill_micro_batch": false
+        "enable_prefill_micro_batch": false,
+        "experts_pruning": true,
+        "use_mlaprolog": true,
+        "fa_quant": true
     }
 }
