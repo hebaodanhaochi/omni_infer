@@ -27,7 +27,7 @@ from vllm.distributed.parallel_state import (
 )
 from vllm.distributed import get_ep_group
 
-from omni.adaptors.sglang.distributed import get_eh_proj_tp_group
+from omni.adaptors.vllm.distributed import get_eh_proj_tp_group
 from omni.models.config_loader.loader import model_extra_config
 
 if os.getenv("ASCEND_PLATFORM", "A3")=="A2" and not model_extra_config.operator_opt_config.prefill_moe_all_to_all:
