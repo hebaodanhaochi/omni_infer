@@ -207,7 +207,7 @@ class Qwen3MultiTokenPredictor(nn.Module):
         self.cache_config = vllm_config.cache_config
         self.quant_config = vllm_config.quant_config
         self.mtp_start_layer_idx = self.config.num_hidden_layers
-        if self.config.num_nextn_predict_layers is None:
+        if not hasattr(self.config, "num_nextn_predict_layers") or self.config.num_nextn_predict_layers is None:
             raise ValueError(
                 "if open mtp ,num_nextn_predict_layers should be getted from model config." \
                 "or you can just close mtp."
