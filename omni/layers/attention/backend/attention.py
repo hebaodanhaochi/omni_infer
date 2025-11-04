@@ -555,9 +555,8 @@ class AscendAttentionBackendImpl(AttentionImpl):
                 kv_cache[0],
                 kv_cache[1],
                 attn_metadata.slot_mapping
-            )
-
-        if self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly:
+            )         
+        if (self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly) or (self.is_hybrid_chunked_prefill_graph_mode and attn_metadata.attn_state == AscendAttentionState.ChunkedPrefill):
             attn_output = tng.ops.npu_fused_infer_attention_score_v2(
                 torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
                 kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
@@ -839,7 +838,7 @@ class AscendAttentionBackend(AttentionBackend):
             head_size: int,
     ) -> Tuple[int, ...]:
         if model_extra_config.operator_opt_config.use_tnd_pa:
-            return (2, num_blocks, num_kv_heads * head_size //NZ_DIM, block_size, NZ_DIM)
+            return (2, num_blocks, num_kv_heads * head_size // NZ_DIM, block_size, NZ_DIM)
         else:
             return (2, num_blocks, block_size, num_kv_heads * head_size)
 
