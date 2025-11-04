@@ -164,8 +164,6 @@ def start_single_node_api_servers(
             cmd.extend(["--no-enable-prefix-caching"])
         if no_enable_chunked_prefill:
             cmd.extend(["--no-enable-chunked-prefill"])
-        if os.environ.get("VALIDATORS_CONFIG_PATH", ""):
-            cmd.extend(["--middleware omni.adaptors.vllm.entrypoints.middleware.param_check.ValidateSamplingParams"])
 
         logger_path = os.path.join(log_dir, f"server_{rank}.log")
         existed_logger_files = [f for f in glob.glob(logger_path + "*") if re.search(f"server_{rank}\.log(\.\d+)?$", f)]
