@@ -1093,10 +1093,10 @@ class NPUModelRunner(GPUModelRunner):
                         head_size = sum([512, 64, 128])
                         self.vllm_config.cache_config.num_gpu_blocks_override = \
                             DecodeOmniCache.calc_cache_shape_for_decode(
-                                num_layers=num_layers,
+                                num_layers=len(layers),
                                 block_size=block_size,
                                 head_size=head_size,
-                                dtype=self.kv_cache_dtype)[1]
+                                dtype=self.kv_cache_dtype)[1] * 2
                         attn_module.head_size = 128 + 2 # indexer and scale
             # TODO: Support other attention modules, e.g., cross-attention
             if attn_module.attn_type == AttentionType.DECODER:
