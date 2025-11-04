@@ -298,12 +298,13 @@ class ValidateSamplingParams(BaseHTTPMiddleware):
 
             # Only True and False are allowed for "thinking" in chat_template_kwargs.thinking.
             chat_template_kwargs = json_load.get("chat_template_kwargs")
-            if chat_template_kwargs is not None and "thinking" in chat_template_kwargs \
+            if chat_template_kwargs is not None and isinstance(chat_template_kwargs, dict) and "thinking" in chat_template_kwargs \
                     and chat_template_kwargs["thinking"] not in {True, False}:
                 chat_template_kwargs.pop("thinking")
             # Ignore guided decoding if parameter json_schema is missing.
             response_format = json_load.get("response_format")
-            if response_format is not None and "type" in response_format and response_format["type"] == "json_schema":
+            if response_format is not None and isinstance(response_format, dict) and "type" in response_format \
+                and response_format["type"] == "json_schema":
                 if "json_schema" not in response_format:
                     json_load.pop("response_format")
             # guided_decoding_backend is not supported
@@ -313,7 +314,7 @@ class ValidateSamplingParams(BaseHTTPMiddleware):
 
             if json_load.get("kv_transfer_params"):
                 max_tokens = json_load.get("max_tokens", -1)
-                if max_tokens < 0:
+                if isinstance(max_tokens, int) and max_tokens < 0:
                     json_load["max_tokens"] = int(os.getenv("DEFAULT_MAX_TOKENS", DEFAULT_MAX_MODEL_LEN))
                     request._body = json.dumps(json_load).encode("utf-8")
 
