@@ -137,7 +137,7 @@ class LLMDataDistManager:
         llm_config.enable_switch_role = True
         llm_config.enable_cache_manager = True
 
-        # RoCE timeout is 20s
+        # RoCE timeout is 31s, prevent pull kv timeout
         llm_config.sync_kv_timeout = 31000
 
         llm_config.enable_remote_cache_accessible = True
