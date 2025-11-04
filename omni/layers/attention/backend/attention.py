@@ -838,7 +838,10 @@ class AscendAttentionBackend(AttentionBackend):
             num_kv_heads: int,
             head_size: int,
     ) -> Tuple[int, ...]:
-        return (2, num_blocks, block_size, num_kv_heads * head_size)
+        if model_extra_config.operator_opt_config.use_tnd_pa:
+            return (2, num_blocks, num_kv_heads * head_size //NZ_DIM, block_size, NZ_DIM)
+        else:
+            return (2, num_blocks, block_size, num_kv_heads * head_size)
 
     @staticmethod
     def swap_blocks(
