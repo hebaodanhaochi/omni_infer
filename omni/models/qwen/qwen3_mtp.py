@@ -207,7 +207,12 @@ class Qwen3MultiTokenPredictor(nn.Module):
         self.cache_config = vllm_config.cache_config
         self.quant_config = vllm_config.quant_config
         self.mtp_start_layer_idx = self.config.num_hidden_layers
-        self.num_mtp_layers = getattr(self.config, "num_nextn_predict_layers", 0)
+        if self.config.num_nextn_predict_layers is None:
+            raise ValueError(
+                "if open mtp ,num_nextn_predict_layers should be getted from model config." \
+                "or you can just close mtp."
+            )
+        self.num_mtp_layers = self.config.num_nextn_predict_layers
         self.ignore_share_weight = True
 
         if self.num_mtp_layers > 3:
@@ -229,6 +234,8 @@ class Qwen3MultiTokenPredictor(nn.Module):
                 )
             }
         )
+        if self.layers == nn.ModuleDict():
+            raise ValueError("MTP layers are not properly initialized.")
         self.logits_processor = LogitsProcessor(
             self.config.vocab_size, logits_as_input=True
         )
