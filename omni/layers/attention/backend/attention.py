@@ -637,11 +637,11 @@ class AscendAttentionBackendImpl(AttentionImpl):
                                         "encoder/decoder cross-attention "
                                         "are not implemented for "
                                         "PallasAttentionBackendImpl")
-        if model_extra_config.operator_opt_config.enable_quant_cache:
+        if model_extra_config.operator_opt_config.fa_quant:
             k_scale = layer.k_scale
             v_scale = layer.v_scale
 
-        if model_extra_config.operator_opt_config.enable_quant_cache and attn_metadata.attn_state != AscendAttentionState.DecodeOnly:
+        if model_extra_config.operator_opt_config.fa_quant and attn_metadata.attn_state != AscendAttentionState.DecodeOnly:
             quant_key = torch_npu.npu_quantize(key.view(-1, self.num_kv_heads * self.head_size), k_scale.view(-1), None, torch.qint8, -1, True)
             quant_value = torch_npu.npu_quantize(value.view(-1, self.num_kv_heads * self.head_size), v_scale.view(-1), None, torch.qint8, -1, True)
             quant_key = quant_key.view(-1, self.num_kv_heads, self.head_size).contiguous()
@@ -671,14 +671,14 @@ class AscendAttentionBackendImpl(AttentionImpl):
                     stream_for_reshape_and_cache = torch.npu.current_stream()
                 with torch.npu.stream(stream_for_reshape_and_cache):
                     torch_npu._npu_reshape_and_cache(
-                        key if not model_extra_config.operator_opt_config.enable_quant_cache else quant_key,
-                        value if not model_extra_config.operator_opt_config.enable_quant_cache else quant_value,
+                        key if not model_extra_config.operator_opt_config.fa_quant else quant_key,
+                        value if not model_extra_config.operator_opt_config.fa_quant else quant_value,
                         self.key_cache.view(self.key_cache.shape[0], block_size, self.num_kv_heads, self.head_size),
                         self.value_cache.view(self.value_cache.shape[0], block_size, self.num_kv_heads, self.head_size),
                         attn_metadata.slot_mapping.int()
                     )
             else:
-                if model_extra_config.operator_opt_config.enable_quant_cache:
+                if model_extra_config.operator_opt_config.fa_quant:
                     torch_npu.npu_quant_scatter_(self.key_cache, attn_metadata.slot_indices, key.view(-1, 1, self.num_kv_heads * self.head_size), k_scale.view(-1), axis=-2, quant_axis=-1)
                     torch_npu.npu_quant_scatter_(self.value_cache, attn_metadata.slot_indices, value.view(-1, 1, self.num_kv_heads * self.head_size), v_scale.view(-1), axis=-2, quant_axis=-1)
                 else:
@@ -758,7 +758,7 @@ class AscendAttentionBackendImpl(AttentionImpl):
             block_tables = attn_metadata.block_tables
             attn_output = None
             if self.enable_graph_mode:
-                if model_extra_config.operator_opt_config.enable_quant_cache:
+                if model_extra_config.operator_opt_config.fa_quant:
                     attn_output, _ = tng.ops.npu_fused_infer_attention_score(
                         torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
                         self.key_cache.view(self.key_cache.shape[0], self.key_cache.shape[1], -1),
@@ -791,7 +791,7 @@ class AscendAttentionBackendImpl(AttentionImpl):
                         inner_precise=1
                     )
             else:
-                if model_extra_config.operator_opt_config.enable_quant_cache:
+                if model_extra_config.operator_opt_config.fa_quant:
                     attn_output, _ = torch_npu.npu_fused_infer_attention_score(
                         query,
                         self.key_cache,
@@ -920,10 +920,8 @@ class AscendAttentionBackend(AttentionBackend):
     tuple[torch.Tensor, ...]:
         # KVCache needs to store the shape of the reduced dimension [num_blocks, block_size, 1, kv_lora_rank] [num_blocks, block_size, 1, rope_dim]
         # The shape of the augmented dimension is [num_blocks, block_size, head_num, head_dim]
-        if model_extra_config.operator_opt_config.enable_quant_cache:
-            dtype = torch.int8
         layer_kv_caches = torch.zeros(kv_cache_shape,
-                                      dtype=dtype,
+                                      dtype=dtype if not model_extra_config.operator_opt_config.fa_quant else torch.int8,
                                       device=device)
         if not int(os.getenv("NO_NPU_MOCK", "0")) and device != "cpu":
             torch_npu.npu_format_cast(layer_kv_caches, 2)
