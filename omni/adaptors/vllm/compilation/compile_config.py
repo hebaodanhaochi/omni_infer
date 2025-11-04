@@ -13,8 +13,6 @@ from vllm.utils import supports_dynamo
 
 from omni.models.config_loader.loader import model_extra_config
 
-import omni.models.config_loader.loader as loader
-
 logger = init_logger(__name__)
 
 MAX_GEAR_NUM = 6
@@ -130,7 +128,7 @@ class NPUCompilationConfig:
         ]:
             if not self.backend or self.backend == "":
                 config = get_torchair_config(vllm_config)
-                if loader.INPLACE_ADD_RMS_NORM_FUSION_PASS:
+                if model_extra_config.operator_opt_config.inplace_add_rms_norm_fustion_pass:
                     config.ge_config.optimization_switch = "InplaceAddRmsNormFusionPass:off"
                 npu_backend = torchair.get_npu_backend(compiler_config=config)
                 logger.info(f"Using torchair backend!")

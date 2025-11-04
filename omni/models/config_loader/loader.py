@@ -8,12 +8,11 @@ import torch.distributed
 
 from vllm.logger import logger
 import omni.adaptors.vllm.envs as envs
-from omni.models.config_loader.features import apply_eager_mode_config
+from omni.models.config_loader.features import apply_eager_mode_config, apply_fusion_pass
 
 default_config_path = os.path.normpath(os.path.join(os.path.abspath(__file__), '../../configs'))
 
 _MODEL_EXTRA_CONFIG_UPDATERS = {}
-INPLACE_ADD_RMS_NORM_FUSION_PASS = False
 
 def register_config_updaters(config_updater_name: str):
     def warpper(func):
@@ -216,10 +215,6 @@ def parse_hf_config(hf_config):
     else:
         quant_type = "bf16"
 
-    if model_name == "pangu_ultra_moe" and quant_type.startswith("w4a8"):
-        global INPLACE_ADD_RMS_NORM_FUSION_PASS
-        INPLACE_ADD_RMS_NORM_FUSION_PASS = True
-
     return model_name, quant_type
 
 
@@ -323,6 +318,7 @@ def _validate_config():
         logger.warning(
             f"[WARNING] Eager mode disables all these optimization configurations by default."
         )
+    apply_fusion_pass(model_extra_config)
 
 
 @register_config_updaters('update_task_config')
