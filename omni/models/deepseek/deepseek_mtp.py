@@ -95,7 +95,6 @@ class DeepseekMultiTokenPredictorLayer(DeepseekDecoderLayer):
             input_size=2 * self.config.hidden_size,
             output_size=self.config.hidden_size,
             bias=False,
-            quant_config=self.quant_config,
             reduce_results=False,
             tp_size=self.eh_tp_size,
             tp_rank=self.eh_tp_rank,
