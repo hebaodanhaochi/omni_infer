@@ -55,10 +55,6 @@ class NestedBaseValidator(BaseValidator):
         return self.check_field(value, self.param_name)
     
     def check_field(self, value, param_name: str) -> Optional[str]:
-        if self.checker_condition and self.checker_condition(param_name):
-            if self.checker:
-                if err_str := self.checker(param_name, value):
-                    return err_str
         if isinstance(value, dict):
             return self.check_dict_subfield(value, param_name)
         if isinstance(value, list):
@@ -68,7 +64,7 @@ class NestedBaseValidator(BaseValidator):
     def check_dict_subfield(self, value, cur_param: str) -> Optional[str]:
         for name, val in list(value.items()):
             sub_cur_param = f'{cur_param}.{name}'
-            if self.checker_condition and self.checker_condition(sub_cur_param):
+            if self.checker_condition and self.checker_condition(sub_cur_param, cur_param):
                 if self.checker:
                     if err_str := self.checker(sub_cur_param, value):
                         return err_str
@@ -92,9 +88,12 @@ class SupportedValidator(NestedBaseValidator):
             self,
             param_name: str,
             error_msg: Optional[str] = None,
-            subfield: list = []
+            subfield: list = [],
+            skip_check_subfield: list = []
     ):
-        def checker_condition(param_name: str):
+        def checker_condition(param_name: str, upper_param: str = None):
+            if upper_param:
+                return param_name not in self.subfield and upper_param not in self.skip_check_subfield
             return param_name not in self.subfield
         
         def checker(param_name: str, value: Any):
@@ -102,6 +101,7 @@ class SupportedValidator(NestedBaseValidator):
             return None
         
         super().__init__(param_name, error_msg, subfield, checker_condition, checker)
+        self.skip_check_subfield = skip_check_subfield
 
 
 class NestedValueValidator(NestedBaseValidator):
@@ -112,7 +112,7 @@ class NestedValueValidator(NestedBaseValidator):
         subfield: list[str] = [],
         target_values: list[str] = []
     ):
-        def checker_condition(param_name: str):
+        def checker_condition(param_name: str, upper_param: str = None):
             return param_name in self.subfield
         
         def checker(param_name: str, value: Any):
@@ -195,7 +195,8 @@ def create_validator(param_name: str, config: dict[str, Any]) -> Optional[BaseVa
         return SupportedValidator(
             param_name=config.get("param_name", param_name),
             error_msg=config.get("error_msg"),
-            subfield=config.get("subfield", [])
+            subfield=config.get("subfield", []),
+            skip_check_subfield=config.get("skip_check_subfield", [])
         )
     
     elif validator_type == "incompatibility":

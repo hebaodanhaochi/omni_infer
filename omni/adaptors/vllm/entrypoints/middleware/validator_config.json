@@ -44,7 +44,8 @@
         "tools": {
             "validator_type": "supported",
             "subfield": ["tools", "tools.function", "tools.function.description", "tools.function.name", "tools.function.parameters", 
-                         "tools.function.strict", "tools.type"]
+                         "tools.function.strict", "tools.type"],
+            "skip_check_subfield": ["tools.function.parameters"]
         },
         "chat_template_kwargs": {
             "validator_type": "supported",
