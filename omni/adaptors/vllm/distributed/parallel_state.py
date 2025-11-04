@@ -238,6 +238,7 @@ def initialize_model_parallel(
     )
     initialize_mlp_tp_group(backend)
     initialize_local_world_group(backend)
+    initialize_eh_proj_tp_group(backend)
 
     if model_extra_config.operator_opt_config.enable_prefill_micro_batch:
         initialize_stream1_attn_group(backend)
