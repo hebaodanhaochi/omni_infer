@@ -479,92 +479,90 @@ class AscendAttentionBackendImpl(AttentionImpl):
             return self.forward_vanilla(*args, **kwargs)
 
     def forward_pa(
-            self,
-            layer: AttentionLayer,
-            query: torch.Tensor,
-            key: torch.Tensor,
-            value: torch.Tensor,
-            kv_cache: Tuple,
-            attn_metadata: AscendMetadata,
-            output: Optional[torch.Tensor] = None,
-            trace_flag: bool = True,
-    ) -> torch.Tensor:
-        num_tokens = query.shape[0]
-        if output is None:
-            output = torch.empty(num_tokens,
-                                 self.num_heads,
-                                 self.head_size,
-                                 dtype=query.dtype,
-                                 device=query.device)
+                self,
+                layer: AttentionLayer,
+                query: torch.Tensor,
+                key: torch.Tensor,
+                value: torch.Tensor,
+                kv_cache: Tuple,
+                attn_metadata: AscendMetadata,
+                output: Optional[torch.Tensor] = None,
+                trace_flag: bool = True,
+        ) -> torch.Tensor:
+            num_tokens = query.shape[0]
+            if output is None:
+                output = torch.empty(num_tokens,
+                                    self.num_heads,
+                                    self.head_size,
+                                    dtype=query.dtype,
+                                    device=query.device)
 
-        if attn_metadata is None:
-            return output.view(num_tokens, self.hidden_size)
+            if attn_metadata is None:
+                return output.view(num_tokens, self.hidden_size)
 
-        if not (layer._k_scale_float == 1.0 and layer._v_scale_float == 1.0):
-            raise RuntimeError("layer._k_scale_float and layer._v_scale_float must both be 1.0")
-        attn_type = self.attn_type
-        if attn_type != AttentionType.DECODER:
-            raise NotImplementedError("Encoder self-attention and "
-                                        "encoder/decoder cross-attention "
-                                        "are not implemented for "
-                                        "PallasAttentionBackendImpl")
-        # View q k v to TND.
-        query = query.view(-1, self.num_heads, self.head_size).contiguous()
-        key = key.view(-1, self.num_kv_heads, self.head_size).contiguous()
-        value = value.view(-1, self.num_kv_heads, self.head_size).contiguous()
-        num_batch = attn_metadata.seq_lens.shape[0] 
-        # value = value.contiguous()
+            if not (layer._k_scale_float == 1.0 and layer._v_scale_float == 1.0):
+                raise RuntimeError("layer._k_scale_float and layer._v_scale_float must both be 1.0")
+            attn_type = self.attn_type
+            if attn_type != AttentionType.DECODER:
+                raise NotImplementedError("Encoder self-attention and "
+                                            "encoder/decoder cross-attention "
+                                            "are not implemented for "
+                                            "PallasAttentionBackendImpl")
+            # View q k v to TND.
+            query = query.view(-1, self.num_heads, self.head_size).contiguous()
+            key = key.view(-1, self.num_kv_heads, self.head_size).contiguous()
+            value = value.view(-1, self.num_kv_heads, self.head_size).contiguous()
+            num_batch = attn_metadata.seq_lens.shape[0]
+            # value = value.contiguous()
 
-        # update kv cache
-        if kv_cache[0].numel() > 0 or kv_cache[1].numel():
-            block_size = kv_cache[0].shape[-2]
-            assert block_size == 128, f"{block_size}"
-            torch_npu.npu_scatter_pa_kv_cache(
-                key,
-                value,
-                kv_cache[0],
-                kv_cache[1],
-                attn_metadata.slot_mapping
-            )
+            # update kv cache
+            if kv_cache[0].numel() > 0 or kv_cache[1].numel():
+                block_size = kv_cache[0].shape[-2]
+                torch_npu.npu_scatter_pa_kv_cache(
+                    key,
+                    value,
+                    kv_cache[0],
+                    kv_cache[1],
+                    attn_metadata.slot_mapping
+                )
 
-        if self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly:
-            attn_output = tng.ops.npu_fused_infer_attention_score_v2(
-                torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
-                kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
-                kv_cache[1].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
-                num_query_heads=self.num_heads,
-                num_key_value_heads=self.num_kv_heads,
-                input_layout="BNSD",
-                softmax_scale=self.scale,
-                block_table=attn_metadata.block_tables,
-                block_size=block_size,
-                sparse_mode=3,
-                atten_mask=AscendAttentionBackendImpl.SHARE_MASK_TRIL_SPARSE,
-                actual_seq_kvlen=attn_metadata.seq_lens,
-                inner_precise=1
-            )[0]
-        else:
-            attn_output = torch_npu.npu_fused_infer_attention_score_v2(
-                query,
-                kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
-                kv_cache[1].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
-                num_query_heads=self.num_heads,
-                num_key_value_heads=self.num_kv_heads,
-                input_layout="TND",
-                softmax_scale=self.scale,
-                block_table=attn_metadata.block_tables,
-                block_size=block_size,
-                sparse_mode=3,
-                atten_mask=AscendAttentionBackendImpl.SHARE_MASK_TRIL_SPARSE,
-                actual_seq_qlen=attn_metadata.query_lens.cumsum(dim=0),
-                actual_seq_kvlen=attn_metadata.seq_lens,
-            )[0]
+            if self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly:
+                attn_output = tng.ops.npu_fused_infer_attention_score_v2(
+                    torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
+                    kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
+                    kv_cache[1].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
+                    num_query_heads=self.num_heads,
+                    num_key_value_heads=self.num_kv_heads,
+                    input_layout="BNSD",
+                    softmax_scale=self.scale,
+                    block_table=attn_metadata.block_tables,
+                    block_size=block_size,
+                    sparse_mode=3,
+                    atten_mask=AscendAttentionBackendImpl.SHARE_MASK_TRIL_SPARSE,
+                    actual_seq_kvlen=attn_metadata.seq_lens,
+                    inner_precise=1
+                )[0]
+            else:
+                attn_output = torch_npu.npu_fused_infer_attention_score_v2(
+                    query,
+                    kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
+                    kv_cache[1].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
+                    num_query_heads=self.num_heads,
+                    num_key_value_heads=self.num_kv_heads,
+                    input_layout="TND",
+                    softmax_scale=self.scale,
+                    block_table=attn_metadata.block_tables,
+                    block_size=block_size,
+                    sparse_mode=3,
+                    atten_mask=AscendAttentionBackendImpl.SHARE_MASK_TRIL_SPARSE,
+                    actual_seq_qlen=attn_metadata.query_lens.cumsum(dim=0),
+                    actual_seq_kvlen=attn_metadata.seq_lens,
+                )[0]
 
-        output = output.view_as(attn_output)
-        output.copy_(attn_output)
-    
-        return output.view(num_tokens, self.hidden_size)
+            output = output.view_as(attn_output)
+            output.copy_(attn_output)
 
+            return output.view(num_tokens, self.hidden_size)      
     def forward_vanilla(
             self,
             layer: AttentionLayer,
