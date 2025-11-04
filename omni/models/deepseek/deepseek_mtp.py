@@ -36,7 +36,7 @@ else:
     from .deepseek_v3 import DeepseekDecoderLayer, generate_sp_inputs
 
 from omni.layers.layernorm import RMSNorm #zxp: not use
-from omni.layers.linear import ColumnParallelFlashCommLinear
+from omni.layers.linear import AscendRowParallelLinear
 from omni.layers.moe.fused_moe.layer import FusedMoE
 from omni.layers.vocab_parallel_embedding import (
     ParallelLMHead,
@@ -91,7 +91,7 @@ class DeepseekMultiTokenPredictorLayer(DeepseekDecoderLayer):
         self.eh_tp_size = get_eh_proj_tp_group().world_size if tp_size == 1 else 1
         self.eh_tp_rank = get_eh_proj_tp_group().rank_in_group if tp_size == 1 else 0
         # self.eh_proj = nn.Linear(2 * self.config.hidden_size, self.config.hidden_size, bias=False)
-        self.eh_proj = ColumnParallelFlashCommLinear(
+        self.eh_proj = AscendRowParallelLinear(
             input_size=2 * self.config.hidden_size,
             output_size=self.config.hidden_size,
             bias=False,
@@ -137,12 +137,12 @@ class DeepseekMultiTokenPredictorLayer(DeepseekDecoderLayer):
         previous = self.hnorm(previous_hidden_states)
         cat_hidden_states = torch.cat([tok_embeds, previous], dim=-1)
         if tp_size == 1 and self.eh_tp_size > 1:
-            cat_hidden_states = get_eh_proj_tp_group().all_gather(cat_hidden_states, dim=0)
+            cat_hidden_states = get_eh_proj_tp_group().all_to_all(cat_hidden_states, -1, 0)
 
         hidden_states, _ = self.eh_proj.forward(cat_hidden_states)
 
         if tp_size == 1 and self.eh_tp_size > 1:
-            hidden_states = get_eh_proj_tp_group().all_to_all(hidden_states)
+            hidden_states = get_eh_proj_tp_group().reduce_scatter(hidden_states)
 
         encoded_states, residual = DeepseekDecoderLayer.forward(
             self,
