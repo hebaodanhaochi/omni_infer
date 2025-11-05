@@ -848,7 +848,7 @@ class DeepseekMLA(nn.Module):
         if isinstance(kv_cache, Dict):
             kv_cache = kv_cache.get("kv_cache")
         if kv_cache is not None and isinstance(kv_cache, Tuple) and kv_cache[0].numel() > 0:
-            raise RuntimeError(f"Should not come here.")
+            # raise RuntimeError(f"Should not come here.")
             # k_pe:BNS,64 kv_a:BNS, 512, kv_states:bnsd, cos,sin:bnsd,kv cache:bsnd
             _, _, k_pe, kv_a = torch_npu.npu_kv_rmsnorm_rope_cache(
                 latent_cache.view(-1, 1, 1, 576), # bnsd
@@ -916,7 +916,7 @@ class DeepseekMLA(nn.Module):
             ):
                 if prefill_metadata.kv_index_list and kv_cache is not None and isinstance(kv_cache, Tuple) and\
                         kv_cache[0].numel() > 0 and not self.fa_quant:
-                    raise RuntimeError(f"Should not come here.")
+                    # raise RuntimeError(f"Should not come here.")
                     # adapt nz
                     block_num, block_size, head_size, _ = kv_cache[0].shape
                     kv_cache_a = (kv_cache[0]
@@ -1052,7 +1052,7 @@ class DeepseekMLA(nn.Module):
             cos, sin = attn_metadata.decode.cos, attn_metadata.decode.sin
             cache_index = attn_metadata.slot_mapping.view(bsz, -1)
 
-            if model_extra_config.operator_opt_config.enable_dsa:
+            if model_extra_config.operator_opt_config.enable_dsa or model_extra_config.operator_opt_config.use_omni_cache:
                 cache_mode = "PA_BSND"
                 q_nope, q_pe, dequant_scale_q_nope, qr, dequant_scale_q_norm = torch.ops.npu.npu_mla_prolog_v3(
                     token_x = hidden_states_mla_prolog.view(bsz, 1, -1),
@@ -1140,7 +1140,12 @@ class DeepseekMLA(nn.Module):
             with ConditionalTNGScope(multi_stream=model_extra_config.operator_opt_config.moe_multi_stream_tune,
                                             stream_id='11', 
                                             core_num=model_extra_config.operator_opt_config.mla_multistream_limit_core):
-                cache_mode = "PA" if model_extra_config.operator_opt_config.enable_dsa else "PA_NZ"
+                cache_mode = (
+                        "PA"
+                        if model_extra_config.operator_opt_config.enable_dsa
+                        or model_extra_config.operator_opt_config.use_omni_cache
+                        else "PA_NZ"
+                    )
                 kv = kv.unsqueeze(1).unsqueeze(1)
                 cos, sin = attn_metadata.decode.cos, attn_metadata.decode.sin
                 tmp_slot_mapping = attn_metadata.slot_mapping
@@ -1256,17 +1261,24 @@ class DeepseekMLA(nn.Module):
                     sparse_mode=3,
                 )
         else:
+            num_tokens = attn_metadata.decode.seq_lens.size(0)
+            q_nope = q_nope.view(num_tokens, 1, self.num_local_heads, 512)
+            q_pe = q_pe.view(num_tokens, 1, self.num_local_heads, 64)
+            k_nope = k_nope.view(-1, 128, 512)
+            k_rope = k_rope.view(-1, 128, 64)
+
             attn_output, _ = op_scope.npu_fused_infer_attention_score(
                 q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
                 num_heads=self.num_local_heads,
-                num_key_value_heads=1, input_layout=input_layout,
+                num_key_value_heads=1,
+                input_layout="BSND",
                 atten_mask=attn_mask,
                 sparse_mode=sparse_mode,
                 scale=self.scale,
                 antiquant_mode=0, antiquant_scale=None,
                 block_table=attn_metadata.decode.block_table,
                 block_size=128,
-                actual_seq_lengths=self.actual_seq_lengths[bsz],
+                # actual_seq_lengths=self.actual_seq_lengths[bsz],
                 actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
             )
 
