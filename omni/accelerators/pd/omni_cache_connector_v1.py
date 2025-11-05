@@ -511,6 +511,7 @@ class PrefillConnectorWorker:
                 "--num-blocks", str(omni_cache.num_blocks),
                 "--num-layers", str(omni_cache.num_layers),
                 "--tokens-per-block", str(omni_cache.node_block_size),
+                "--dims",  ",".join(map(str, omni_cache.head_sizes)),
                 # "--block-size", str(block_len_dtype * data_type_size), # no block size parameter now
             ]
             logger.warning(f"<<<Executing {cmd}")
@@ -790,6 +791,7 @@ class DecodeConnectorWorker:
                 "--tokens-per-block", str(omni_cache.block_size),
                 "--num-layers", str(omni_cache.num_layers),
                 "--num-connections-per-req", str(PER_REQUEST_CONNECTION),
+                "--dims",  ",".join(map(str, omni_cache.head_sizes)),
                 # "--block-size", str(block_len_dtype * data_type_size),
                 # "--kv-layers", str(omni_cache.num_layers),
                 # "--kv-tokens", str(omni_cache.block_size),
