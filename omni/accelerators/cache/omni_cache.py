@@ -803,7 +803,8 @@ def create_omni_cache(
         )
         # replace kv_a and k_pe in self.kv_caches by host swap caches
         num_layers = len(runner.kv_caches)
-        if not is_prefill:
+        # if not is_prefill:
+        if model_extra_config.operator_opt_config.enable_dsa:
             for i in range(num_layers):
                 rest = runner.kv_caches[i]
                 t0, t1 = omni_cache.host_swap_tensor[i][0], omni_cache.host_swap_tensor[i][1]
