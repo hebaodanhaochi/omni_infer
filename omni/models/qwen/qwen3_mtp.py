@@ -234,8 +234,6 @@ class Qwen3MultiTokenPredictor(nn.Module):
                 )
             }
         )
-        if self.layers == nn.ModuleDict():
-            raise ValueError("MTP layers are not properly initialized.")
         self.logits_processor = LogitsProcessor(
             self.config.vocab_size, logits_as_input=True
         )
