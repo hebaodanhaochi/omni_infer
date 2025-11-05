@@ -160,6 +160,11 @@ class PostDrafter(EagleProposer):
             if previous_hidden_states.shape[0] < input_ids.shape[0]:
                 previous_hidden_states = get_tp_group().all_gather(previous_hidden_states, dim=0)
 
+        if model_extra_config.operator_opt_config.use_omni_cache:
+            kv_cache_flag = attn_metadata
+        else:
+            kv_cache_flag = kv_caches
+            
         if kv_caches is None:
             with set_forward_context(None, self.vllm_config):
                 for i in range(self.speculative_config.num_speculative_tokens):

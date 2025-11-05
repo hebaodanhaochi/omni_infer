@@ -299,13 +299,16 @@ class NPUWorker(WorkerBase):
                 f" {free_npu_memory}. This happens when the NPU memory was "
                 "not properly cleaned up before initializing the vLLM instance."
             )
-
         usable_memory_size = total_npu_memory * self.cache_config.gpu_memory_utilization - peak_memory
         npu_kv_cache_bytes = max(usable_memory_size, 0)
         logger.info(
             f"Available memory: {usable_memory_size}, total memory: {total_npu_memory}"
         )
         return int(npu_kv_cache_bytes)
+
+    def load_kv_cache(self, info_load_reqs) -> List[int]:
+        result = self.model_runner.load_kv_cache(info_load_reqs)
+        return result
 
     def execute_model(
         self,

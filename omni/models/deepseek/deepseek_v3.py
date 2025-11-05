@@ -51,9 +51,9 @@ from vllm.distributed import (
 )
 from vllm.model_executor.layers.logits_processor import LogitsProcessor
 from vllm.model_executor.models.utils import (
-    PPMissingLayer, 
-    is_pp_missing_parameter, 
-    make_layers, 
+    PPMissingLayer,
+    is_pp_missing_parameter,
+    make_layers,
     make_empty_intermediate_tensors_factory,
 )
 from vllm.model_executor.model_loader.weight_utils import default_weight_loader
@@ -75,6 +75,7 @@ from omni.adaptors.vllm.distributed.parallel_state import (
     get_mlp_tp_group,
     GroupCoordinator
 )
+import torch.nn.functional as F
 
 from omni.layers.moe.fused_moe.layer import FusedMoE
 from omni.layers.moe.deepseek_moe import DeepseekMoE 
@@ -476,13 +477,6 @@ class DeepseekV3Model(nn.Module):
     ) -> Union[torch.Tensor, IntermediateTensors]:
         attn_metadata_first = self.get_layer_attn_metadata(attn_metadata, 0)
 
-        if model_extra_config.operator_opt_config.use_omni_cache:
-            if attn_metadata_first is not None and attn_metadata_first.prefill is not None:
-                attn_metadata_first.omni_cache.synchronize_h2d(
-                    prefix_meta=attn_metadata_first.prefill.prefix_meta,
-                    layer_idx=0,
-                )
-
         if model_extra_config.operator_opt_config.enable_prefill_micro_batch and \
             attn_metadata is not None and attn_metadata_first is not None \
             and attn_metadata_first.prefill is not None and \
@@ -605,7 +599,7 @@ class DeepseekV3Model(nn.Module):
             # 3. stream0: mlp (current layer) + attn (next layer)
             # 4. stream1: mlp (current layer) + attn (next layer)
             with torch.npu.stream(curr_stream):
-                pad_size_mb0 = self._get_pad_size(positions_mb0.shape[0])
+                pad_size_mb0 = _get_pad_size(positions_mb0.shape[0], self.tp_size)
                 positions_mb0 = self.pad_tensor(positions_mb0, pad_size_mb0, 0)
                 padding = torch.randint(1, self.vocab_size, (pad_size_mb0,),
                                         dtype=input_ids.dtype,
@@ -619,7 +613,7 @@ class DeepseekV3Model(nn.Module):
                                                                               metadata0,
                                                                               residual_mb0)
             with torch.npu.stream(self.stream1):
-                pad_size_mb1 = self._get_pad_size(positions_mb1.shape[0])
+                pad_size_mb1 = _get_pad_size(positions_mb1.shape[0], self.tp_size)
                 positions_mb1 = self.pad_tensor(positions_mb1, pad_size_mb1, 0)
                 padding = torch.randint(1, self.vocab_size, (pad_size_mb1,),
                                         dtype=input_ids.dtype,
@@ -727,10 +721,6 @@ class DeepseekV3Model(nn.Module):
         """Split tensor into two parts along specified dimension at split index."""
         return torch.split(ori_tensor, [split_idx, ori_tensor.size(split_dim) - split_idx], dim=split_dim)
 
-    def _get_pad_size(self, num_seqs):
-        """Calculate padding size needed to make sequence count divisible by tp size."""
-        return (self.tp_size - num_seqs % self.tp_size) % self.tp_size
-
     def partition_list(self, lst, pos):
         """Partition list into two parts with balanced sum around target position."""
         target = pos // 2
@@ -761,8 +751,9 @@ class DeepseekV3Model(nn.Module):
 
     def pad_tensor(self, tensor, pad_size, pad_value=0):
         """Pad tensor with specified value along first dimension."""
+        padded_shape = (pad_size, tensor.shape[-1]) if tensor.dim() > 1 else (pad_size,)
         padding = torch.full(
-            (pad_size,),
+            padded_shape,
             pad_value,
             dtype=tensor.dtype,
             device=tensor.device
@@ -795,7 +786,7 @@ class DeepseekV3Model(nn.Module):
         else:
             metadata_out = self.refresh_metadata(slot_mapping2, pad_size, seq_lens2, query_lens2, block_table, max_num_tokens, metadata)
         return metadata_out
-    
+
     def refresh_metadata(self, slot_mapping, pad_size, seq_lens, query_lens, block_table, max_num_tokens, metadata):
         metadata_out = copy.deepcopy(metadata)
         slot_mapping = self.pad_tensor(slot_mapping, pad_size, pad_value=-1)
@@ -822,7 +813,7 @@ class DeepseekV3ForCausalLM(nn.Module):
         "experts":
         ["experts.0.gate_proj", "experts.0.up_proj", "experts.0.down_proj"]
     }
-    
+
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__()
 

@@ -161,7 +161,6 @@ def apply_kv_cache_patch():
     kv_cache_utils.hash_block_tokens = patched
     patched.is_patched = True
 
-
 def register() -> str:
     """Register the NPU platform for vLLM.
 
@@ -365,6 +364,9 @@ class NPUPlatform(Platform):
             apply_kv_cache_patch()
             apply_constant_list_patch()
         import omni.quantization  # noqa: F401
+        from omni.adaptors.vllm.ems.ems_env import EmsEnv
+        if EmsEnv.enable_vllm_ems:
+            from omni.adaptors.vllm.patches import ems_patch
 
     @classmethod
     def get_device_capability(cls, device_id: int = 0) -> None:

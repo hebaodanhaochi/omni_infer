@@ -74,14 +74,15 @@ private:
                     block_list_t block_list;
                     block_list.assign(recv_buffer.begin(), recv_buffer.begin() + num_blocks);
 
-#ifdef CONTENT_CHECK
-                    auto bufs = bt.get_buffers(0, block_list, 0);
-                    for (int i = 0; i < block_list.size(); i++)
-                    {
-                        int64_t *data = static_cast<int64_t *>(bufs[i].data());
-                        *data = block_list[i];
-                    }
-#endif
+// #ifdef CONTENT_CHECK
+//                     auto bufs = bt.get_buffers(0, block_list, 0);
+//                     for (std::size_t i = 0; i < block_list.size(); ++i)
+//                     {
+//                         int64_t *data = static_cast<int64_t *>(bufs[i].data());
+//                         *data = block_list[i];
+//                         std::cerr << "Check content: " << *data << " : " << block_list[i] << "\n";
+//                     }
+// #endif
 
                     co_await asio::async_write(socket_,
                                                bt.get_buffers(0, block_list, 0),
@@ -104,9 +105,25 @@ class Server
 {
 public:
     Server(asio::io_context &io_context, boost::asio::ip::tcp::endpoint &ep, BlockTable &bt)
-        : acceptor_(io_context, ep), bt(bt)
+        : acceptor_(io_context), bt(bt)
     {
-        std::cout << "OX Listening Port:" << ep.port() << std::endl;
+        boost::system::error_code ec;
+
+        acceptor_.open(ep.protocol(), ec);
+        if (ec) throw boost::system::system_error(ec);
+
+        // only use SO_REUSEADDR，to avoid EADDRINUSE caused by TIME_WAIT etc. 
+        acceptor_.set_option(asio::socket_base::reuse_address(true), ec);
+        if (ec) std::cerr << "Failed to set SO_REUSEADDR: " << ec.message() << std::endl;
+
+        // bind and listen
+        acceptor_.bind(ep, ec);
+        if (ec) throw boost::system::system_error(ec);
+
+        acceptor_.listen(asio::socket_base::max_listen_connections, ec);
+        if (ec) throw boost::system::system_error(ec);
+
+        std::cout << "OX Listening Port:" << acceptor_.local_endpoint().port() << std::endl;
     }
 
     asio::awaitable<void> run()
@@ -116,6 +133,8 @@ public:
             try
             {
                 tcp::socket socket = co_await acceptor_.async_accept(asio::use_awaitable);
+
+                optimize_tcp_socket(socket);
 
                 std::cout << "New connection from: "
                           << socket.remote_endpoint().address().to_string()

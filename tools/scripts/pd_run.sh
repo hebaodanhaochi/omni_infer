@@ -400,6 +400,8 @@ echo "=================="
 
 # Execute Python script
 
+bash setup_hugetlbfs_2MB.sh
+
 common_operations() {
   local mtp_args=""
   if [ "$NUM_SPECULATIVE_TOKENS" -ne 0 ]; then
@@ -423,6 +425,7 @@ common_operations() {
     --additional-config "$ADDITIONAL_CONFIG" \
     $mtp_args \
     --extra-args "$EXTRA_ARGS"
+    # --enable-mtp \
 }
 
 start_ray_log_rotate(){

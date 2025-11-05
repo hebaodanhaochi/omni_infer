@@ -1,0 +1,1505 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025 Huawei Technologies Co., Ltd. All Rights Reserved.
+
+import json
+import os
+import sys
+import pickle
+import queue
+import socket
+import struct
+import subprocess
+import threading
+import time
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Optional, Tuple, List, Dict
+from dataclasses import dataclass, field
+
+import torch
+import zmq
+import uuid
+import msgpack
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+
+from omni.accelerators.cache.omni_cache import BaseOmniCache
+
+from vllm.config import VllmConfig
+from vllm.distributed.kv_transfer.kv_connector.v1.base import (
+    KVConnectorBase_V1, KVConnectorMetadata, KVConnectorRole)
+from vllm.distributed.parallel_state import (
+    get_tensor_model_parallel_rank, get_tensor_model_parallel_world_size,
+    get_tp_group)
+from vllm.envs import VLLM_RPC_TIMEOUT
+from vllm.logger import init_logger
+from vllm.utils import get_open_port
+
+from omni.accelerators.pd.utils import get_config_from_dict_or_env
+# from omni.accelerators.pd.llmdatadist_manager import LLMDataDistManager, LLMDataDistConfig
+
+if TYPE_CHECKING:
+    from vllm.config import KVTransferConfig
+    from vllm.attention.backends.abstract import AttentionMetadata
+    from vllm.forward_context import ForwardContext
+    from vllm.v1.request import Request
+from vllm.v1.core.kv_cache_manager import KVCacheBlocks
+from vllm.v1.core.sched.output import SchedulerOutput
+from vllm.v1.request import Request, RequestStatus
+from vllm.model_executor.models.utils import extract_layer_index
+
+from omni.models.config_loader.loader import model_extra_config
+
+GET_META_MSG = b"get_meta_msg"
+logger = init_logger(__name__)
+
+# seconds, used to free blocks after a delay once the request is finished
+BLOCK_RELEASE_DELAY = 3000
+PER_REQUEST_CONNECTION = 8
+
+BASE_DIR = os.path.dirname(__file__)
+OX_PATH = os.environ.get("OX_PATH", os.path.join(BASE_DIR, "ox2/ox"))
+OX_LOG_PATH = os.environ.get("OX_LOG_PATH", os.path.join("/data/ox_log"))
+
+# Cluster/P-node configuration
+P_NODE_LIST = os.environ.get("P_NODE_LIST", "7.150.13.67,7.150.14.143")
+
+CLUSTER_LIST = [part.strip() for part in P_NODE_LIST.split(';') if part.strip()]
+CLUSTER_SIZE = [len(part.split(',')) for part in CLUSTER_LIST][0]
+
+NODE_IP_SPECS = [ip.strip()
+              for segment in P_NODE_LIST.split(';')
+              for ip in segment.split(',')
+              if ip.strip()]
+
+BASE_PORT = int(os.environ.get("BASE_PORT", "15077"))
+ZMQ_BASE_PORT = int(os.environ.get("ZMQ_BASE_PORT", "17555"))
+
+P_NODE_PORT_LIST = ';'.join(
+    ','.join(f"{h.strip()}:{BASE_PORT}" for h in grp.split(',') if h.strip())
+    for grp in P_NODE_LIST.split(';') if grp.strip()
+)
+
+# TODO: get node_list for D side from env variable
+D_SIDE_NODE_LIST = os.environ.get("D_SIDE_NODE_LIST", "7.150.13.67,7.150.14.143")
+BASE_D_PORT = int(os.environ.get("BASE_D_PORT", "15555"))
+
+@dataclass
+class ReqMeta:
+    local_block_ids: List[List[int]]
+    remote_block_ids: List[int]
+    remote_host: str
+    remote_cluster_id: str
+    spec_token_ids: Optional[List[int]]
+    remote_dp_rank: Optional[int]
+    remote_request_id: Optional[str]
+
+
+@dataclass
+class ReqMetaPrefill:
+    finish_time: float
+
+
+class DatadistConnectorMetadata(KVConnectorMetadata):
+    """Metadata for datadist connector (decode path)."""
+
+    def __init__(self):
+        self.requests: Dict[str, ReqMeta] = {}
+
+    def add_new_req(
+        self,
+        request_id: str,
+        local_block_ids: List[List[int]],
+        kv_transfer_params: Dict[str, Any],
+    ):
+        self.requests[request_id] = ReqMeta(
+            local_block_ids=local_block_ids,
+            remote_block_ids=kv_transfer_params["remote_block_ids"],
+            remote_host=kv_transfer_params["remote_host_ip"],
+            remote_cluster_id=kv_transfer_params["remote_cluster_id"],
+            spec_token_ids=kv_transfer_params["spec_token_ids"],
+            remote_dp_rank=kv_transfer_params.get("remote_dp_rank", 0),
+            remote_request_id=kv_transfer_params.get("remote_request_id"),
+        )
+
+
+class DatadistConnectorMetadataPrefill(KVConnectorMetadata):
+    """Metadata for datadist connector (prefill path)."""
+
+    def __init__(self):
+        self.requests: Dict[str, ReqMetaPrefill] = {}
+
+    def add_new_req(
+        self,
+        request_id: str,
+        finish_time: float,
+    ):
+        self.requests[request_id] = ReqMetaPrefill(finish_time=finish_time)
+
+
+class DTypeUtils:
+    """
+    Static helper for converting common dtype strings
+    to their corresponding byte sizes.
+    """
+
+    # Central registry: dtype alias -> byte size
+    _MAP: Dict[str, int] = {
+        # 1 byte
+        "int8": 1,
+        "uint8": 1,
+        "byte": 1,
+        # 2 bytes
+        "int16": 2,
+        "uint16": 2,
+        "fp16": 2,
+        "bf16": 2,
+        # 4 bytes
+        "int32": 4,
+        "uint32": 4,
+        "fp32": 4,
+        "float32": 4,
+        # 8 bytes
+        "int64": 8,
+        "uint64": 8,
+        "fp64": 8,
+        "float64": 8,
+    }
+
+    @staticmethod
+    def size(dtype: str) -> int:
+        """
+        Return the number of bytes for a given dtype string.
+
+        Args:
+            dtype: Case-insensitive dtype alias, e.g. 'bf16', 'FP32'.
+
+        Returns:
+            Byte size (positive int).
+
+        Raises:
+            ValueError: If the dtype is not recognised.
+        """
+        key = dtype.lower()
+        if key not in DTypeUtils._MAP:
+            raise ValueError(
+                f"Unsupported data type: {dtype}. "
+                f"Supported types: {list(DTypeUtils._MAP.keys())}"
+            )
+        return DTypeUtils._MAP[key]
+
+    @staticmethod
+    def supported() -> list[str]:
+        """Return a list of all supported dtype aliases."""
+        return list(DTypeUtils._MAP.keys())
+
+
+class RouterDealerClient:
+    def __init__(self, server_address="tcp://localhost:5555"):
+        self.context = zmq.Context()
+        self.socket = self.context.socket(zmq.DEALER)
+
+        client_id = f"client_{uuid.uuid4().hex[:8]}".encode('utf-8')
+        self.socket.setsockopt(zmq.IDENTITY, client_id)
+
+        self.socket.connect(server_address)
+        print(f"Connected to server at {server_address} with ID: {client_id.decode()}")
+
+    def send_request(self, request_id: str, cluster_id: int, src_id_list: List[int], dst_id_list: List[int], rank_id: int) -> bool:
+        try:
+            request_data = {
+                'request_id': request_id,
+                'table_id': rank_id,
+                'src_block_ids': src_id_list,
+                'dst_block_ids': dst_id_list,
+                'cluster_id': cluster_id
+            }
+            packed_data = msgpack.packb(request_data)
+            self.socket.send(packed_data)
+            return True
+        except Exception as e:
+            print(f"Error sending request {request_id}: {e}")
+            return False
+
+    def receive_response(self, timeout: int = 1000) -> Optional[Dict]:
+        try:
+            if self.socket.poll(timeout, zmq.POLLIN):
+                response_data = self.socket.recv()
+                response = msgpack.unpackb(response_data)
+                return response
+        except Exception as e:
+            print(f"Error receiving response: {e}")
+        return None
+
+    def close(self):
+        self.socket.close()
+        self.context.term()
+        print("Client closed")
+
+
+@dataclass
+class _SendItem:
+    request_id: str
+    cluster_id: int
+    src_ids: List[int]
+    dst_ids: List[int]
+    rank_id: int
+
+
+@dataclass
+class PendingReq:
+    request_id: str
+    local_block_ids: List[List[int]]
+    remote_block_ids: List[int]
+    dst_cluster_id: str
+    remote_request_id: Optional[str]
+    remote_host_ip: str
+    dp_rank: int
+    t_submit: float = field(default_factory=time.time)  
+    t_sent: float = 0.0                                 
+    t_resp: float = 0.0                                
+
+
+class _ZMQSendProxy:
+    def __init__(self, send_q: "queue.Queue[_SendItem]"):
+        self._q = send_q
+
+    def send_request(self, request_id: str, cluster_id: int, src_id_list: List[int], dst_id_list: List[int], rank_id: int) -> bool:
+        self._q.put(_SendItem(
+            request_id=request_id,
+            cluster_id=int(cluster_id),
+            src_ids=list(src_id_list),
+            dst_ids=list(dst_id_list),
+            rank_id=int(rank_id),
+        ))
+        return True
+
+
+class LLMDataDistConnector(KVConnectorBase_V1):
+    def __init__(self, vllm_config: VllmConfig, role: KVConnectorRole):
+        if vllm_config.kv_transfer_config is None:
+            raise RuntimeError("vllm_config.kv_transfer_config cannot be None")
+
+        if vllm_config.model_config.is_deepseek_mla:
+            vllm_config.kv_transfer_config.kv_parallel_size = 1
+            logger.info("Set kv_parallel_size to 1 when using deepseek MLA model.")
+
+        # self.datadist_config = LLMDataDistConfig(vllm_config, ignore_load_rank=True)
+        self.is_prefill = vllm_config.kv_transfer_config.kv_role == "kv_producer"
+        if self.is_prefill:
+            target_ip = self._get_local_ip()
+            if target_ip not in NODE_IP_SPECS:
+                raise ValueError(f"Local IP {target_ip} not found in P_NODE_LIST {P_NODE_LIST}")
+            node_idx = NODE_IP_SPECS.index(target_ip)
+            self.cluster_id_start = node_idx // CLUSTER_SIZE
+            self.host_ip = NODE_IP_SPECS[self.cluster_id_start * CLUSTER_SIZE]
+            # Resolve ZMQ port conflicts in multi-P deployments on the same machine.
+            self.host_port = get_config_from_dict_or_env(
+                vllm_config.kv_transfer_config, "kv_port",
+                "VLLM_LLMDATADIST_ZMQ_PORT", "5568", int)
+            dp_rank = vllm_config.parallel_config.data_parallel_rank
+            self.host_port += dp_rank
+        else:
+            # in decode instance, these twos are not used, just send some random thing to it
+            self.host_ip = "127.0.0.1"
+            self.cluster_id_start = 0
+
+        if role == KVConnectorRole.SCHEDULER:
+            if self.is_prefill:
+                self.connector_scheduler = PrefillConnectorScheduler(
+                    vllm_config, self.cluster_id_start, self.host_ip, str(self.host_port))
+            else:
+                self.connector_scheduler = DecodeConnectorScheduler(vllm_config)
+            self.connector_worker = None
+        elif role == KVConnectorRole.WORKER:
+            if self.is_prefill:
+                self.connector_worker = PrefillConnectorWorker(
+                    vllm_config, str(self.host_ip), str(self.host_port))
+            else:
+                self.connector_worker = DecodeConnectorWorker(
+                    vllm_config, str(self.host_ip), self.cluster_id_start)
+            self.connector_scheduler = None
+
+    def _get_local_ip(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(('8.8.8.8', 80))
+            ip = s.getsockname()[0]
+        finally:
+            s.close()
+        return ip
+
+    ############################################################
+    # Scheduler Side Methods
+    ############################################################
+
+    def get_num_new_matched_tokens(
+            self, request: "Request",
+            num_computed_tokens: int) -> Tuple[int, bool]:
+        if self.connector_scheduler is None:
+            raise RuntimeError("self.connector_scheduler cannot be None")
+        return self.connector_scheduler.get_num_new_matched_tokens(request, num_computed_tokens)
+
+    def update_state_after_alloc(self, request: "Request",
+                                 blocks: "KVCacheBlocks",
+                                 num_external_tokens: int):
+        if self.connector_scheduler is None:
+            raise RuntimeError("self.connector_scheduler cannot be None")
+        return self.connector_scheduler.update_state_after_alloc(request, blocks, num_external_tokens)
+
+    def build_connector_meta(
+            self,
+            scheduler_output: SchedulerOutput,
+    ) -> KVConnectorMetadata:
+        if self.connector_scheduler is None:
+            raise RuntimeError("self.connector_scheduler cannot be None")
+        return self.connector_scheduler.build_connector_metadata(scheduler_output)
+
+    def request_finished(
+            self,
+            request: "Request",
+            block_ids: List[int],
+            spec_token_ids: Optional[List[int]] = None
+    ) -> Tuple[bool, Optional[dict]]:
+        if self.connector_scheduler is None:
+            raise RuntimeError("self.connector_scheduler cannot be None")
+        return self.connector_scheduler.request_finished(request, block_ids, spec_token_ids or [])
+
+    ############################################################
+    # Worker Side Methods
+    ############################################################
+    def register_kv_caches(self, kv_pool_mmap_path, data_type, block_len_dtype, omni_cache=None):
+        data_type = 'bf16'
+        if self.connector_worker is None:
+            raise RuntimeError("self.connector_worker cannot be None")
+        return self.connector_worker.register_kv_caches(kv_pool_mmap_path, data_type, block_len_dtype, omni_cache)
+
+    def get_finished(self,
+                     finished_req_ids: set[str]) -> Tuple[set[str], set[str]]:
+        """Get the finished recving and sending requests."""
+        if self.connector_worker is None:
+            raise RuntimeError("self.connector_worker cannot be None")
+        # finished_req_ids is currently not used; we forward internal metadata
+        return self.connector_worker.get_finished(self._connector_metadata)
+
+    def start_load_kv(self, forward_context: "ForwardContext",
+                      **kwargs) -> None:
+        if self.connector_worker is None:
+            raise RuntimeError("self.connector_worker cannot be None")
+        if not isinstance(self._connector_metadata, (DatadistConnectorMetadata, DatadistConnectorMetadataPrefill)):
+            raise RuntimeError("self._connector_metadata must be DatadistConnectorMetadata or DatadistConnectorMetadataPrefill")
+        self.connector_worker.start_load_kv(self._connector_metadata)
+
+    def wait_for_layer_load(self, layer_name: str) -> None:
+        """Connector does not do layerwise saving."""
+        pass
+
+    def save_kv_layer(self, layer_name: str, kv_layer: torch.Tensor,
+                      attn_metadata: "AttentionMetadata", **kwargs) -> None:
+        """Connector does not save explicitly."""
+        pass
+
+    def wait_for_save(self):
+        """Connector does not save explicitly."""
+        pass
+
+
+class PrefillConnectorScheduler:
+    """Implementation of Scheduler side methods (prefill)."""
+
+    def __init__(self, vllm_config, cluster_id_start: str, host_ip: str, host_port: str):
+        self.vllm_config = vllm_config
+        self.cluster_id_start = cluster_id_start
+        self.host_ip = host_ip
+        self.host_port = host_port
+        logger.info("Initializing LLMDataDist Scheduler %s %s %s", cluster_id_start, host_ip, host_port)
+        # initialize the dict to save requests finish time
+        self.requests_finish_time: Dict[str, float] = {}
+
+        # TODO: need to init zmq sockets to all D side nodes, each node 16 ports (for 16 DP ranks)
+        self.zmq_ctx = None
+        self.zmq_pub_socket = None
+        # initialize context and ready-pull socket (for handshake)
+        self.zmq_ctx = zmq.Context.instance()
+
+    def get_num_new_matched_tokens(
+            self, request: "Request",
+            num_computed_tokens: int) -> Tuple[int, bool]:
+        return 0, False
+
+    def update_state_after_alloc(self, request: "Request",
+                                 blocks: "KVCacheBlocks",
+                                 num_external_tokens: int):
+        pass
+
+    def build_connector_metadata(
+            self,
+            scheduler_output: SchedulerOutput,
+    ) -> KVConnectorMetadata:
+        metadata = DatadistConnectorMetadataPrefill()
+        # add requests finish time to metadata, to pass to worker connector
+        metadata.requests = {req_id: ReqMetaPrefill(finish_time=finish_time)
+                             for req_id, finish_time in self.requests_finish_time.items()}
+        self.requests_finish_time.clear()
+        return metadata
+
+    def request_finished(
+            self,
+            request: "Request",
+            block_ids: List[int],
+            spec_token_ids: Optional[List[int]] = None
+    ) -> Tuple[bool, Optional[dict]]:
+        """
+        Once a request is finished, determine whether request blocks
+        should be freed now or will be sent asynchronously and freed later.
+        """
+        spec_token_ids = spec_token_ids or []
+        if request.status != RequestStatus.FINISHED_LENGTH_CAPPED:
+            return False, None
+
+        delay_free_blocks = len(block_ids) > 0
+        # record the finish time of the request
+        if delay_free_blocks:
+            self.requests_finish_time[request.request_id] = time.monotonic()
+
+        # TODO: pub kv_trans_metadata to D side nodes by zmq PUB socket
+        kv_trans_metadata = dict(
+                remote_block_ids=block_ids,
+                remote_cluster_id=self.cluster_id_start,
+                remote_host_ip=f"tcp://{self.host_ip}:{self.host_port}",
+                spec_token_ids=spec_token_ids,
+                remote_dp_rank=self.vllm_config.parallel_config.data_parallel_rank,
+                remote_request_id=request.request_id
+            )
+        self._send_finished_req_block_meta(kv_trans_metadata)
+
+        return delay_free_blocks, dict(
+            remote_block_ids=block_ids,
+            remote_cluster_id=self.cluster_id_start,
+            remote_host_ip=f"tcp://{self.host_ip}:{self.host_port}",
+            spec_token_ids=spec_token_ids,
+            remote_dp_rank=self.vllm_config.parallel_config.data_parallel_rank,
+            remote_request_id=request.request_id
+        )
+
+    # TODO: need to init zmq sockets to all D side nodes, each node 16 ports (for 16 DP ranks)
+    def _send_finished_req_block_meta(self, kv_trans_metadata: dict):
+        """
+        Use a single PUB socket to broadcast kv_trans_metadata (as a JSON string).
+        Note: the D-side must use a SUB socket and subscribe to the corresponding topic
+        (this example uses an empty subscription).
+        """
+        if not self.zmq_pub_socket:
+            self.zmq_pub_socket = self._init_zmq_pub_socket()
+        try:
+            json_data = json.dumps(kv_trans_metadata)
+            self.zmq_pub_socket.send_string(json_data)
+            logger.info("published %s", json_data)
+        except Exception as e:
+            logger.error("Failed to publish to subscribers: %s", e)
+
+    # TODO: need to init zmq sockets to all D side nodes, each node 16 ports (for 16 DP ranks)
+    def _init_zmq_pub_socket(self):
+        """
+        Create a PUB socket and connect to 16 ports on all D-side nodes.
+        Returns the socket (also saved to self.zmq_pub_socket).
+        Also waits for ready signals from D-side nodes received on the ready PULL socket.
+        """
+        self.zmq_ctx = zmq.Context.instance()
+        pub = self.zmq_ctx.socket(zmq.PUB)
+
+        # Recommended settings: limit the send queue size and avoid hanging on close
+        try:
+            pub.setsockopt(zmq.SNDHWM, 10000)   # Adjust according to load
+            pub.setsockopt(zmq.LINGER, 0)  # do not block waiting for sends to complete on process exit
+        except Exception:
+            pass
+
+        node_global_idx = 0
+        expected_nodes = 0
+        for grp in D_SIDE_NODE_LIST.split(';'):
+            for node_ip in grp.split(','):
+                node_ip = node_ip.strip()
+                if not node_ip:
+                    continue
+                expected_nodes += 1
+                base_d_port = BASE_D_PORT + (node_global_idx * 16)
+                for offset in range(16):
+                    port = base_d_port + offset
+                    path = f"tcp://{node_ip}:{port}"
+                    try:
+                        # PUB can connect to multiple endpoints
+                        pub.connect(path)
+                        logger.info("pub socket connected to %s", path)
+                    except Exception as e:
+                        logger.warning("Failed to connect pub socket to %s: %s", path, e)
+                node_global_idx += 1
+
+        # give SUB some time to establish subscription (best-effort)
+        # Additionally, try to collect READY signals from D-side nodes via the ready PULL socket.
+        time.sleep(0.15)
+
+        return pub
+
+class PrefillConnectorWorker:
+    """Implementation of Worker side methods (prefill)."""
+
+    def __init__(self, vllm_config: "VllmConfig", host_ip: str, host_port: str):
+        # Metadata.
+        self.host_ip = host_ip
+        self.host_port = host_port
+        self.vllm_config = vllm_config
+        self.rank = get_tensor_model_parallel_rank()
+        if self.rank == 0:
+            self.ctx = zmq.Context()
+            self.input_socket = self.ctx.socket(zmq.constants.PULL)
+            self.input_socket.bind(f"tcp://{self.host_ip}:{self.host_port}")
+            logger.info(f"ConnectWorker bind tcp://{self.host_ip}:{self.host_port}")
+            self._transfer_lock = threading.Lock()
+            self.receive_req_list: List[str] = []
+            thread_name = "prefill_connector_get_pulled_kv_req_list"
+            self.thread = threading.Thread(target=self.get_pulled_kv_req_list, daemon=True, name=thread_name)
+            self.thread.start()
+
+        # # check whether omni attention is enabled
+        # from omni.accelerators.cache import OmniBiGroupDataDistManager, check_omni_attn_cmd_arg
+        # use_omni_attn_mgr = check_omni_attn_cmd_arg(vllm_config.additional_config)
+        # # if use_omni_attn_mgr or False:
+        # #     manager_cls = OmniBiGroupDataDistManager
+        # #     logger.warning("PrefillingConnector is using Omni datadist manager for KV transfer.")
+        # #     self.datadist_manager = manager_cls(vllm_config)
+        # # else:
+        # manager_cls = LLMDataDistManager
+        # self.datadist_manager = manager_cls(vllm_config)
+
+        # initialize the dict to save requests finish time
+        self.requests_finish_time: Dict[str, float] = {}
+
+    def register_kv_caches(self, kv_pool_mmap_path, data_type, block_len_dtype, omni_cache=None):
+        logger.warning(f" ======= OX parameters for P server: {kv_pool_mmap_path=}, {data_type=}, {block_len_dtype=}")
+        self._start_p_server_kv_transfer(kv_pool_mmap_path, data_type, block_len_dtype, omni_cache)
+
+    def _start_p_server_kv_transfer(self, kv_pool_mmap_path, data_type, block_len_dtype, omni_cache):
+        self.tp_rank_local = self.rank % (self.vllm_config.parallel_config.tensor_parallel_size // CLUSTER_SIZE)
+        data_type_size = DTypeUtils.size(data_type)
+        if self.tp_rank_local == 0:
+            cmd = [
+                str(OX_PATH),
+                "--addr", f"0.0.0.0:{BASE_PORT}",
+                "--block-table-shm", str(kv_pool_mmap_path),
+                "--num-blocks", str(omni_cache.num_blocks),
+                "--num-layers", str(omni_cache.num_layers),
+                "--tokens-per-block", str(omni_cache.node_block_size),
+                # "--block-size", str(block_len_dtype * data_type_size), # no block size parameter now
+            ]
+            logger.warning(f"<<<Executing {cmd}")
+
+            proc = subprocess.Popen(cmd,
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT,
+                                    text=True,
+                                    bufsize=1)
+            q = queue.Queue()
+
+            t_read = threading.Thread(target=stdout_reader, args=(proc.stdout, q))
+            t_print = threading.Thread(target=stdout_printer, args=(q, ))
+            t_read.daemon = True
+            t_print.daemon = True
+            t_read.start()
+            t_print.start()
+
+            ok, not_ready = _wait_ports(host_ports=[("127.0.0.1", BASE_PORT)], timeout_sec=60)
+            if not ok:
+                stop_logged_process(proc)
+                raise RuntimeError(f"[ERROR] P not ready: {sorted(list(not_ready))}")
+            logger.info("[READY] P node is ready")
+
+    def start_load_kv(self, metadata: DatadistConnectorMetadataPrefill):
+        pass
+
+    def get_finished(self, metadata: DatadistConnectorMetadataPrefill) -> Tuple[set[str], set[str]]:
+        """
+        Get requests that are done sending or recving.
+        """
+        all_done_sending: set[str] = set()
+        all_done_recving: set[str] = set()
+        if self.rank == 0:
+            # Update requests_finish_time with new finish times from metadata
+            with self._transfer_lock:
+                self.requests_finish_time.update(
+                    {req_id: meta.finish_time for req_id, meta in metadata.requests.items()}
+                )
+                current_time = time.monotonic()
+                # Identify requests whose finish time exceeds BLOCK_RELEASE_DELAY
+                out_date_reqs: List[str] = []
+                for req_id, finish_time in list(self.requests_finish_time.items()):
+                    if current_time - finish_time > BLOCK_RELEASE_DELAY:
+                        out_date_reqs.append(req_id)
+                for req_id in out_date_reqs:
+                    logger.warning(
+                        f"Request {req_id} is out of date, finish time: {self.requests_finish_time[req_id]}. Freeing blocks now."
+                    )
+                    all_done_sending.add(req_id)
+                    del self.requests_finish_time[req_id]
+
+            if len(self.receive_req_list) == 0:
+                return all_done_sending, all_done_recving
+
+            with self._transfer_lock:
+                for req_id in self.receive_req_list:
+                    logger.debug(f"Get_finished: request {req_id}")
+                    all_done_sending.add(req_id)
+                    # if the request's kv has been received, remove it from requests_finish_time
+                    if req_id in self.requests_finish_time:
+                        del self.requests_finish_time[req_id]
+                self.receive_req_list.clear()
+
+        return all_done_sending, all_done_recving
+
+    def get_pulled_kv_req_list(self):
+        while True:
+            try:
+                # pyzmq Socket.poll timeout is in milliseconds; check every 1s
+                if self.input_socket.poll(timeout=100) > 0:
+                    message = self.input_socket.recv_string()
+                    id_list = json.loads(message)  # Parse the received JSON string into a list
+                    logger.debug("Received: %s", id_list)
+                    with self._transfer_lock:
+                        self.receive_req_list.extend(id_list)
+            except Exception as e:
+                logger.error("get pulled kv req list failed: %s", e)
+
+
+class DecodeConnectorScheduler:
+    """Implementation of Scheduler side methods (decode)."""
+
+    def __init__(self, vllm_config: VllmConfig):
+        self.vllm_config = vllm_config
+        self.block_size = vllm_config.cache_config.block_size
+        self._reqs_need_recv: Dict[str, Tuple[Request, List[int]]] = {}
+        self.processed_request: set[str] = set()
+
+        additional_config = vllm_config.additional_config or {}
+        self.async_pull_kv = additional_config.get("async_pull_kv", False)
+
+        if self.async_pull_kv:
+            self.context = zmq.Context()
+            self.pub = self.context.socket(zmq.PUB)
+            self.pub.bind(f"ipc:///tmp/sched-pub-{vllm_config.parallel_config.data_parallel_rank_local}")
+
+        # TODO: === SUB socket + listener + optional PUSH ready socket ===
+        self.zmq_ctx = None
+        self.zmq_sub_socket = None
+        self._sub_thread: Optional[threading.Thread] = None
+        self._stop_sub_thread = threading.Event()
+        self._init_zmq_sub_socket()
+        self._start_sub_listener()
+        # TTL/cleanup configuration (可从 vllm_config.additional_config 覆盖)
+        additional_config = getattr(vllm_config, "additional_config", {}) or {}
+        self._kv_params_ttl = additional_config.get("kv_params_ttl_seconds", 300)        # 5 minutes default
+        self._kv_cleanup_interval = additional_config.get("kv_cleanup_interval_seconds", 10)  # cleanup every 30s
+        self._kv_params_max_entries = additional_config.get("kv_params_max_entries", 50000)    # max entries before pruning
+
+        # subscribed_kv_trans_params: request_id -> (data_dict, timestamp)
+        self.subscribed_kv_trans_params: Dict[str, Tuple[dict, float]] = {}
+        self._subs_lock = threading.Lock()
+
+        # cleaner thread control
+        self._stop_kv_cleaner = threading.Event()
+        self._kv_cleaner_thread = threading.Thread(target=self._kv_cleanup_loop, name="kv-params-cleaner", daemon=True)
+        self._kv_cleaner_thread.start()
+
+    # TODO: === SUB socket + listener + optional PUSH ready socket ===
+    def _init_zmq_sub_socket(self):
+        """
+        Create a SUB socket with zmq port corresponding to its DP_rank_local.
+        The socket is bound to tcp://*:{port} so PUBs can connect to it.
+        """
+        self.zmq_ctx = zmq.Context.instance()
+        sub = self.zmq_ctx.socket(zmq.SUB)
+        # Recommended settings: limit the receive queue size and avoid hanging on close
+        try:
+            sub.setsockopt(zmq.RCVHWM, 10000)
+            sub.setsockopt(zmq.LINGER, 0)
+            sub.setsockopt(zmq.RCVTIMEO, 500)   # ms
+        except Exception:
+            pass
+        # subscribe to all topics; change to a topic string if you use topics
+        try:
+            sub.setsockopt_string(zmq.SUBSCRIBE, "")
+        except Exception:
+            sub.setsockopt(zmq.SUBSCRIBE, b"")
+
+        dp_rank_local = self.vllm_config.parallel_config.data_parallel_rank_local // 16
+        port = BASE_D_PORT + dp_rank_local
+
+        try:
+            # Bind to all interfaces so remote PUB(s) can connect.
+            sub.bind(f"tcp://*:{port}")
+            logger.info("SUB socket bound to tcp://*:%d", port)
+        except Exception as e:
+            logger.exception("Failed to bind SUB socket to tcp://*:%d: %s", port, e)
+
+        self.zmq_sub_socket = sub
+        return sub
+
+    # TODO: === SUB socket + listener + optional PUSH ready socket ===
+    def _start_sub_listener(self):
+        """Start background thread that listens for PUB messages and dispatches them."""
+        if self.zmq_sub_socket is None:
+            logger.error("Cannot start SUB listener: socket is not initialized.")
+            return
+
+        if self._sub_thread and self._sub_thread.is_alive():
+            return
+
+        self._stop_sub_thread.clear()
+        t = threading.Thread(target=self._sub_listen_loop, name="zmq-sub-listener", daemon=True)
+        self._sub_thread = t
+        t.start()
+        logger.info("Started SUB listener thread.")
+
+    # TODO: === SUB socket + listener + optional PUSH ready socket ===
+    def _sub_listen_loop(self):
+        """Listener thread loop: polls and receives messages from the SUB socket."""
+        poller = zmq.Poller()
+        poller.register(self.zmq_sub_socket, zmq.POLLIN)
+
+        while not self._stop_sub_thread.is_set():
+            try:
+                socks = dict(poller.poll(timeout=500))  # timeout in ms
+            except Exception as e:
+                logger.exception("Poller exception: %s", e)
+                time.sleep(0.1)
+                continue
+
+            if self.zmq_sub_socket in socks and socks[self.zmq_sub_socket] == zmq.POLLIN:
+                try:
+                    msg = self.zmq_sub_socket.recv_string(flags=0)
+                    logger.debug("Received PUB message: %s", msg)
+                    self._on_pub_message(msg)
+                except zmq.Again:
+                    continue
+                except Exception as e:
+                    logger.exception("Exception while receiving/handling SUB message: %s", e)
+            else:
+                continue
+
+        logger.info("SUB listener thread exiting.")
+
+    def _kv_cleanup_loop(self):
+        """Background loop that evicts stale entries from subscribed_kv_trans_params."""
+        try:
+            while not self._stop_kv_cleaner.is_set():
+                # Sleep in small increments to respond to stop quickly
+                wait = 0
+                interval = self._kv_cleanup_interval
+                while wait < interval and not self._stop_kv_cleaner.is_set():
+                    time.sleep(1.0)
+                    wait += 1.0
+
+                if self._stop_kv_cleaner.is_set():
+                    break
+
+                now = time.monotonic()
+                cutoff = now - self._kv_params_ttl
+                removed = 0
+                with self._subs_lock:
+                    keys = list(self.subscribed_kv_trans_params.keys())
+                    for k in keys:
+                        _, ts = self.subscribed_kv_trans_params.get(k, (None, 0.0))
+                        if ts < cutoff:
+                            del self.subscribed_kv_trans_params[k]
+                            removed += 1
+                if removed:
+                    logger.info("KV params cleaner removed %d stale entries older than %ds", removed, self._kv_params_ttl)
+        except Exception:
+            logger.exception("Unexpected error in kv params cleaner thread")
+        finally:
+            logger.info("KV params cleaner thread exiting")
+
+    def _prune_if_exceeds_max(self):
+        """
+        If subscribed_kv_trans_params grows beyond max_entries, prune the oldest entries
+        until size <= max_entries. Must be called with lock held or it will acquire lock itself.
+        """
+        with self._subs_lock:
+            size = len(self.subscribed_kv_trans_params)
+            if size <= self._kv_params_max_entries:
+                return
+            # Build a list of (timestamp, key) and sort by oldest first
+            items = [(val[1], key) for key, val in self.subscribed_kv_trans_params.items()]
+            items.sort()  # ascending by timestamp (oldest first)
+            to_remove = size - self._kv_params_max_entries
+            for i in range(to_remove):
+                _, key = items[i]
+                try:
+                    del self.subscribed_kv_trans_params[key]
+                except KeyError:
+                    pass
+            logger.warning("Pruned %d oldest KV params to enforce max_entries=%d", to_remove, self._kv_params_max_entries)
+
+    def _on_pub_message(self, raw_msg: str):
+        try:
+            payload = raw_msg
+            data = json.loads(payload)
+        except json.JSONDecodeError:
+            logger.warning("Received non-JSON PUB message: %s", raw_msg)
+            data = raw_msg
+        except Exception:
+            logger.exception("Failed to parse PUB message: %s", raw_msg)
+            data = raw_msg
+
+        # support both "request_id" and "remote_request_id" naming
+        req_id = None
+        if isinstance(data, dict):
+            req_id = data.get("request_id") or data.get("remote_request_id")
+        # only store dict-like payloads that contain a request id
+        if req_id is not None:
+            now = time.monotonic()
+            with self._subs_lock:
+                # store (data, timestamp)
+                self.subscribed_kv_trans_params[req_id] = (data, now)
+                # optional: prune right away if too big
+                if len(self.subscribed_kv_trans_params) > self._kv_params_max_entries:
+                    # release lock inside helper as it acquires lock itself; so call after releasing:
+                    self._prune_if_exceeds_max()
+            # call prune outside lock to avoid double locking
+            if len(self.subscribed_kv_trans_params) > self._kv_params_max_entries:
+                self._prune_if_exceeds_max()
+
+        logger.info("Handled PUB data: %s", data)
+
+    def get_kv_trans_parms(self, request: "Request") -> Optional[Dict[str, Any]]:
+        req_id = request.request_id
+        with self._subs_lock:
+            entry = self.subscribed_kv_trans_params.pop(req_id, None)
+        if entry is None:
+            return request.kv_transfer_params
+        data, _ts = entry
+        request.kv_transfer_params = data
+        return request.kv_transfer_params
+
+    def get_num_new_matched_tokens(
+            self, request: "Request",
+            num_computed_tokens: int) -> Tuple[int, bool]:
+        if request.request_id in self.processed_request:
+            return 0, False
+         # TODO: === SUB socket + listener + optional PUSH ready socket ===
+        params = self.get_kv_trans_parms(request)
+        # params = request.kv_transfer_params
+        if params is None:
+            return 0, False
+        logger.debug(
+            "DatadistConnector get_num_new_matched_tokens: "
+            "num_computed_tokens=%s, kv_transfer_params=%s",
+            num_computed_tokens, params)
+
+        if num_computed_tokens % self.block_size != 0:
+            raise RuntimeError("num_computed_tokens must be divisible by self.block_size")
+        rounded_num_prompt_tokens = self._round_up(
+            len(request.prompt_token_ids), self.block_size)
+        count = max(rounded_num_prompt_tokens - num_computed_tokens, 0)
+        return count, count > 0
+
+    def _round_up(self, x: int, y: int) -> int:
+        return ((x + y - 1) // y) * y
+
+    def update_state_after_alloc(self, request: "Request",
+                                 blocks: "KVCacheBlocks",
+                                 num_external_tokens: int):
+        logger.debug(f"Request id {request.request_id}: blocks length is {len(blocks.blocks)}")
+        params = request.kv_transfer_params
+        logger.debug(
+            "DatadistConnector update_state_after_alloc: "
+            "num_external_tokens=%s, kv_transfer_params=%s",
+            num_external_tokens, params)
+
+        if params is not None:
+            if params.get("remote_block_ids"):
+                if all(p in params for p in ("remote_cluster_id", "remote_host_ip")):
+                    self._reqs_need_recv[request.request_id] = (
+                        request, blocks.get_unhashed_block_ids())
+                else:
+                    logger.warning("Got invalid KVTransferParams: %s.", params)
+
+        self.processed_request.add(request.request_id)
+
+    def build_connector_metadata(
+        self,
+        scheduler_output: SchedulerOutput,
+    ) -> KVConnectorMetadata:
+        metadata = DatadistConnectorMetadata()
+        for req_id, (req, block_ids) in self._reqs_need_recv.items():
+            if req.kv_transfer_params is None:
+                logger.warning(f"For request {req_id}: kv_transfer_params now is None")
+            else:
+                metadata.add_new_req(
+                    request_id=req_id,
+                    local_block_ids=block_ids,
+                    kv_transfer_params=req.kv_transfer_params,
+                )
+            req.kv_transfer_params = None
+        self._reqs_need_recv.clear()
+
+        if self.async_pull_kv:
+            # Fast-path publish (scheduler_output may be None on fast path)
+            if scheduler_output is None and metadata.requests:
+                serialized_data = pickle.dumps(metadata)
+                self.pub.send(serialized_data)
+
+        return metadata
+
+    def request_finished(
+            self,
+            request: "Request",
+            block_ids: List[int],
+            spec_token_ids: Optional[List[int]] = None
+    ) -> Tuple[bool, Optional[dict]]:
+        if request.request_id in self.processed_request:
+            self.processed_request.remove(request.request_id)
+        return False, None
+
+
+class DecodeConnectorWorker:
+    """Worker implementation for datadist (decode)."""
+
+    def __init__(self, vllm_config: "VllmConfig", host_ip: str, cluster_id_start: int):
+        self.vllm_config = vllm_config
+        self.cluster_id_start = cluster_id_start
+        self.dp_rank = vllm_config.parallel_config.data_parallel_rank_local
+        additional_config = vllm_config.additional_config or {}
+        self.async_pull_kv = additional_config.get("async_pull_kv", False)
+
+        # from omni.accelerators.cache import OmniBiGroupDataDistManager, check_omni_attn_cmd_arg
+        # use_omni_attn_mgr = check_omni_attn_cmd_arg(vllm_config.additional_config)
+        # # if use_omni_attn_mgr or False:
+        # #     manager_cls = OmniBiGroupDataDistManager
+        # #     logger.warning("DecodeConnector is using Omni datadist manager for KV transfer.")
+        # #     self.datadist_manager = manager_cls(vllm_config)
+        # # else:
+        # manager_cls = LLMDataDistManager
+        # self.datadist_manager = manager_cls(vllm_config)
+
+        self._recving_transfers: List[str] = []
+        self._done_recving_count: defaultdict[str, int] = defaultdict(lambda: 0)
+
+        self._pull_kv_lock = threading.Lock()
+        self.queues: Dict[str, queue.Queue] = {}     # cluster_id -> Queue
+        self.threads: Dict[str, threading.Thread] = {}  # cluster_id -> Thread
+
+        self._transfer_lock = threading.Lock()
+
+        self.ctx = zmq.Context()
+        self.zmq_socket_map: Dict[str, zmq.Socket] = {}
+
+        logger.info(" ***** Using single thread to pull kv.")
+        max_concurrents = 1
+        self.executor = ThreadPoolExecutor(max_workers=max_concurrents)
+
+        self.omni_cache: BaseOmniCache = None
+
+        if self.async_pull_kv:
+            thread_name = f"async_pull_kv_{self.dp_rank}"
+            self.thread_on_fast_path_req = threading.Thread(
+                target=self.on_fast_path_req, daemon=True, name=thread_name)
+            self.thread_on_fast_path_req.start()
+            logger.warning("DecodeConnectorWorker initialized with self.async_pull_kv enabled.")
+
+        self._transfer_lock = getattr(self, "_transfer_lock", threading.Lock())
+        self._recving_transfers = getattr(self, "_recving_transfers", [])
+        self._endpoint = f"tcp://127.0.0.1:{ZMQ_BASE_PORT}"
+        self.zmq_client = None
+        self._send_q: "queue.Queue[_SendItem]" = queue.Queue()
+        self._resp_thread: Optional[threading.Thread] = None
+        self._resp_stop = threading.Event()
+
+        import queue as _q
+        self._h2d_q: "_q.Queue[PendingReq]" = _q.Queue(maxsize=1024)
+        self._h2d_stop = threading.Event()
+        self._h2d_thread: Optional[threading.Thread] = None
+
+        self._pending: Dict[str, PendingReq] = {}
+        self._pending_lock = threading.Lock()
+
+        # self.h2d_stream = torch.npu.Stream()
+
+    def on_fast_path_req(self):
+        context = zmq.Context()
+        sub = context.socket(zmq.SUB)
+        sub.connect(f"ipc:///tmp/sched-pub-{self.vllm_config.parallel_config.data_parallel_rank_local}")
+        sub.setsockopt_string(zmq.SUBSCRIBE, "")
+
+        while True:
+            serialized_data = sub.recv()
+            metadata: DatadistConnectorMetadata = pickle.loads(serialized_data)
+            for req_id, meta in metadata.requests.items():
+                if (len(meta.local_block_ids) > 0) and (len(meta.remote_block_ids) > 0):
+                    self.start_load_kv(metadata)
+                    logger.info(
+                        "Received fast path request for request %s with "
+                        "local_block_ids: %s, remote_block_ids: %s.",
+                        req_id,
+                        len(meta.local_block_ids),
+                        len(meta.remote_block_ids)
+                    )
+
+    def register_kv_caches(self, kv_pool_mmap_path, data_type, block_len_dtype, omni_cache):
+        logger.warning(f" ======= OX parameters for D client: {omni_cache.num_blocks=};{kv_pool_mmap_path=}, {data_type=}, {block_len_dtype=}")
+        # kv_dims_scale = [kv_dim_tmp * omni_cache.head_size for kv_dim_tmp in omni_cache.head_size_ratio]
+        # kv_dims_int = [kv_dim_tmp // sum(omni_cache.head_size_ratio) for kv_dim_tmp in kv_dims_scale]
+        # kv_dims = ", ".join(map(str, kv_dims_int))
+        if omni_cache.dp_local_rank == 0:
+            self.block_len_dtype = block_len_dtype
+            end_port = f"{ZMQ_BASE_PORT + omni_cache.dp_local_rank}"
+            data_type_size = DTypeUtils.size(data_type)
+            cmd = [
+                str(OX_PATH),
+                "--shard-list", str(P_NODE_PORT_LIST),
+                "--zmq-port", end_port,
+                "--block-table-shm", str(kv_pool_mmap_path),
+                "--num-block-tables", str(omni_cache.dp_world_size_local),
+                "--num-blocks", str(omni_cache.num_blocks),
+                "--num-layers", str(omni_cache.num_layers),
+                "--tokens-per-block", str(omni_cache.block_size),
+                "--num-layers", str(omni_cache.num_layers),
+                "--num-connections-per-req", str(PER_REQUEST_CONNECTION),
+                # "--block-size", str(block_len_dtype * data_type_size),
+                # "--kv-layers", str(omni_cache.num_layers),
+                # "--kv-tokens", str(omni_cache.block_size),
+                # "--kv-dims", kv_dims
+            ]
+
+            proc = subprocess.Popen(cmd,
+                                        stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT,
+                                        text=True,
+                                        bufsize=1)
+            q = queue.Queue()
+
+            t_read = threading.Thread(target=stdout_reader, args=(proc.stdout, q))
+            t_print = threading.Thread(target=stdout_printer, args=(q, OX_LOG_PATH))
+            t_read.daemon = True
+            t_print.daemon = True
+            t_read.start()
+            t_print.start()
+        self.zmq_client = None
+        self.omni_cache = omni_cache
+
+
+    # Now go asynchronous pull_kv
+    def start_load_kv(self, metadata: DatadistConnectorMetadata):
+        logger.info(f" ***** start_load_kv: {len(metadata.requests)}")
+        futures = []
+        for req_id, meta in metadata.requests.items():
+            # if the local_block_ids is empty, skip pulling kv for the request
+            if len(meta.local_block_ids) == 0:
+                logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
+                continue
+            # If local_block_ids is a flat list of int, omni-attention is not used
+            # and we can directly use the local_block_ids and remote_block_ids
+            if isinstance(meta.local_block_ids[0], int):
+                # Adjust for lookahead tokens (eagle/multistep)
+                if len(meta.remote_block_ids) < len(meta.local_block_ids):
+                    meta.local_block_ids = meta.local_block_ids[:len(meta.remote_block_ids)]
+                    logger.debug("look ahead token num is greater than 0")
+                # If remote_block_ids is more than local_block_ids, we only need the last N remote blocks
+                # where N is the number of local blocks
+                elif len(meta.remote_block_ids) > len(meta.local_block_ids):
+                    meta.remote_block_ids = meta.remote_block_ids[-len(meta.local_block_ids):]
+                logger.info(
+                    " ***** start_load_kv for request %s "
+                    "Num local_block_ids: %s. Num remote_block_ids: %s.",
+                    req_id,
+                    len(meta.local_block_ids),
+                    len(meta.remote_block_ids)
+                )
+            # If local_block_ids is a list of lists (omni-attention case)
+            elif isinstance(meta.local_block_ids[0], List):
+                # If local_block_ids[0] is a list of lists, we need to ensure that remote_block_ids
+                # is a list of lists as well, where each sublist corresponds to the local_block
+                meta.remote_block_ids = [meta.remote_block_ids] * len(meta.local_block_ids)
+                # If local_block_ids[0] is empty, skip pulling kv for the request
+                if len(meta.local_block_ids[0]) == 0:
+                    logger.info(f" ***** Request {req_id} has 0 local blocks, skip load kv.")
+                    continue
+                # remote_block_ids in P is less than local_block_ids[0] in D,
+                # leaded by lookahead num, which is used by eagle and multi step
+                elif len(meta.remote_block_ids[0]) < len(meta.local_block_ids[0]):
+                    meta.local_block_ids[0] = meta.local_block_ids[0][:len(meta.remote_block_ids[0])]
+                    logger.debug("look ahead token num is greater than 0")
+                # If remote_block_ids in P is more than local_block_ids[0] in D, we only need the last N remote blocks
+                elif len(meta.remote_block_ids[0]) > len(meta.local_block_ids[0]):
+                    meta.remote_block_ids[0] = meta.remote_block_ids[0][-len(meta.local_block_ids[0]):]
+                logger.info(
+                    " ***** start_load_kv for request %s "
+                    "Num local_block_ids: %s. Num remote_block_ids: %s.",
+                    req_id,
+                    len(meta.local_block_ids[0]),
+                    len(meta.remote_block_ids[0])
+                )
+            # handle the unexpected case where local_block_ids is not a list of int or list of lists
+            else:
+                logger.error(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
+                raise RuntimeError(f"Unexpected type for meta.local_block_ids[0]: {type(meta.local_block_ids[0])}")
+
+            # cluster_ids = self.datadist_manager.get_real_remote_cluster_ids(meta)
+            # Use ThreadPoolExecutor to handle the task
+            # TODO:now not support omni-attention case yet
+            future = self.executor.submit(
+                self._read_blocks,
+                local_block_ids=meta.local_block_ids,
+                remote_block_ids=meta.remote_block_ids if isinstance(meta.remote_block_ids[0], int) else meta.remote_block_ids[0],
+                dst_cluster_id=meta.remote_cluster_id,
+                request_id=req_id,
+                remote_request_id=meta.remote_request_id,
+                remote_host_ip=meta.remote_host,
+            )
+            futures.append(future)
+
+        for future in futures:
+            future.add_done_callback(handle_exception)
+
+    def _read_blocks(
+        self,
+        local_block_ids: List[List[int]],
+        remote_block_ids: List[int],
+        dst_cluster_id: str,
+        request_id: str,
+        remote_request_id: Optional[str],
+        remote_host_ip: str
+    ):
+        start = time.time()
+
+        self._ensure_resp_thread_started()
+
+        with self._pending_lock:
+            self._pending[request_id] = PendingReq(
+                request_id=request_id,
+                local_block_ids=local_block_ids,
+                remote_block_ids=remote_block_ids,
+                dst_cluster_id=dst_cluster_id,
+                remote_request_id=remote_request_id,
+                remote_host_ip=remote_host_ip,
+                dp_rank=self.omni_cache.dp_local_rank,
+                t_submit=start,
+            )
+
+        self.zmq_client.send_request(
+            request_id=request_id,
+            cluster_id=dst_cluster_id,
+            src_id_list=remote_block_ids,
+            dst_id_list=local_block_ids[1],
+            rank_id=self.omni_cache.dp_local_rank,
+        )
+
+        enqueue_cost = time.time() - start
+        logger.warning(" ***** read block-send request (enqueued): req_id:%s, cost:%.6f",
+                       request_id, enqueue_cost)
+
+    def _ensure_resp_thread_started(self):
+        if not (self._resp_thread and self._resp_thread.is_alive()):
+            self._resp_stop.clear()
+            self._resp_thread = threading.Thread(
+                target=self._get_zmq_response, name="ZMQ-Recv-Thread", daemon=True
+            )
+            self._resp_thread.start()
+            self.zmq_client = _ZMQSendProxy(self._send_q)
+            logger.info("ZMQ receive thread started at %s", self._endpoint)
+
+        if not (self._h2d_thread and self._h2d_thread.is_alive()):
+            self._h2d_stop.clear()
+            self._h2d_thread = threading.Thread(
+                target=self._h2d_worker, name="H2D-Worker", daemon=True
+            )
+            self._h2d_thread.start()
+            logger.info("H2D worker thread started")
+
+    def _get_zmq_response(self):
+        client = RouterDealerClient(self._endpoint)
+        try:
+            while not self._resp_stop.is_set():
+                while True:
+                    try:
+                        item: _SendItem = self._send_q.get_nowait()
+                    except queue.Empty:
+                        break
+                    t0 = time.time()
+                    ok = client.send_request(
+                        request_id=item.request_id,
+                        cluster_id=item.cluster_id,
+                        src_id_list=item.src_ids,
+                        dst_id_list=item.dst_ids,
+                        rank_id=item.rank_id,
+                    )
+                    with self._pending_lock:
+                        if item.request_id in self._pending:
+                            ctx = self._pending[item.request_id]
+                            ctx.t_sent = time.time()
+                            try:
+                                if ok:
+                                    ids0 = ctx.local_block_ids[0] if ctx.local_block_ids else []
+                                    if ids0:
+                                        if not hasattr(self, "_prebuilt_block_tables"):
+                                            self._prebuilt_block_tables = {}
+                                        if item.request_id not in self._prebuilt_block_tables:
+                                            self._prebuilt_block_tables[item.request_id] = torch.tensor(
+                                                ids0, dtype=torch.long, device=self.omni_cache.device
+                                            )
+                            except Exception as e:
+                                logger.debug("Prebuild block_table_ts failed for req_id=%s: %s", item.request_id, e)
+                    if not ok:
+                        logger.error("Send failed for req_id=%s", item.request_id)
+                        with self._pending_lock:
+                            self._pending.pop(item.request_id, None)
+                        if hasattr(self, "_prebuilt_block_tables"):
+                            self._prebuilt_block_tables.pop(item.request_id, None)
+                    else:
+                        logger.debug("Sent req_id=%s in %.6f s", item.request_id, time.time() - t0)
+                    self._send_q.task_done()
+
+                resp = client.receive_response(timeout=50)
+                if resp is None:
+                    continue
+
+                req_id = resp.get("request_id")
+                success = bool(resp.get("success"))
+                if not req_id:
+                    logger.error("Received response without request_id: %s", resp)
+                    continue
+
+                with self._pending_lock:
+                    ctx = self._pending.get(req_id)
+                    if ctx:
+                        ctx.t_resp = time.time()
+
+                if not ctx:
+                    logger.warning("Orphan response for unknown req_id=%s", req_id)
+                    if hasattr(self, "_prebuilt_block_tables"):
+                        self._prebuilt_block_tables.pop(req_id, None)
+                    continue
+
+                self._log_network_timing(ctx)
+
+                if not success:
+                    logger.error("Failed to pull kv for request %s", req_id)
+                    with self._pending_lock:
+                        self._pending.pop(req_id, None)
+                    if hasattr(self, "_prebuilt_block_tables"):
+                        self._prebuilt_block_tables.pop(req_id, None)
+                    continue
+
+                try:
+                    self._h2d_q.put(ctx, timeout=1.0)
+                except queue.Full:
+                    logger.warning("H2D queue full, running _post_success inline (may block IO)")
+                    self._post_success(ctx)
+                    with self._pending_lock:
+                        self._pending.pop(req_id, None)
+        finally:
+            client.close()
+
+    def _h2d_worker(self):
+        while not self._h2d_stop.is_set():
+            try:
+                ctx: PendingReq = self._h2d_q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            try:
+                self._post_success(ctx)
+            except Exception as e:
+                logger.exception("H2D worker error on req_id=%s: %s", ctx.request_id, e)
+            finally:
+                with self._pending_lock:
+                    self._pending.pop(ctx.request_id, None)
+                if hasattr(self, "_prebuilt_block_tables"):
+                    self._prebuilt_block_tables.pop(ctx.request_id, None)
+                self._h2d_q.task_done()
+
+    def _log_network_timing(self, ctx: PendingReq):
+        t_submit = ctx.t_submit
+        t_sent = ctx.t_sent if ctx.t_sent > 0 else t_submit
+        t_resp = ctx.t_resp if ctx.t_resp > 0 else time.time()
+
+        cost_submit_to_send = (t_sent - t_submit) * 1000.0
+        cost_send_to_resp = (t_resp - t_sent) * 1000.0
+        cost_submit_to_resp = (t_resp - t_submit) * 1000.0
+
+        num_blocks = len(ctx.local_block_ids[1]) if ctx.local_block_ids and len(ctx.local_block_ids) > 1 else 0
+        logger.warning(
+            " ***** Pull kv timing (network only): req_id:%s, num_blocks:%d, "
+            "submit->send: %.3f ms, send->resp: %.3f ms, submit->resp: %.3f ms",
+            ctx.request_id, num_blocks, cost_submit_to_send, cost_send_to_resp, cost_submit_to_resp
+        )
+
+    def _post_success(self, ctx: PendingReq):
+        t_submit = ctx.t_submit
+        t_resp = ctx.t_resp if ctx.t_resp > 0 else time.time()
+
+        tp_size = self.vllm_config.parallel_config.tensor_parallel_size
+        if tp_size == 1:
+            if ctx.remote_request_id is not None:
+                self._send_pulled_kv_req_list(ctx.remote_host_ip, [ctx.remote_request_id])
+            with self._transfer_lock:
+                self._recving_transfers.append(ctx.request_id)
+        else:
+            torch.distributed.barrier(group=get_tp_group().cpu_group)
+            if get_tensor_model_parallel_rank() == 0 and ctx.remote_request_id is not None:
+                self._send_pulled_kv_req_list(ctx.remote_host_ip, [ctx.remote_request_id])
+            with self._transfer_lock:
+                self._recving_transfers.append(ctx.request_id)
+
+        if self.omni_cache is None or self.omni_cache.device_cache is None:
+            raise RuntimeError("Error! omni_cache is None or device_cache is None.")
+
+        t_h2d_start = time.time()
+        block_table_ts = None
+        if hasattr(self, "_prebuilt_block_tables"):
+            block_table_ts = self._prebuilt_block_tables.pop(ctx.request_id, None)
+        # if self.h2d_stream:
+        #     with torch.npu.stream(self.h2d_stream):
+        #         self.omni_cache.synchronize_h2d(ctx.local_block_ids, CLUSTER_SIZE, block_table_ts)
+        #     compute_stream = torch.npu.current_stream()
+        #     compute_stream.wait_stream(self.h2d_stream)
+        # else:
+        self.omni_cache.synchronize_h2d(ctx.local_block_ids, CLUSTER_SIZE)
+        t_h2d_end = time.time()
+        logger.warning(" ***** Time cost of decode synchronize_h2d is %.3f ms (req_id:%s)",
+                       (t_h2d_end - t_h2d_start) * 1000.0, ctx.request_id)
+
+        total_cost = (t_h2d_end - t_submit)
+        logger.warning(" ***** read block total: req_id:%s, cost:%.6f s", ctx.request_id, total_cost)
+
+    def stop_zmq_thread(self, wait: bool = True):
+        self._resp_stop.set()
+        self._h2d_stop.set()
+        if self._resp_thread and wait:
+            self._resp_thread.join(timeout=2.0)
+        if self._h2d_thread and wait:
+            self._h2d_thread.join(timeout=2.0)
+        self._resp_thread = None
+        self._h2d_thread = None
+
+    def _send_pulled_kv_req_list(self, path: str, data: List[str]):
+        if path in self.zmq_socket_map:
+            socket_ = self.zmq_socket_map[path]
+        else:
+            socket_ = self.ctx.socket(zmq.PUSH)
+            socket_.connect(path)
+            self.zmq_socket_map[path] = socket_
+            logger.info("create new socket path:%s", path)
+
+        try:
+            json_data = json.dumps(data)
+            socket_.send_string(json_data)
+            logger.info("send string %s path:%s", json_data, path)
+        except Exception as e:
+            logger.error("Failed to send request_ids to prefill: %s", e)
+
+    def get_finished(self, metadata: DatadistConnectorMetadata) -> Tuple[set[str], set[str]]:
+        # for decode side, done_sending is not needed
+        all_done_sending: set[str] = set()
+        with self._transfer_lock:
+            all_done_recving = self._pop_done_transfers(self._recving_transfers)
+        if len(all_done_recving) > 0:
+            logger.debug("Get_finished: %s requests done recving", len(all_done_recving))
+
+        return all_done_sending, all_done_recving
+
+    def _pop_done_transfers(self, transfers: List[str]) -> set[str]:
+        done_req_ids: set[str] = set()
+        for req_id in transfers:
+            done_req_ids.add(req_id)
+        transfers.clear()
+        return done_req_ids
+
+def handle_exception(future):
+    if future.exception():
+        logger.error("Exception occurred in future: %s", future.exception())
+        # Re-raise on the caller thread if someone waits on the future elsewhere
+        raise future.exception()
+
+def stop_logged_process(proc, timeout=5.0):
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=timeout)
+    finally:
+        try:
+            if proc.stdout:
+                proc.stdout.close()
+        except Exception:
+            pass
+        try:
+            if proc.stderr:
+                proc.stderr.close()
+        except Exception:
+            pass
+
+def _wait_ports(host_ports, timeout_sec=1000, interval=0.1):
+    remaining = set(host_ports)
+    deadline = time.time() + timeout_sec
+
+    def can_connect(h, p, to):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(to)
+        try:
+            s.connect((h, p))
+            return True
+        except Exception:
+            return False
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
+
+    while remaining and time.time() < deadline:
+        ready = [hp for hp in list(remaining) if can_connect(hp[0], hp[1], interval)]
+        for hp in ready:
+            remaining.discard(hp)
+        if remaining:
+            time.sleep(interval)
+    return len(remaining) == 0, remaining
+
+def stdout_reader(pipe, q):
+    for line in iter(pipe.readline, ''):
+        q.put(line)
+    q.put(None)
+    pipe.close()
+
+def stdout_printer(q: queue.Queue,
+                   file_path: Optional[str] = None) -> None:
+    file_obj = None
+    try:
+        if file_path is not None:
+            os.makedirs(file_path, exist_ok=True)
+            log_file = os.path.join(
+                file_path,
+                f'ox_log_d_client.log'
+                # f'ox_log_{datetime.now():%Y%m%d_%H%M%S}.log'
+            )
+
+            file_obj = open(log_file, 'w', buffering=1) 
+
+        while True:
+            try:
+                line = q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+
+            if file_obj:
+                file_obj.write(line)
+                file_obj.flush()
+            else:
+                sys.__stdout__.write(line)
+                sys.__stdout__.flush()
+    finally:
+        if file_obj is not None:
+            file_obj.close()

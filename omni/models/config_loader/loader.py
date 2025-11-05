@@ -102,6 +102,9 @@ class ModelOperatorOptConfig:
 
     enable_scale_parallel: bool = False #用于qwen235b的scale_parallel优化启用开关，默认关闭
 
+    tp_nnodes: int = 1 # 用于HostDeviceKVCacheManager中计算host cache大小
+    use_omni_cache: bool = False # 是否启用omni cache机制
+
 @dataclass 
 class ModelExtraConfig:
     parall_config: ModelParallelConfig = field(default_factory = ModelParallelConfig)
