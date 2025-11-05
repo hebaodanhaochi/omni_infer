@@ -181,8 +181,18 @@ class KVCacheMemoryPool:
                 # self.shared_tensor_npu : [ (kv_a, k_pe, k_indexer) ] * layer_num
                 self.shared_tensor_npu = [tuple(l[i] for l in shared_tensor_list) for i in range(self.num_layers)]
         else:
-            logger.warning("Other models are under development.")
-            raise NotImplementedError
+            # logger.warning("Other models are under development.")
+            # raise NotImplementedError
+            if self.is_prefill:
+                cnt = self.size_total // self.element_size
+                if cnt % self.head_total_slices != 0:
+                    raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
+                split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
+                self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
+                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
+                    self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
+            # else:
+            #     raise NotImplementedError
 
     def host_swap_device(self, strided_tensor):
         device_id = self.device.index
