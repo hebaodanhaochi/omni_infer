@@ -26,6 +26,8 @@ enum req_metrics_tokens_var {
     VAR_DECODED_TOKENS,
     VAR_MAX_TOKENS,
     VAR_MAX_MATCH_DEPTH,
+    VAR_PREFILL_UPSTREAM_IDX,
+    VAR_DECODE_UPSTREAM_IDX,
 };
 
 enum req_metrics_time_var {
@@ -149,7 +151,13 @@ static inline omni_req_context_t *omni_get_req_ctx(ngx_http_request_t *r)
 
 static inline omni_req_t *omni_get_req(ngx_http_request_t *r)
 {
-    return omni_get_req_ctx(r)->req;
+    omni_req_context_t *ctx = omni_get_req_ctx(r);
+    if (ctx == NULL){
+        ngx_log_error(NGX_LOG_NOTICE, r->connection->log, 0, 
+            "omni_get_req: Failed to get request context for a request that should have one, not a omni req.");
+        return NULL;
+    }
+    return ctx->req;
 }
 
 static void omni_proxy_post_tokenized(omni_req_t *req)
@@ -991,7 +999,6 @@ static ngx_int_t ngx_http_omni_create_request(ngx_http_request_t *r)
 {
     ngx_chain_t *cl;
     size_t body_len = 0;
-    ngx_str_t host;
     omni_req_context_t *ctx = ngx_http_get_module_ctx(r, ngx_http_omni_proxy_module);
 
     omni_proxy_prepare_decode_request_body(r, ctx);
@@ -1008,16 +1015,38 @@ static ngx_int_t ngx_http_omni_create_request(ngx_http_request_t *r)
         body_len += ngx_buf_size(cl->buf);
     }
 
-    if (r->headers_in.host && r->headers_in.host->value.len)
+    size_t header_len = sizeof("POST ") - 1 + r->uri.len + sizeof(" HTTP/1.1\r\n") - 1;
+
+    ngx_list_part_t *part = &r->headers_in.headers.part;
+    ngx_table_elt_t *h = part->elts;
+    ngx_uint_t i;
+
+    for (;;)
     {
-        host = r->headers_in.host->value;
-    }
-    else
-    {
-        host = r->headers_in.server;
+        for (i = 0; i < part->nelts; i++)
+        {
+            if (h[i].key.len == sizeof("Content-Length") - 1 &&
+                ngx_strncasecmp(h[i].key.data,
+                                (u_char *)"Content-Length",
+                                h[i].key.len) == 0)
+            {
+                continue;
+            }
+
+            header_len += h[i].key.len + sizeof(": ") - 1 + h[i].value.len + sizeof("\r\n") - 1;
+        }
+
+        if (part->next == NULL)
+        {
+            break;
+        }
+        part = part->next;
+        h = part->elts;
     }
 
-    ngx_buf_t *hdr = ngx_create_temp_buf(r->pool, 256 + r->uri.len + host.len);
+    header_len += sizeof("Content-Length: ") - 1 + NGX_OFF_T_LEN + sizeof("\r\n\r\n") - 1;
+
+    ngx_buf_t *hdr = ngx_create_temp_buf(r->pool, header_len);
     if (hdr == NULL)
     {
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
@@ -1028,9 +1057,8 @@ static ngx_int_t ngx_http_omni_create_request(ngx_http_request_t *r)
     hdr->last = ngx_snprintf(hdr->last, hdr->end - hdr->last,
                              "POST %V HTTP/1.1\r\n", &r->uri);
 
-    ngx_list_part_t *part = &r->headers_in.headers.part;
-    ngx_table_elt_t *h = part->elts;
-    ngx_uint_t i;
+    part = &r->headers_in.headers.part;
+    h = part->elts;
 
     for (;;)
     {
@@ -2410,6 +2438,12 @@ static ngx_int_t omni_req_uint_var_get(ngx_http_request_t *r,
         case VAR_MAX_MATCH_DEPTH:
             value = ctx->max_match_depth;
             break;
+        case VAR_PREFILL_UPSTREAM_IDX:
+            value = ctx->prefill_upstream_endpoint_idx;
+            break;
+        case VAR_DECODE_UPSTREAM_IDX:
+            value = ctx->decode_upstream_endpoint_idx;
+            break;
         default :
             v->not_found = 1;
             return NGX_ERROR;
@@ -2509,6 +2543,10 @@ static ngx_http_variable_t ngx_http_omni_variables[] = {
      VAR_MAX_TOKENS, NGX_HTTP_VAR_CHANGEABLE, 0},
     {ngx_string("max_match"), NULL, omni_req_uint_var_get,
      VAR_MAX_MATCH_DEPTH, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("prefill_idx"), NULL, omni_req_uint_var_get,
+     VAR_PREFILL_UPSTREAM_IDX, NGX_HTTP_VAR_CHANGEABLE, 0},
+    {ngx_string("decode_idx"), NULL, omni_req_uint_var_get,
+     VAR_DECODE_UPSTREAM_IDX, NGX_HTTP_VAR_CHANGEABLE, 0},
 
     {ngx_string("rcved"), NULL, omni_req_time_var_get,
      VAR_TIME_RECEIVED, NGX_HTTP_VAR_CHANGEABLE, 0},
