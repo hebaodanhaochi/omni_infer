@@ -228,8 +228,6 @@ class Qwen2Attention(nn.Module):
             prefix=f"{prefix}.attn",
             kv_stream=kv_stream)
 
-        # add layer_name
-        self.layer_name = f"{prefix}.attn"
     def forward(
         self,
         positions: torch.Tensor,
@@ -249,7 +247,7 @@ class Qwen2Attention(nn.Module):
         if type(self.rotary_emb) is QwenMRotaryEmbedding:
             q, k = self.rotary_emb(positions, q, k)
         else:
-            q, k = self.rotary_emb(positions, q, k, self.layer_name) # replace cos,sin to self.layer_name
+            q, k = self.rotary_emb(positions, q, k, cos, sin)
 
         attn_output = self.attn(q, k, v)
         output, _ = self.o_proj(attn_output, reduce_type="AR")
@@ -509,7 +507,7 @@ class Qwen2Model(nn.Module):
             cos = torch.index_select(self.full_cos, dim=0, index=positions)  # cos.shape [num_tokens, head_size]
             sin = torch.index_select(self.full_sin, dim=0, index=positions)
             attn_metadata = get_forward_context().attn_metadata
-            if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache and self.tp_size == 1:
+            if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache and self.tp_size > 1:
                 n_tokens = hidden_states.shape[0]
                 if n_tokens <= 4096:
                     hidden_states, residual, aux_hidden_states = self.forward_layers_prefill_microbatch_tp8_all_reduce(positions, hidden_states, residual, kv_caches, cos, sin)
