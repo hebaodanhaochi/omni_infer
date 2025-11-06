@@ -118,7 +118,7 @@ def patch_pangu():
                         == "mimo" or
                     self.target_model_config.hf_text_config.model_type \
                         == "pangu_ultra_moe" or
-                self.target_model_config.hf_text_config.model_type \
+                    self.target_model_config.hf_text_config.model_type \
                         == "qwen3_moe"):
                 # use the draft model from the same model:
                 self.model = self.target_model_config.model
@@ -303,7 +303,7 @@ def patch_pangu():
         self._verify_args()
 
     def use_eagle(self) -> bool:
-        return self.method in ("eagle", "eagle3", "deepseek_mtp", "ernie_mtp","pangu_ultra_moe_mtp,","qwen3_mtp")
+        return self.method in ("eagle", "eagle3", "deepseek_mtp", "ernie_mtp","pangu_ultra_moe_mtp","qwen3_mtp")
 
     ModelConfig.is_deepseek_mla = is_deepseek_mla
     ModelConfig._verify_with_expert_parallelism = _verify_with_expert_parallelism
