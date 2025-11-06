@@ -85,6 +85,7 @@ class ModelOperatorOptConfig:
 
     enable_round_pipeline_comm: bool = False
     enable_pipeline_comm: bool = False
+    enable_flashcomm: bool = True
     prefill_enable_long_seq: bool = False
     prefill_enable_mla_alltoall: bool = False
     prefill_enable_mla_alltoall_local: bool = False
