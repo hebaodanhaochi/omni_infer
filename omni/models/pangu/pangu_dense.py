@@ -468,7 +468,7 @@ class PanguEmbeddedModel(nn.Module):
             sin = None
 =======
         
-        if type(self.layer[0].self_attn.rotary_emb) is QwenMRotaryEmbedding:
+        if type(self.layers[0].self_attn.rotary_emb) is QwenMRotaryEmbedding:
             cos, sin = None, None
 >>>>>>> cf43d36b (optimization_pangu_dense)
         else:
