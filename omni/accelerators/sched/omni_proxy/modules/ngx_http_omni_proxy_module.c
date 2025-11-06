@@ -151,7 +151,13 @@ static inline omni_req_context_t *omni_get_req_ctx(ngx_http_request_t *r)
 
 static inline omni_req_t *omni_get_req(ngx_http_request_t *r)
 {
-    return omni_get_req_ctx(r)->req;
+    omni_req_context_t *ctx = omni_get_req_ctx(r);
+    if (ctx == NULL){
+        ngx_log_error(NGX_LOG_NOTICE, r->connection->log, 0, 
+            "omni_get_req: Failed to get request context for a request that should have one, not a omni req.");
+        return NULL;
+    }
+    return ctx->req;
 }
 
 static void omni_proxy_post_tokenized(omni_req_t *req)
@@ -302,8 +308,8 @@ static inline void omni_proxy_cleanup_req(omni_req_t *req)
                 ps->num_tokens = 0;
             }
             ngx_log_error(NGX_LOG_INFO, omni_get_http_request(req)->connection->log, 0,
-                          "[Prefill Release Stats] req %d prompt_tokens=%ui, decoded_tokens=%ui; "
-                          "prefill idx=%d num_running=%ui, num_tokens(after)=%ui",
+                          "[Prefill Release Stats] req=%uD, prompt_tokens=%uD, decoded_tokens=%uD; "
+                          "prefill_idx=%uD, num_running=%uD, num_tokens(after)=%uD",
                           req->slot_index,
                           req->metrics.prompt_num_tokens,
                           req->metrics.decoded_tokens,
@@ -329,8 +335,8 @@ static inline void omni_proxy_cleanup_req(omni_req_t *req)
                 ds->num_tokens = 0;
             }
             ngx_log_error(NGX_LOG_INFO, omni_get_http_request(req)->connection->log, 0,
-                          "[Decode Release Stats] req %d prompt_tokens=%ui, decoded_tokens=%ui; "
-                          "decode idx=%d num_running=%ui, num_tokens(after)=%ui",
+                          "[Decode Release Stats] req=%uD, prompt_tokens=%uD, decoded_tokens=%uD; "
+                          "decode_idx=%uD, num_running=%uD, num_tokens(after)=%uD",
                           req->slot_index,
                           req->metrics.prompt_num_tokens,
                           req->metrics.decoded_tokens,
@@ -505,9 +511,6 @@ static ngx_int_t ngx_http_prefill_post_subrequest(ngx_http_request_t *subr, void
     ctx->prefill_response_body_size = total;
 
     omni_upstream_prefill_t *us = &g_state->prefill_states[req->prefill_upstream_endpoint_idx];
-    us->num_running--;
-    ngx_atomic_fetch_add(&us->comm.ref, -1);
-    us->num_tokens -= req->metrics.prompt_num_tokens;
 
     if (subr->headers_out.status < NGX_HTTP_OK ||
         subr->headers_out.status >= NGX_HTTP_SPECIAL_RESPONSE)
@@ -686,6 +689,10 @@ static ngx_int_t ngx_http_prefill_post_subrequest(ngx_http_request_t *subr, void
     // check policy
     if (g_state->pd_policy == PD_SEQUENTIAL)
     {
+        us->num_running--;
+        ngx_atomic_fetch_add(&us->comm.ref, -1);
+        us->num_tokens -= req->metrics.prompt_num_tokens;
+
         omni_phase_transition_all(req, PHASE_PREFILLING, PHASE_DECODE_WAITING_SCHEDULE);
         req->metrics.time_enter_wait_decode = ngx_current_msec;
         struct timeval tv;
@@ -993,7 +1000,6 @@ static ngx_int_t ngx_http_omni_create_request(ngx_http_request_t *r)
 {
     ngx_chain_t *cl;
     size_t body_len = 0;
-    ngx_str_t host;
     omni_req_context_t *ctx = ngx_http_get_module_ctx(r, ngx_http_omni_proxy_module);
 
     omni_proxy_prepare_decode_request_body(r, ctx);
@@ -1010,16 +1016,38 @@ static ngx_int_t ngx_http_omni_create_request(ngx_http_request_t *r)
         body_len += ngx_buf_size(cl->buf);
     }
 
-    if (r->headers_in.host && r->headers_in.host->value.len)
+    size_t header_len = sizeof("POST ") - 1 + r->uri.len + sizeof(" HTTP/1.1\r\n") - 1;
+
+    ngx_list_part_t *part = &r->headers_in.headers.part;
+    ngx_table_elt_t *h = part->elts;
+    ngx_uint_t i;
+
+    for (;;)
     {
-        host = r->headers_in.host->value;
-    }
-    else
-    {
-        host = r->headers_in.server;
+        for (i = 0; i < part->nelts; i++)
+        {
+            if (h[i].key.len == sizeof("Content-Length") - 1 &&
+                ngx_strncasecmp(h[i].key.data,
+                                (u_char *)"Content-Length",
+                                h[i].key.len) == 0)
+            {
+                continue;
+            }
+
+            header_len += h[i].key.len + sizeof(": ") - 1 + h[i].value.len + sizeof("\r\n") - 1;
+        }
+
+        if (part->next == NULL)
+        {
+            break;
+        }
+        part = part->next;
+        h = part->elts;
     }
 
-    ngx_buf_t *hdr = ngx_create_temp_buf(r->pool, 256 + r->uri.len + host.len);
+    header_len += sizeof("Content-Length: ") - 1 + NGX_OFF_T_LEN + sizeof("\r\n\r\n") - 1;
+
+    ngx_buf_t *hdr = ngx_create_temp_buf(r->pool, header_len);
     if (hdr == NULL)
     {
         ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
@@ -1030,9 +1058,8 @@ static ngx_int_t ngx_http_omni_create_request(ngx_http_request_t *r)
     hdr->last = ngx_snprintf(hdr->last, hdr->end - hdr->last,
                              "POST %V HTTP/1.1\r\n", &r->uri);
 
-    ngx_list_part_t *part = &r->headers_in.headers.part;
-    ngx_table_elt_t *h = part->elts;
-    ngx_uint_t i;
+    part = &r->headers_in.headers.part;
+    h = part->elts;
 
     for (;;)
     {
@@ -1927,7 +1954,7 @@ static ngx_int_t omni_proxy_post_config(ngx_conf_t *cf)
         return NGX_ERROR;
     }
     *h = ngx_http_omni_proxy_health_status_handler;
-    
+
     ngx_conf_log_error(NGX_LOG_NOTICE, cf, 0, "omni proxy post config finished");
     return NGX_OK;
 }
