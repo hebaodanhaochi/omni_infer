@@ -200,10 +200,6 @@ class NPUModelRunner(GPUModelRunner):
             self.max_num_reqs, dtype=torch.int32, pin_memory=is_pin_memory_available(),
         )
 
-        tp_size = get_tensor_model_parallel_world_size()
-        if self.max_batch_size < tp_size:
-            model_extra_config.operator_opt_config.enable_flashcomm = False
-
         self.attn_mask = None
         self.attn_state = None
         self.max_num_blocks_per_req = cdiv(self.model_config.max_model_len,

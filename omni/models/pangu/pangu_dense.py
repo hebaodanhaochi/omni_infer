@@ -260,6 +260,17 @@ class PanguEmbeddedDecoderLayer(nn.Module):
             attn_type = AttentionType.DECODER
         else:
             attn_type = AttentionType.ENCODER_ONLY
+        
+        tp_size = get_tensor_model_parallel_world_size()
+        self.enable_flashcomm = True
+        if model_extra_config.task_config.max_num_reqs < tp_size:
+            self.enable_flashcomm = False
+        elif model_extra_config.task_config.enable_graph_mode:
+            decode_gear_list = model_extra_config.task_config.decode_gear_list
+            for gear in decode_gear_list:
+                if gear < tp_size:
+                    self.enable_flashcomm = False
+                    break
 
         self.self_attn = PanguEmbeddedAttention(
             config=config,
@@ -299,7 +310,7 @@ class PanguEmbeddedDecoderLayer(nn.Module):
         sin: torch.Tensor,
         next_layer: torch.nn.Module = None
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        if model_extra_config.operator_opt_config.enable_flashcomm:
+        if self.enable_flashcomm:
             return self.forward_flashcomm(positions, hidden_states, residual, cos, sin, next_layer)
         else:
             return self.forward_norm(positions, hidden_states, residual, cos, sin)
