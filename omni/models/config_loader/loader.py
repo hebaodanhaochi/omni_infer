@@ -310,6 +310,11 @@ def _init_model_extra_config(task_config) -> ModelExtraConfig:
         except KeyError:
             operator_opt_config = ModelOperatorOptConfig(**filter_dict_by_dataclass(ModelOperatorOptConfig, config_data['operator_optimizition_config']))
 
+        # We have to re-init 'use_omni_cache' as its _post_init() value was overwritten, due to the **SHIT LOGIC** of the code.
+        if os.getenv("ENABLE_OMNI_CACHE", "0") == "1":
+            logger.warning("==== We have to re-init 'use_omni_cache' as its _post_init() value was overwritten, due to the **SHIT LOGIC** of the code ====")
+            self.operator_opt_config.use_omni_cache = True
+
         setattr(model_extra_config, 'task_config', task_config)
         setattr(model_extra_config, 'parall_config', parall_config)
         setattr(model_extra_config, 'operator_opt_config', operator_opt_config)
