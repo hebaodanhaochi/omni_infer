@@ -813,6 +813,95 @@ def moe_infer_fusion(
                                group=group)
     return hidden_states, gathered_tokens, topk_weight, expanded_row_idx
 
+def moe_infer_fusion_w4a16(self, layer, x, topk_ids, topk_weight, is_prefill=True):
+    _, h = x.shape
+    hidden_states = x.view(-1, h)
+    topk_weight = topk_weight.to(x.dtype)
+    if self.warm_up:
+        # This is forced balancing, the goal is to reduce peak memory
+        global_rank = get_world_group().rank_in_group
+        step = hidden_states.shape[0] * 8  # topk 8 expert
+        cur_topk_list = [
+            (i + global_rank // 1) % 256 for i in range(
+                global_rank // 1 * step, (global_rank // 1 + 1) * step)]
+        topk_ids = torch.Tensor(cur_topk_list).int().view(hidden_states.shape[0], -1).npu()
+    else:
+        topk_ids = topk_ids.int()
+    max_num_deployed_expert = 256
+    if model_extra_config.task_config.enable_omni_placement and layer.moe_layer_idx < 58:
+        max_num_deployed_expert = layer.planner.get_max_num_deployed_expert_per_rank() * get_world_group().world_size
+    expert_range = [0, max_num_deployed_expert]
+    expanded_x, expanded_row_idx, tokens_per_expert, pertoken_scale = torch_npu.npu_moe_init_routing_v2(
+        hidden_states,
+        expert_idx=topk_ids,
+        scale=None,
+        expert_num=max_num_deployed_expert,
+        active_expert_range=expert_range,
+        expert_tokens_num_type=1,
+        expert_tokens_num_flag=True,
+        active_num=topk_ids.numel(),
+        drop_pad_mode=0,
+        row_idx_type=0,
+        quant_mode=-1)
+    tokens_per_expert_group = tokens_per_expert.new_empty(tokens_per_expert.shape[0])
+    dist.all_to_all_single(tokens_per_expert_group, 
+                           tokens_per_expert)
+
+    # combine tensors, do reduceSum and D2H toghter
+    combine_tokens = torch.stack([tokens_per_expert_group, tokens_per_expert], dim=0)
+    # view: EP, E//EP
+    # sum: EP, the number of tokens each rank receives from other cards
+    ep_size = get_ep_group().world_size
+    combine_tokens = combine_tokens.view(2, ep_size, -1).sum(2)
+    all_tokens = combine_tokens[0].sum()
+    combine_tokens_cpu = combine_tokens.cpu().tolist()
+    # alltoall input splits, the total number of tokens routed from the current rank to other ranks
+    input_splits = combine_tokens_cpu[1]
+    # alltoall output splits, the number of tokens each rank receives from other cards
+    output_splits = combine_tokens_cpu[0]
+    # alltoall output, unfolded into one dimension, the size is the sum of the number of tokens routed from other cards to the current rank.
+    gathered_tokens = expanded_x.new_empty(
+        all_tokens.item(), expanded_x.shape[1]
+    )
+    dist.all_to_all_single(gathered_tokens, expanded_x, output_splits, input_splits)
+    # reroute
+    # Tokens merged by experts, scales merged by experts, indices for FinalizeRouting, number of tokens processed by each expert
+    hidden_states_sorted_by_experts, _, gathered_idxs_unsort, tokens_per_local_expert = torch_npu.npu_moe_re_routing(
+        gathered_tokens,
+        tokens_per_expert_group.view(ep_size, -1),
+        per_token_scales=None
+    )
+    group_list = tokens_per_local_expert.to(torch.int64)
+    if model_extra_config.task_config.enable_omni_placement:
+        layer.planner.record_activation(layer.moe_layer_idx, group_list,
+                                        support_multi_stream=model_extra_config.operator_opt_config.moe_multi_stream_tune and (
+                                            not is_prefill))
+    mm1_mm3 = torch_npu.npu_grouped_matmul([x], [layer.w13_weight],
+                                            antiquant_scale=[layer.w13_weight_scale],
+                                            antiquant_offset=[layer.w13_offset],
+                                            group_list=expert_tokens, split_item=3,
+                                            output_dtype=x.dtype, group_type=0,
+                                            group_list_type=group_list_type,
+                                            )[0]
+            
+    intermediate_h = torch_npu.npu_swiglu(mm1_mm3)
+
+    out_hidden = torch_npu.npu_grouped_matmul(
+        [intermediate_h], [layer.w2_weight],
+        antiquant_scale=[layer.w2_weight_scale],
+        antiquant_offset=[layer.w2_offset],
+        group_list=expert_tokens, split_item=3,
+        output_dtype=final_output_dtype, group_type=0,
+        group_list_type=group_list_type,
+    )[0]
+    new_x = torch.index_select(hidden_states_ordered_by_experts, 0,
+                               gathered_idxs_unsort.to(torch.float32).argsort().to(torch.int32))
+    gathered_tokens = new_x.new_empty(*expanded_x.shape)
+
+    dist.all_to_all_single(gathered_tokens, new_x, input_splits, output_splits)
+    
+    return hidden_states, gathered_tokens, topk_weight, expanded_row_idx
+
 def shared_expert_quant_forward(layer, sorted_tokens, expert_tokens, act_dtype, dynamic_scale=None):
     pertoken_scale = dynamic_scale
 
