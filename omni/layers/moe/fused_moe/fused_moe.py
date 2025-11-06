@@ -899,7 +899,7 @@ def moe_infer_fusion_w4a16(self, layer, x, topk_ids, topk_weight, is_prefill=Tru
     gathered_tokens = new_x.new_empty(*expanded_x.shape)
 
     dist.all_to_all_single(gathered_tokens, new_x, input_splits, output_splits)
-    
+
     return hidden_states, gathered_tokens, topk_weight, expanded_row_idx
 
 def shared_expert_quant_forward(layer, sorted_tokens, expert_tokens, act_dtype, dynamic_scale=None):
