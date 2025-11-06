@@ -28,7 +28,9 @@ import numpy as np
 import torch
 import torch_npu
 import torch.distributed as dist
-from vllm.config import CompilationLevel, VllmConfig
+from vllm.config import CompilationLevel, VllmConfig, get_layers_from_vllm_config
+from vllm.attnention.layer import Attention
+from vllm.attention import AttentionType
 from vllm.distributed.parallel_state import get_pp_group, get_tensor_model_parallel_world_size, get_dp_group, get_tensor_model_parallel_rank
 from vllm.logger import logger
 from vllm.model_executor.model_loader import get_model
@@ -36,7 +38,8 @@ from vllm.sequence import IntermediateTensors
 from vllm.utils import (DeviceMemoryProfiler, is_pin_memory_available,
                         LayerBlockType, LazyLoader, cdiv)
 from vllm.v1.kv_cache_interface import (AttentionSpec, FullAttentionSpec,
-                                        KVCacheConfig, KVCacheSpec)
+                                        KVCacheConfig, KVCacheSpec,
+                                        SlidingWindowSpec)
 from vllm.v1.outputs import EMPTY_MODEL_RUNNER_OUTPUT, ModelRunnerOutput
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 from vllm.v1.utils import bind_kv_cache
@@ -215,10 +218,6 @@ class NPUModelRunner(GPUModelRunner):
         self.arange_npu = torch.arange(max(self.max_num_reqs + 1, self.max_model_len, self.max_num_tokens),
                                        dtype=torch.int64,
                                        device=self.device)
-        #init ems adapters
-        if EmsEnv.enable_vllm_ems:
-            from omni.adaptors.vllm.ems.ems_adapter import EmsAdapter
-            self.ems_adapter = EmsAdapter(vllm_config=vllm_config)
 
         self.omni_cache = None
 
@@ -752,10 +751,6 @@ class NPUModelRunner(GPUModelRunner):
         output.finished_recving = finished_recving
         output.loading_kv_failure = loading_kv_failure
         return output
-
-    def load_kv_cache(self, info_load_reqs) -> List[int]:
-        result = self.ems_adapter.load(info_load_reqs)
-        return result
 
     @staticmethod
     def get_loading_kv_failure_req_ids() -> Optional[set[str]]:

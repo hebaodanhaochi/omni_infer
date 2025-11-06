@@ -153,46 +153,35 @@ class KVCacheMemoryPool:
                 count=self.size_total // self.element_size
             )
 
-        if model_extra_config.operator_opt_config.enable_dsa:
-            if self.is_prefill:
-                cnt = self.size_total // self.element_size
-                if cnt % self.head_total_slices != 0:
-                    raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
-                split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
-                self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
-                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
-                    self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
-            else:
-                self.shared_tensor_swap = self.host_swap_device(self.shared_tensor)
-                cnt = self.size_total // self.element_size
-                if cnt % self.head_total_slices != 0:
-                    raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
-                split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
-                self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
-                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
-                    self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
-                self.kvi_tensors_swap = list(torch.split(self.shared_tensor_swap, split_sizes))
-                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors_swap, self.shapes)):
-                    self.kvi_tensors_swap[i] = tensor.view([self.num_layers] + list(shape))
-                shared_tensor_list = []
-                for kvi_tensor in self.kvi_tensors_swap:
-                    tensor_list_swap = list(kvi_tensor.unsqueeze(-2).unbind(dim=0))
-                    shared_tensor_list.append(tensor_list_swap)
-                # self.shared_tensor_npu : [ (kv_a, k_pe, k_indexer) ] * layer_num
-                self.shared_tensor_npu = [tuple(l[i] for l in shared_tensor_list) for i in range(self.num_layers)]
+        if self.is_prefill:
+            cnt = self.size_total // self.element_size
+            if cnt % self.head_total_slices != 0:
+                raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
+            split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
+            self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
+            for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
+                self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
         else:
-            # logger.warning("Other models are under development.")
-            # raise NotImplementedError
-            if self.is_prefill:
-                cnt = self.size_total // self.element_size
-                if cnt % self.head_total_slices != 0:
-                    raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
-                split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
-                self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
-                for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
-                    self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
-            # else:
-            #     raise NotImplementedError
+            if model_extra_config.operator_opt_config.enable_dsa:
+                self.shared_tensor_swap = self.host_swap_device(self.shared_tensor)
+            else:
+                self.shared_tensor_swap = self.shared_tensor
+            cnt = self.size_total // self.element_size
+            if cnt % self.head_total_slices != 0:
+                raise ValueError(f"Expected total elements divisible by {self.head_total_slices}, got {cnt}.")
+            split_sizes = [cnt * r // self.head_total_slices for r in self.head_size_ratio]
+            self.kvi_tensors = list(torch.split(self.shared_tensor, split_sizes))
+            for i, (tensor, shape) in enumerate(zip(self.kvi_tensors, self.shapes)):
+                self.kvi_tensors[i] = tensor.view([self.num_layers] + list(shape))
+            self.kvi_tensors_swap = list(torch.split(self.shared_tensor_swap, split_sizes))
+            for i, (tensor, shape) in enumerate(zip(self.kvi_tensors_swap, self.shapes)):
+                self.kvi_tensors_swap[i] = tensor.view([self.num_layers] + list(shape))
+            shared_tensor_list = []
+            for kvi_tensor in self.kvi_tensors_swap:
+                tensor_list_swap = list(kvi_tensor.unsqueeze(-2).unbind(dim=0))
+                shared_tensor_list.append(tensor_list_swap)
+            # self.shared_tensor_npu : [ (kv_a, k_pe, k_indexer) ] * layer_num
+            self.shared_tensor_npu = [tuple(l[i] for l in shared_tensor_list) for i in range(self.num_layers)]
 
     def host_swap_device(self, strided_tensor):
         device_id = self.device.index
@@ -215,7 +204,7 @@ class KVCacheMemoryPool:
 
         block_tensors = []
         for i, kvi_tensor in enumerate(self.kvi_tensors):
-            if i < 2 and not self.is_prefill:
+            if i < 2 and not self.is_prefill and model_extra_config.operator_opt_config.enable_dsa:
                 continue
             # Each tensor shape: [num_layer, num_blocks, block_size, dim]
             # block_view = kvi_tensor[:, block_idx, ...].contiguous()
@@ -224,60 +213,135 @@ class KVCacheMemoryPool:
 
         return block_tensors
 
-    def batch_layer_copy_to_npu(self,
-                            block_ids: list,
-                            npu_blocks,
-                            layer_num: int,
-                            device_id: int):
-        """ Do MemcpyAsync for multiple blocks layer by layer from CPU shared memory to NPU, with merging consecutive blocks to copy at once. """
+    def batch_layer_copy_to_npu(self, block_ids: list, npu_blocks, layer_num: int, device_id: int):
+        """Batch copy specific layers of multiple blocks from CPU shared memory to NPU, merging consecutive blocks with continuous addresses (for batch copy)."""
+
         start_time = time.time()
         cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
-        layers = len(npu_blocks[0])
-        tensor_size = self.layer_sizes[2] * self.element_size
+        layers = len(npu_blocks[0]) # npu_blocks layout: [block][layer][kvi_tensor]
 
-        copy_times = 0
-        for layer_idx in range(layers):
-            # preprocess host/device addresses for all blocks
-            cpu_addrs = [cpu_blocks[i][0][layer_idx].unsqueeze(-2).data_ptr() for i in range(len(block_ids))]
-            npu_addrs = [npu_blocks[i][layer_idx][0].data_ptr() for i in range(len(block_ids))]
-            batch_start = 0
-            while batch_start < len(block_ids):
-                batch_end = batch_start + 1
-                prev_cpu_addr = cpu_addrs[batch_start]
-                prev_npu_addr = npu_addrs[batch_start]
-                while batch_end < len(block_ids):
-                    curr_cpu_addr = cpu_addrs[batch_end]
-                    curr_npu_addr = npu_addrs[batch_end]
-                    if (curr_cpu_addr == prev_cpu_addr + tensor_size and
-                        curr_npu_addr == prev_npu_addr + tensor_size):
-                        prev_cpu_addr = curr_cpu_addr
-                        prev_npu_addr = curr_npu_addr
-                        batch_end += 1
-                    else:
-                        break
-                # merge consecutive blocks
-                count_blocks = batch_end - batch_start
-                device_mem = ctypes.c_void_p(npu_addrs[batch_start])
-                device_max = tensor_size * count_blocks
-                host_mem = ctypes.c_void_p(cpu_addrs[batch_start])
-                host_sizes = tensor_size * count_blocks
 
-                rc = self.ascend_cl_stream.memcpy_async(
-                    device_mem,
-                    device_max,
-                    host_mem,
-                    host_sizes,
-                    ACL_MEMCPY_HOST_TO_DEVICE
-                )
-                batch_start = batch_end
-                copy_times += 1
-        self.ascend_cl_stream.sync()
+        batch_device_mem = []
+        batch_device_max = []
+        batch_host_mem = []
+        batch_host_sizes = []
+
+        for kvi_idx in range(len(cpu_blocks[0])): # cpu_blocks layout: [block][kvi_tensor][layer]
+            tensor_size = cpu_blocks[0][kvi_idx][0].nbytes
+            for layer_idx in range(layers):
+                cpu_addrs = [cpu_blocks[i][kvi_idx][layer_idx].unsqueeze(-2).data_ptr() for i in range(len(block_ids))]
+                npu_addrs = [npu_blocks[i][layer_idx][kvi_idx].data_ptr() for i in range(len(block_ids))]
+                batch_start = 0
+                while batch_start < len(block_ids):
+                    batch_end = batch_start + 1
+                    prev_cpu_addr = cpu_addrs[batch_start]
+                    prev_npu_addr = npu_addrs[batch_start]
+                    while batch_end < len(block_ids):
+                        curr_cpu_addr = cpu_addrs[batch_end]
+                        curr_npu_addr = npu_addrs[batch_end]
+                        if (curr_cpu_addr == prev_cpu_addr + tensor_size and
+                            curr_npu_addr == prev_npu_addr + tensor_size):
+                            prev_cpu_addr = curr_cpu_addr
+                            prev_npu_addr = curr_npu_addr
+                            batch_end += 1
+                        else:
+                            break
+                    count_blocks = batch_end - batch_start
+                    batch_device_mem.append(ctypes.c_void_p(npu_addrs[batch_start]))
+                    batch_device_max.append(tensor_size * count_blocks)
+                    batch_host_mem.append(ctypes.c_void_p(cpu_addrs[batch_start]))
+                    batch_host_sizes.append(tensor_size * count_blocks)
+                    batch_start = batch_end
+
+        batch_count = len(batch_device_mem)
+
+        device_mem = (ctypes.c_void_p * batch_count)(*batch_device_mem)
+        device_max = (ctypes.c_size_t * batch_count)(*batch_device_max)
+        host_mem = (ctypes.c_void_p * batch_count)(*batch_host_mem)
+        host_sizes = (ctypes.c_size_t * batch_count)(*batch_host_sizes)
+        fails = (ctypes.c_size_t * 1)()
+
+        attrs = (aclrtMemcpyBatchAttr * 1)()
+        attrsIndex = (ctypes.c_size_t * 1)()
+
+        fails[0] = ctypes.c_size_t(-1).value
+        attrs[0].dstLoc.id = device_id
+        attrs[0].dstLoc.type = ACL_MEM_LOCATION_TYPE_DEVICE
+        attrs[0].srcLoc.id = 0
+        attrs[0].srcLoc.type = ACL_MEM_LOCATION_TYPE_HOST
+        attrsIndex[0] = 0
+
+        rc = self.ascend_cl_stream.memcpy_batch(
+            device_mem,
+            device_max,
+            host_mem,
+            host_sizes,
+            batch_count,
+            attrs,
+            attrsIndex,
+            1,
+            fails
+        )
 
         duration = time.time() - start_time
         mb_copied = (self.block_size_bytes * len(block_ids)) >> 20
-        logger.warning(f"AclMemoryCopyAsync copy {mb_copied} MB"
-                       f" (total batch count is {layer_num*len(block_ids)}, merged to {copy_times} times) "
-                       f"took {duration * 1000:.2f} ms")
+        logger.warning(f"Batch (merged) {batch_count} copy {mb_copied} MB took {duration * 1000:.2f} ms")
+
+    """ Switched to MemcpyBatch with merging consecutive blocks, this code is kept for backup only """
+    # def batch_layer_copy_to_npu(self,
+    #                         block_ids: list,
+    #                         npu_blocks,
+    #                         layer_num: int,
+    #                         device_id: int):
+    #     """ Do MemcpyAsync for multiple blocks layer by layer from CPU shared memory to NPU, with merging consecutive blocks to copy at once. """
+    #     start_time = time.time()
+    #     cpu_blocks = [self.get_block(block_id) for block_id in block_ids]
+    #     layers = len(npu_blocks[0])
+    #     tensor_size = cpu_blocks[0][0][0].nbytes
+
+    #     copy_times = 0
+    #     for layer_idx in range(layers):
+    #         # preprocess host/device addresses for all blocks
+    #         cpu_addrs = [cpu_blocks[i][0][layer_idx].unsqueeze(-2).data_ptr() for i in range(len(block_ids))]
+    #         npu_addrs = [npu_blocks[i][layer_idx][0].data_ptr() for i in range(len(block_ids))]
+    #         batch_start = 0
+    #         while batch_start < len(block_ids):
+    #             batch_end = batch_start + 1
+    #             prev_cpu_addr = cpu_addrs[batch_start]
+    #             prev_npu_addr = npu_addrs[batch_start]
+    #             while batch_end < len(block_ids):
+    #                 curr_cpu_addr = cpu_addrs[batch_end]
+    #                 curr_npu_addr = npu_addrs[batch_end]
+    #                 if (curr_cpu_addr == prev_cpu_addr + tensor_size and
+    #                     curr_npu_addr == prev_npu_addr + tensor_size):
+    #                     prev_cpu_addr = curr_cpu_addr
+    #                     prev_npu_addr = curr_npu_addr
+    #                     batch_end += 1
+    #                 else:
+    #                     break
+    #             # merge consecutive blocks
+    #             count_blocks = batch_end - batch_start
+    #             device_mem = ctypes.c_void_p(npu_addrs[batch_start])
+    #             device_max = tensor_size * count_blocks
+    #             host_mem = ctypes.c_void_p(cpu_addrs[batch_start])
+    #             host_sizes = tensor_size * count_blocks
+
+    #             rc = self.ascend_cl_stream.memcpy_async(
+    #                 device_mem,
+    #                 device_max,
+    #                 host_mem,
+    #                 host_sizes,
+    #                 ACL_MEMCPY_HOST_TO_DEVICE
+    #             )
+    #             batch_start = batch_end
+    #             copy_times += 1
+    #     self.ascend_cl_stream.sync()
+
+    #     duration = time.time() - start_time
+    #     mb_copied = (self.block_size_bytes * len(block_ids)) >> 20
+    #     logger.warning(f"AclMemoryCopyAsync copy {mb_copied} MB"
+    #                    f" (total batch count is {layer_num*len(block_ids)}, merged to {copy_times} times) "
+    #                    f"took {duration * 1000:.2f} ms")
 
     """ Switched to MemcpyAsync with merging consecutive blocks, this code is kept for backup only"""
     # def batch_layer_copy_to_npu(self,
@@ -299,10 +363,10 @@ class KVCacheMemoryPool:
     #             npu_tensor = npu_block[layer_idx][0]
 
     #             device_mem = ctypes.c_void_p(npu_tensor.data_ptr())
-    #             device_max = self.layer_sizes[2] * self.element_size
+    #             device_max = cpu_blocks[0][0][0].nbytes
 
     #             host_mem = ctypes.c_void_p(cpu_tensor.data_ptr())
-    #             host_sizes = self.layer_sizes[2] * self.element_size
+    #             host_sizes = cpu_blocks[0][0][0].nbytes
 
     #             rc = self.ascend_cl_stream.memcpy_async(
     #                     device_mem,
@@ -352,10 +416,10 @@ class KVCacheMemoryPool:
     #             npu_tensor = npu_block[layer_idx][0]
 
     #             device_mem[offset] = ctypes.c_void_p(npu_tensor.data_ptr())
-    #             device_max[offset] = self.layer_sizes[2] * self.element_size
+    #             device_max[offset] = cpu_blocks[0][0][0].nbytes
 
     #             host_mem[offset] = ctypes.c_void_p(cpu_tensor.data_ptr())
-    #             host_sizes[offset] = self.layer_sizes[2] * self.element_size
+    #             host_sizes[offset] = cpu_blocks[0][0][0].nbytes
 
     #             offset += 1
 

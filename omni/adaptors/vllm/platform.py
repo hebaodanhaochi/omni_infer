@@ -364,9 +364,6 @@ class NPUPlatform(Platform):
             apply_kv_cache_patch()
             apply_constant_list_patch()
         import omni.quantization  # noqa: F401
-        from omni.adaptors.vllm.ems.ems_env import EmsEnv
-        if EmsEnv.enable_vllm_ems:
-            from omni.adaptors.vllm.patches import ems_patch
 
     @classmethod
     def get_device_capability(cls, device_id: int = 0) -> None:

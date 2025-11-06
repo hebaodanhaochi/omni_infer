@@ -33,6 +33,7 @@ from vllm.distributed import get_tp_group
 from omni.adaptors.vllm.forward_context import set_forward_context
 from omni.layers.sampler import random_choice
 from omni.layers.attention.backend.attention import AscendAttentionState
+from omni.models.config_loader.loader import model_extra_config
 
 def mark_static_for_graph_default(
         input_ids,

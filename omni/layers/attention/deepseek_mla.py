@@ -380,10 +380,10 @@ class DeepseekMLA(nn.Module):
                                                  prefix=f"{prefix}.o_proj")
         else:
             self.o_proj = RowParallelLinearWithReduceScatter(self.num_heads * self.v_head_dim,
-                                                            self.hidden_size,
-                                                            bias=False,
-                                                            quant_config=quant_config,
-                                                            prefix=f"{prefix}.o_proj")
+                                                             self.hidden_size,
+                                                             bias=False,
+                                                             quant_config=quant_config,
+                                                             prefix=f"{prefix}.o_proj")
 
         if rope_scaling:
             rope_scaling["rope_type"] = 'deepseek_yarn'
@@ -547,86 +547,6 @@ class DeepseekMLA(nn.Module):
                 if model_extra_config.parall_config.o_proj_tp_size > 1 else get_tensor_model_parallel_world_size()
             attn_output = torch.zeros(
                 q_nope.shape[0] // o_proj_tp_size if is_attn_output_reshape else q_nope.shape[0],
-                self.num_heads * o_proj_tp_size if is_attn_output_reshape else self.num_heads,
-                self.kv_lora_rank,
-                device=q_nope.device,
-                dtype=q_nope.dtype)
-
-        return attn_output
-
-    def mla_epilog(self,
-        q: torch.Tensor,
-        attn_output: torch.Tensor = None,
-        comm_group: Optional[GroupCoordinator] = None
-        ):
-        attn_output = attn_output.transpose(0, 1)
-        attn_output = (
-                torch.matmul(attn_output, self.W_UV)
-                .transpose(1, 0)
-                .reshape(-1,  self.num_heads * self.v_head_dim)
-            )
-        attn_output = attn_output.view(-1, self.num_local_heads * self.v_head_dim)
-
-        if model_extra_config.parall_config.o_proj_tp_size > 1:
-            output, _ = self.o_proj.forward(attn_output, q.shape[0], 1, self.num_local_heads, self.v_head_dim)
-        else:
-            output = self.o_proj.forward(attn_output, comm_group=comm_group)[0]
-
-        if model_extra_config.operator_opt_config.enable_dsa and model_extra_config.parall_config.attn_sp_size == 1:
-            sp_rank = get_tensor_model_parallel_rank()
-            sp_size = get_tensor_model_parallel_world_size()
-            stride = output.size(0) // sp_size
-            output = output[sp_rank * stride:(sp_rank + 1) * stride]
-
-        return output
-
-    def _apply_attention(
-        self,
-        topk_indices: torch.Tensor,
-        q: torch.Tensor,
-        kv: torch.Tensor,
-        attn_metadata: Optional[AttentionMetadata],
-        is_second_attn: bool = False,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        q_nope, q_pe = q
-        k_nope, k_rope = kv
-        is_attn_output_reshape = model_extra_config.operator_opt_config.prefill_enable_mla_alltoall and attn_metadata is None
-        o_proj_tp_size = get_o_proj_dp_group().world_size \
-            if model_extra_config.parall_config.o_proj_tp_size > 1 else get_tensor_model_parallel_world_size()
-
-        if attn_metadata is not None:
-            prefill_metadata = attn_metadata.prefill
-            actual_seq_kvlen = prefill_metadata.seq_lens
-            actual_seq_qlen = prefill_metadata.query_lens
-            if model_extra_config.parall_config.attn_sp_size > 1:
-                sp_size = model_extra_config.parall_config.attn_sp_size
-                sp_rank = get_tensor_model_parallel_rank()
-                if is_second_attn:
-                    actual_seq_kvlen = actual_seq_kvlen * (sp_size * 2 - sp_rank)
-                else:
-                    actual_seq_kvlen = actual_seq_kvlen * (sp_rank + 1)
-
-            attn_output = torch.ops.custom.npu_sparse_flash_attention(
-                query=q_nope,
-                key=k_nope,
-                value=k_nope,
-                sparse_indices=topk_indices,
-                scale_value=self.scale,
-                sparse_block_size=1,
-                block_table=prefill_metadata.block_table,
-                actual_seq_lengths_query=actual_seq_qlen.to(torch.int32),# todo 等接口支持后切换成tensor
-                actual_seq_lengths_kv=actual_seq_kvlen.to(torch.int32),
-                query_rope=q_pe,
-                key_rope=k_rope,
-                layout_query="TND",
-                layout_kv="PA_BSND",
-                sparse_mode=3,
-            )
-
-        else:
-            attn_output = torch.zeros(
-                q_nope.shape[0] // o_proj_tp_size if is_attn_output_reshape else q_nope.shape[0],
-                # self.num_local_heads * o_proj_tp_size if is_attn_output_reshape else self.num_local_heads,
                 self.num_heads * o_proj_tp_size if is_attn_output_reshape else self.num_heads,
                 self.kv_lora_rank,
                 device=q_nope.device,
@@ -1286,10 +1206,7 @@ class DeepseekMLA(nn.Module):
             attn_output = attn_output.squeeze(1).transpose(0, 1)
         else:
             # Apply UV, (N, B, L) @ W_UV (N, L, V) -> (N, B, V)
-            if model_extra_config.operator_opt_config.enable_dsa:
-                attn_output = attn_output.squeeze(1).transpose(0, 1)
-            else:
-                attn_output = attn_output.view(self.num_local_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
+            attn_output = attn_output.view(self.num_local_heads, bsz*q_len, self.kv_lora_rank) # adapter BSND_NBSD
 
         attn_output = (
             torch.matmul(attn_output, self.W_UV)
