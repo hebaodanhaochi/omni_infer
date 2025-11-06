@@ -560,7 +560,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             else:
                 seq_qlen_group = [list(itertools.accumulate(query_lens_list))]
                 seq_kvlen_group = [list(itertools.accumulate(seq_lens_list))]
-                kv_index_list - None
+                kv_index_list = None
 
                 prefix_meta = omni_cache.get_prefill_prefix_copy_meta(
                     block_size=self.block_size,
@@ -589,28 +589,28 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
             tmp_input_position = input_positions[tokens_start:]
 
             if not model_extra_config.operator_opt_config.enable_dsa:
-                    query_lens = query_lens_list[reqs_start:]
-                    seq_lens = seq_lens_list
+                query_lens = query_lens_list[reqs_start:]
+                seq_lens = seq_lens_list
+            else:
+                actual_query_lens = torch.tensor(query_lens_list[reqs_start:], dtype=torch.int64).npu()
+                if model_extra_config.parall_config.attn_sp_size == 1:
+                    query_lens = torch.cumsum(actual_query_lens, dim=0)
+                seq_lens = torch.tensor(seq_lens_list, dtype=torch.int64).npu()
+            if model_extra_config.parall_config.attn_sp_size > 1:
+                sp_split_list, sp_zigzag_index, sp_reverse_index, sp_reverse_split_list, tmp_input_position, seq_lens, computed_seq_lens, cos, sin, slot_mapping, query_lens  = \
+                    self.prepare_sp_inputs(positions=input_positions[tokens_start:],
+                                        query_lens_list=query_lens_list[reqs_start:],
+                                        seq_lens_list=seq_lens_list,
+                                        slot_mapping=slot_mapping,
+                                        query_lens=actual_query_lens,
+                                        )
+                # 在sp场景下，只有切分后长度的位置信息
+                cos_q, sin_q = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(tmp_input_position)
+            else:
+                if isinstance(self.runner.model.model.layers[0].self_attn, torch.nn.ModuleList):
+                    cos, sin = self.runner.model.model.layers[0].self_attn[0].rotary_emb.get_cos_sin(tmp_input_position)
                 else:
-                    actual_query_lens = torch.tensor(query_lens_list[reqs_start:], dtype=torch.int64).npu()
-                    if model_extra_config.parall_config.attn_sp_size == 1:
-                        query_lens = torch.cumsum(actual_query_lens, dim=0)
-                    seq_lens = torch.tensor(seq_lens_list, dtype=torch.int64).npu()
-                if model_extra_config.parall_config.attn_sp_size > 1:
-                    sp_split_list, sp_zigzag_index, sp_reverse_index, sp_reverse_split_list, tmp_input_position, seq_lens, computed_seq_lens, cos, sin, slot_mapping, query_lens  = \
-                        self.prepare_sp_inputs(positions=input_positions[tokens_start:],
-                                            query_lens_list=query_lens_list[reqs_start:],
-                                            seq_lens_list=seq_lens_list,
-                                            slot_mapping=slot_mapping,
-                                            query_lens=actual_query_lens,
-                                            )
-                    # 在sp场景下，只有切分后长度的位置信息
-                    cos_q, sin_q = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(tmp_input_position)
-                else:
-                    if isinstance(self.runner.model.model.layers[0].self_attn, torch.nn.ModuleList):
-                        cos, sin = self.runner.model.model.layers[0].self_attn[0].rotary_emb.get_cos_sin(tmp_input_position)
-                    else:
-                        cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(tmp_input_position)
+                    cos, sin = self.runner.model.model.layers[0].self_attn.rotary_emb.get_cos_sin(tmp_input_position)
 
             prefill_metadata = AscendMLAPrefillMetadata(
                 attn_mask=self.runner.attn_mask,
