@@ -86,11 +86,11 @@ class HostDeviceKVCacheManager(OmniKVCacheManager):
                 head_size=head_size,
                 dtype=dtype
             )[1]
-            if model_extra_config.operator_opt_config.enable_dsa:
-                if num_host_blocks >= self.num_gpu_blocks:
-                    num_host_blocks = self.num_gpu_blocks
-                else:
-                    self.num_gpu_blocks = num_host_blocks
+            # if model_extra_config.operator_opt_config.enable_dsa:
+            if num_host_blocks >= self.num_gpu_blocks:
+                num_host_blocks = self.num_gpu_blocks
+            else:
+                self.num_gpu_blocks = num_host_blocks
             self.block_pools: list[BlockPool] = [
                 BlockPool(self.num_gpu_blocks, enable_caching, enable_kv_cache_events),
                 BlockPool(num_host_blocks, enable_caching, enable_kv_cache_events),
