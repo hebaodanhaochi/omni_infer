@@ -430,7 +430,7 @@ class NPUModelRunner(GPUModelRunner):
             if total_num_scheduled_tokens > self.max_batch_size:
                 raise RuntimeError("num_reqs is bigger than max_batch_size")
             graph_pad_size = self.max_batch_size - total_num_scheduled_tokens
-        elif attn_state == AscendAttentionState.ChunkedPrefill:
+        elif self.is_hybrid_chunked_prefill_graph_mode and attn_state == AscendAttentionState.ChunkedPrefill:
             graph_pad_size = self.max_batch_size - total_num_scheduled_tokens    
         else:
             # The reduce_scatter in the TP communication domain after embedding, P goes through this
@@ -650,9 +650,9 @@ class NPUModelRunner(GPUModelRunner):
                     vocab_size = self.model_config.get_vocab_size()
                     padding = torch.randint(1, vocab_size, (graph_pad_size,), dtype=input_ids.dtype, device=input_ids.device)
                 input_ids = torch.cat([input_ids, padding])
-                
+
             inputs_embeds = None
-            
+
         model_kwargs["selected_indices"] = sample_indices if attn_state != AscendAttentionState.DecodeOnly else None
 
         start_fc = time.time()
