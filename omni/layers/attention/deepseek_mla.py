@@ -829,7 +829,6 @@ class DeepseekMLA(nn.Module):
             prefill_metadata = attn_metadata.prefill
             computed_tokens = 0
             assert not (self.fa_quant and len(prefill_metadata.seq_qlen_group) > 1)
-            assert len(prefill_metadata.seq_qlen_group) == 1, f"{len(prefill_metadata.seq_qlen_group)=}"
             for iter, (actual_seq_qlen, actual_seq_kvlen) in enumerate(zip(
                 prefill_metadata.seq_qlen_group,
                 prefill_metadata.seq_kvlen_group)
@@ -1000,7 +999,7 @@ class DeepseekMLA(nn.Module):
                     weight_uk=self.W_UK, weight_dkv_kr=self.kv_a_proj_with_mqa.weight,
                     rmsnorm_gamma_cq=self.q_a_layernorm.weight, rmsnorm_gamma_ckv=self.kv_a_layernorm.weight,
                     rope_sin=sin.squeeze(1), rope_cos=cos.squeeze(1), cache_index=cache_index,
-                    kv_cache=key_cache, kr_cache=value_cache,
+                    kv_cache=key_cache.view(-1, 128, 1, 512), kr_cache=value_cache.view(-1, 128, 1, 64),
                     dequant_scale_x=pertoken_scale.view(-1, 1) if self.quant_symbol else None, # pertoken quant
                     dequant_scale_w_dq=self.q_a_proj.weight_scale.view(1, -1) if self.quant_symbol else None,
                     dequant_scale_w_uq_qr=self.q_b_proj.weight_scale.view(1, -1) if self.quant_symbol else None,
@@ -1181,26 +1180,41 @@ class DeepseekMLA(nn.Module):
                     sparse_mode=3,
                 )
         else:
-            num_tokens = attn_metadata.decode.seq_lens.size(0)
-            q_nope = q_nope.view(num_tokens, 1, self.num_local_heads, 512)
-            q_pe = q_pe.view(num_tokens, 1, self.num_local_heads, 64)
-            k_nope = k_nope.view(-1, 128, 512)
-            k_rope = k_rope.view(-1, 128, 64)
+            if model_extra_config.operator_opt_config.use_omni_cache:
+                num_tokens = attn_metadata.decode.seq_lens.size(0)
+                q_nope = q_nope.view(num_tokens, 1, self.num_local_heads, 512)
+                q_pe = q_pe.view(num_tokens, 1, self.num_local_heads, 64)
+                k_nope = k_nope.view(-1, 128, 512)
+                k_rope = k_rope.view(-1, 128, 64)
 
-            attn_output, _ = op_scope.npu_fused_infer_attention_score(
-                q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                num_heads=self.num_local_heads,
-                num_key_value_heads=1,
-                input_layout="BSND",
-                atten_mask=attn_mask,
-                sparse_mode=sparse_mode,
-                scale=self.scale,
-                antiquant_mode=0, antiquant_scale=None,
-                block_table=attn_metadata.decode.block_table,
-                block_size=128,
-                # actual_seq_lengths=self.actual_seq_lengths[bsz],
-                actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
-            )
+                attn_output, _ = op_scope.npu_fused_infer_attention_score(
+                    q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
+                    num_heads=self.num_local_heads,
+                    num_key_value_heads=1,
+                    input_layout="BSND",
+                    atten_mask=attn_mask,
+                    sparse_mode=sparse_mode,
+                    scale=self.scale,
+                    antiquant_mode=0, antiquant_scale=None,
+                    block_table=attn_metadata.decode.block_table,
+                    block_size=128,
+                    # actual_seq_lengths=self.actual_seq_lengths[bsz],
+                    actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
+                )
+            else:
+                attn_output, _ = op_scope.npu_fused_infer_attention_score(
+                    q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
+                    num_heads=self.num_local_heads,
+                    num_key_value_heads=1, input_layout=input_layout,
+                    atten_mask=attn_mask,
+                    sparse_mode=sparse_mode,
+                    scale=self.scale,
+                    antiquant_mode=0, antiquant_scale=None,
+                    block_table=attn_metadata.decode.block_table,
+                    block_size=128,
+                    actual_seq_lengths=self.actual_seq_lengths[bsz],
+                    actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
+                )
 
         if model_extra_config.operator_opt_config.enable_dsa:
             attn_output = attn_output.squeeze(1).transpose(0, 1)

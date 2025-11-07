@@ -586,7 +586,7 @@ class AscendMLAMetadataBuilder(DummyAttentionMetadataBuilder):
                     block_table = volatile_block_table[:num_reqs]
                     slot_mapping = volatile_slot_mapping
 
-            tmp_input_position = input_positions[tokens_start:]
+                tmp_input_position = input_positions[tokens_start:]
 
             if not model_extra_config.operator_opt_config.enable_dsa:
                 query_lens = query_lens_list[reqs_start:]

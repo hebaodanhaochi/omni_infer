@@ -221,7 +221,6 @@ class NPUModelRunner(GPUModelRunner):
 
         self.omni_cache = None
 
-        self.omni_cache = None
         rank = get_tensor_model_parallel_rank()
         self.training_data_save_path = os.environ.get('TRAINING_DATA_SAVE_PATH', "")
         self.token_threshold = int(os.environ.get("TRAINING_DATA_TOKEN_THRESHOLD", 1024))
