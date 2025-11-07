@@ -315,6 +315,8 @@ def _init_model_extra_config(task_config) -> ModelExtraConfig:
             logger.warning("==== We have to re-init 'use_omni_cache' as its _post_init() value was overwritten, due to the **SHIT LOGIC** of the code ====")
             operator_opt_config.use_omni_cache = True
 
+        operator_opt_config.tp_nnodes = int(os.getenv("OMNI_CACHE_TP_NNODES", "1")) or operator_opt_config.tp_nnodes
+
         setattr(model_extra_config, 'task_config', task_config)
         setattr(model_extra_config, 'parall_config', parall_config)
         setattr(model_extra_config, 'operator_opt_config', operator_opt_config)
