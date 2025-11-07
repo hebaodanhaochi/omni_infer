@@ -617,7 +617,7 @@ static void update_decode_weights(omni_req_group_t *group, uint32_t max_tokens_w
                       req->metrics.prompt_num_tokens + max_tokens_weight * req->metrics.max_tokens,
                       req->metrics.prompt_num_tokens,
                       req->metrics.max_tokens,
-                      max_token_weight,
+                      max_tokens_weight,
                       info->weight);
     }
 }
