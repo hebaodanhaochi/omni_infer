@@ -716,7 +716,7 @@ def get_rope(
             )
         elif scaling_type == "qwen":
             if "mrope_section" in rope_scaling:
-                rotary_emb = QwenRotaryEmbedding(
+                rotary_emb = QwenMRotaryEmbedding(
                     head_size,
                     rotary_dim,
                     max_position,
