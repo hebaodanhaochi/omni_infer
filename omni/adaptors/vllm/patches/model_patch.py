@@ -52,6 +52,12 @@ def patch_linear():
     from omni.layers.linear import AscendUnquantizedLinearMethod
     linear.UnquantizedLinearMethod = AscendUnquantizedLinearMethod
 
+def patch_gpu_input_batch():
+    from vllm.v1.worker import gpu_input_batch
+    from omni.adaptors.vllm.worker.gpu_input_batch import InputBatch
+    gpu_input_batch.InputBatch = InputBatch
+    print("+++++++++++++++++++++++patch_InputBatch+++++++++++++++++++++++++++")
+    
 def patch_update_xgrammar_graph():
     exit_code = os.system(f"bash {os.path.join(os.path.dirname(os.path.abspath(__file__)), 'update_xgrammar_graph.sh')}")
     if exit_code == 0:
@@ -74,6 +80,8 @@ def patch_all():
     patch_linear()
     patch_shm_to_zmq()
     patch_thinking_bug_fix()
+    patch_gpu_input_batch()
+    patch_enable_max_token_exclude_reasoning()
     patch_update_xgrammar_graph()
     _patch_done = True
 
