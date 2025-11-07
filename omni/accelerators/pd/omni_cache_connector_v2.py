@@ -414,27 +414,25 @@ class PrefillConnectorScheduler:
         # initialize the dict to save requests finish time
         self.requests_finish_time: Dict[str, float] = {}
 
-        self.rank = get_tensor_model_parallel_rank()
-        if self.rank == 0:
-            # initialize the dict to save requests from decode
-            # each request is formatted as {request id:{ip:decode's address, rank: decode's rank}}
-            requestInfoType = Union[str, int]
-            self.decode_requests_dict: Dict[str, Dict[str, requestInfoType]] = {}
-            self._decode_requests_lock = threading.Lock()
+        # initialize the dict to save requests from decode
+        # each request is formatted as {request id:{ip:decode's address, rank: decode's rank}}
+        requestInfoType = Union[str, int]
+        self.decode_requests_dict: Dict[str, Dict[str, requestInfoType]] = {}
+        self._decode_requests_lock = threading.Lock()
 
-            # add a pull socket to pull the decode request
-            self.ctx = zmq.Context()
-            self.input_socket = self.ctx.socket(zmq.PULL)
-            self.input_socket.bind(f"tcp://{self.host_ip}:{ZMQ_DECODE_PUSH_REQUEST_TO_PREFILL_PORT}")
-            logger.info(f"PrefillConnectorScheduler bind tcp://{self.host_ip}:{ZMQ_DECODE_PUSH_REQUEST_TO_PREFILL_PORT}")
-            
-            # add decode socket map
-            self.decode_zmq_socket_map: Dict[str, zmq.Socket] = {}
+        # add a pull socket to pull the decode request
+        self.ctx = zmq.Context()
+        self.input_socket = self.ctx.socket(zmq.PULL)
+        self.input_socket.bind(f"tcp://{self.host_ip}:{ZMQ_DECODE_PUSH_REQUEST_TO_PREFILL_PORT}")
+        logger.info(f"PrefillConnectorScheduler bind tcp://{self.host_ip}:{ZMQ_DECODE_PUSH_REQUEST_TO_PREFILL_PORT}")
+        
+        # add decode socket map
+        self.decode_zmq_socket_map: Dict[str, zmq.Socket] = {}
 
-            # start a thread to receive requests
-            thread_name = "prefill_receives_decode_requests"
-            self.receive_decode_requests_thread = threading.Thread(target = self.receive_and_record_decode_requests, daemon = True, name = thread_name)
-            self.receive_decode_requests_thread.start()
+        # start a thread to receive requests
+        thread_name = "prefill_receives_decode_requests"
+        self.receive_decode_requests_thread = threading.Thread(target = self.receive_and_record_decode_requests, daemon = True, name = thread_name)
+        self.receive_decode_requests_thread.start()
 
     def receive_and_record_decode_requests(self):
         logger.info("Prefill begins to receive decode requests")
@@ -490,34 +488,33 @@ class PrefillConnectorScheduler:
         if delay_free_blocks:
             self.requests_finish_time[request.request_id] = time.monotonic()
 
-        if self.rank == 0:
-            with self._decode_requests_lock:
-                decode_request = self.decode_requests_dict.pop(request.request_id)
-            decode_ip = decode_request["ip"]
-            decode_rank = decode_request["rank"]
-            path = f"tcp://{decode_ip}:{ZMQ_PREFILL_PUSH_INFORMATION_TO_DECODE_BASE_PORT + decode_rank}"
-            if path in self.decode_zmq_socket_map:
-                socket_ = self.decode_zmq_socket_map[path]
-            else:
-                socket_ = self.ctx.socket(zmq.PUSH)
-                socket_.connect(path)
-                self.decode_zmq_socket_map[path] = socket_
-                logger.info(f"Create new socket path:{path}")
-            try:
-                data_required_for_decode = dict(
-                                        remote_block_ids=block_ids,
-                                        remote_cluster_id=self.cluster_id_start,
-                                        remote_host_ip=f"tcp://{self.host_ip}:{self.host_port}",
-                                        spec_token_ids=spec_token_ids,
-                                        remote_dp_rank=self.vllm_config.parallel_config.data_parallel_rank,
-                                        remote_request_id=request.request_id
-                                        )
-                data_to_be_sent = {request.request_id : data_required_for_decode}
-                json_data = json.dumps(data_to_be_sent)
-                socket_.send_string(json_data)
-                logger.info(f"Send the required data for request {request.request_id} to path:{path}")
-            except Exception as e:
-                logger.error(f"Failed to send the required data for request {request.request_id}:{e}")
+        with self._decode_requests_lock:
+            decode_request = self.decode_requests_dict.pop(request.request_id)
+        decode_ip = decode_request["ip"]
+        decode_rank = decode_request["rank"]
+        path = f"tcp://{decode_ip}:{ZMQ_PREFILL_PUSH_INFORMATION_TO_DECODE_BASE_PORT + decode_rank}"
+        if path in self.decode_zmq_socket_map:
+            socket_ = self.decode_zmq_socket_map[path]
+        else:
+            socket_ = self.ctx.socket(zmq.PUSH)
+            socket_.connect(path)
+            self.decode_zmq_socket_map[path] = socket_
+            logger.info(f"Create new socket path:{path}")
+        try:
+            data_required_for_decode = dict(
+                                    remote_block_ids=block_ids,
+                                    remote_cluster_id=self.cluster_id_start,
+                                    remote_host_ip=f"tcp://{self.host_ip}:{self.host_port}",
+                                    spec_token_ids=spec_token_ids,
+                                    remote_dp_rank=self.vllm_config.parallel_config.data_parallel_rank,
+                                    remote_request_id=request.request_id
+                                    )
+            data_to_be_sent = {request.request_id : data_required_for_decode}
+            json_data = json.dumps(data_to_be_sent)
+            socket_.send_string(json_data)
+            logger.info(f"Send the required data for request {request.request_id} to path:{path}")
+        except Exception as e:
+            logger.error(f"Failed to send the required data for request {request.request_id}:{e}")
 
 
         return delay_free_blocks, dict(
@@ -730,32 +727,22 @@ class DecodeConnectorScheduler:
         prefill_ip = params["remote_cluster_id"]
         req_id = params["remote_request_id"]
 
-        if req_id not in self.prefill_info_dict:
-            path = f"tcp://{prefill_ip}:{ZMQ_DECODE_PUSH_REQUEST_TO_PREFILL_PORT}"
-            if path in self.prefill_zmq_socket_map:
-                socket_ = self.prefill_zmq_socket_map[path]
-            else:
-                socket_ = self.ctx.socket(zmq.PUSH)
-                socket_.connect(path)
-                self.prefill_zmq_socket_map[path] = socket_
-                logger.info(f"Create new socket path:{path}")
-            try:
-                decode_inf = {req_id : {"ip" : self.local_ip , "rank" : self.dp_rank}}
-                json_data = json.dumps(decode_inf)
-                socket_.send_string(json_data)
-                self.prefill_info_dict[req_id] = {}
-                logger.info(f"Send request to prefill {path}")
-                return 0, False
-            except Exception as e:
-                logger.error(f"Failed to send request to prefill {path}:{e}")
+        path = f"tcp://{prefill_ip}:{ZMQ_DECODE_PUSH_REQUEST_TO_PREFILL_PORT}"
+        if path in self.prefill_zmq_socket_map:
+            socket_ = self.prefill_zmq_socket_map[path]
         else:
-            if self.prefill_info_dict[req_id]:
-                with self._prefill_info_dict_lock:
-                    prefill_information = self.prefill_info_dict.pop(req_id)
-                request.kv_transfer_param = prefill_information
-                params = request.kv_transfer_params
-            else:
-                return 0, False
+            socket_ = self.ctx.socket(zmq.PUSH)
+            socket_.connect(path)
+            self.prefill_zmq_socket_map[path] = socket_
+            logger.info(f"Create new socket path:{path}")
+        try:
+            decode_inf = {req_id : {"ip" : self.local_ip , "rank" : self.dp_rank}}
+            json_data = json.dumps(decode_inf)
+            socket_.send_string(json_data)
+            self.prefill_info_dict[req_id] = {}
+            logger.info(f"Send request to prefill {path}")
+        except Exception as e:
+            logger.error(f"Failed to send request to prefill {path}:{e}")
 
         if params is None:
             return 0, False
@@ -785,31 +772,42 @@ class DecodeConnectorScheduler:
             num_external_tokens, params)
 
         if params is not None:
-            if params.get("remote_block_ids"):
-                if all(p in params for p in ("remote_cluster_id", "remote_host_ip")):
-                    self._reqs_need_recv[request.request_id] = (
-                        request, blocks.get_unhashed_block_ids())
-                else:
-                    logger.warning("Got invalid KVTransferParams: %s.", params)
-
-        self.processed_request.add(request.request_id)
+            self._reqs_need_recv[request.request_id] = (request, blocks)
 
     def build_connector_metadata(
         self,
         scheduler_output: SchedulerOutput,
     ) -> KVConnectorMetadata:
         metadata = DatadistConnectorMetadata()
-        for req_id, (req, block_ids) in self._reqs_need_recv.items():
+        for req_id, (req, blocks) in list(self._reqs_need_recv.items()):
             if req.kv_transfer_params is None:
                 logger.warning(f"For request {req_id}: kv_transfer_params now is None")
-            else:
+                continue
+            with self._prefill_info_dict_lock:
+                val_tmp = self.prefill_info_dict.get(req_id, None)
+                if val_tmp:
+                    prefill_information = self.prefill_info_dict.pop(req_id)
+                else:
+                    prefill_information = None
+            if prefill_information:
+                req.kv_transfer_params = prefill_information
+                params = req.kv_transfer_params
+                block_ids = None
+                if params.get("remote_block_ids"):
+                    if all(p in params for p in ("remote_cluster_id", "remote_host_ip")):
+                        block_ids = blocks.get_unhashed_block_ids()
+                    else:
+                        logger.warning("Got invalid KVTransferParams: %s.", params)
+                self.processed_request.add(req_id)
                 metadata.add_new_req(
                     request_id=req_id,
                     local_block_ids=block_ids,
                     kv_transfer_params=req.kv_transfer_params,
                 )
-            req.kv_transfer_params = None
-        self._reqs_need_recv.clear()
+                req.kv_transfer_params = None
+                self._reqs_need_recv.pop(req_id, None)
+            else:
+                continue
 
         if self.async_pull_kv:
             # Fast-path publish (scheduler_output may be None on fast path)
