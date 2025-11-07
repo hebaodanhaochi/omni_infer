@@ -48,7 +48,7 @@ from vllm.v1.core.sched.output import SchedulerOutput
 from vllm.v1.request import Request, RequestStatus
 from vllm.model_executor.models.utils import extract_layer_index
 
-#from omni.models.common.config.model_config import model_extra_config
+from omni.models.config_loader.loader import model_extra_config
 
 GET_META_MSG = b"get_meta_msg"
 logger = init_logger(__name__)
@@ -579,6 +579,7 @@ class PrefillConnectorWorker:
                 "--num-blocks", str(omni_cache.num_blocks),
                 "--num-layers", str(omni_cache.num_layers),
                 "--tokens-per-block", str(omni_cache.node_block_size),
+                "--dims",  ",".join(map(str, omni_cache.head_sizes)),
                 # "--block-size", str(block_len_dtype * data_type_size), # no block size parameter now
             ]
             logger.warning(f"<<<Executing {cmd}")
@@ -932,6 +933,7 @@ class DecodeConnectorWorker:
                 "--tokens-per-block", str(omni_cache.block_size),
                 "--num-layers", str(omni_cache.num_layers),
                 "--num-connections-per-req", str(PER_REQUEST_CONNECTION),
+                "--dims",  ",".join(map(str, omni_cache.head_sizes)),
                 # "--block-size", str(block_len_dtype * data_type_size),
                 # "--kv-layers", str(omni_cache.num_layers),
                 # "--kv-tokens", str(omni_cache.block_size),
