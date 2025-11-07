@@ -171,7 +171,7 @@ class RotaryEmbeddingTorchNpu(torch.nn.Module):
         # adapt to TND format
         cos = torch.index_select(self.cos, dim=0, index=position_ids.view(-1)).unsqueeze(1)
         sin = torch.index_select(self.sin, dim=0, index=position_ids.view(-1)).unsqueeze(1)
-        
+
         # head_dim use class variable, repair head_dim convert to symbol in dynamo
         query = query.view(*query.shape[:-1], -1, self.head_size).contiguous()
         key = key.view(*key.shape[:-1], -1, self.head_size).contiguous()
@@ -716,7 +716,7 @@ def get_rope(
             )
         elif scaling_type == "qwen":
             if "mrope_section" in rope_scaling:
-                rotary_emb = QwenMRotaryEmbedding(
+                rotary_emb = QwenRotaryEmbedding(
                     head_size,
                     rotary_dim,
                     max_position,
@@ -726,7 +726,7 @@ def get_rope(
                     mrope_section=rope_scaling["mrope_section"],
                 )
             else:
-                rotary_emb = QwenMRotaryEmbedding(
+                rotary_emb = QwenRotaryEmbedding(
                     head_size,
                     rotary_dim,
                     max_position,
