@@ -172,7 +172,6 @@ class DeepseekMoE(nn.Module):
         n_routed_experts_names = ['num_routed_experts', 'n_routed_experts', 'num_experts']
         self.n_routed_experts = get_attr_by_names(config, n_routed_experts_names, 256)
         self.redundancy_shared_expert_num = model_extra_config.parall_config.redundancy_shared_expert_num
-        self.quant_symbol = quant_config is not None
         self.is_init_gate = False
         if os.getenv("ASCEND_PLATFORM", "A3")=="A2":
             self.is_A2 = True
@@ -299,28 +298,29 @@ class DeepseekMoE(nn.Module):
                                                                                     num_expert_per_device_origin=int(self.n_routed_experts / (self.ep_size - model_extra_config.parall_config.redundancy_shared_expert_num)),
                                                                                     rank_device=get_ep_group().rank_in_group - model_extra_config.parall_config.redundancy_shared_expert_num) * self.ep_size
             
-            if self.experts is not None:
-                self.w13_prefetch_size = model_extra_config.operator_opt_config.expert_gate_up_prefetch * 1024 * 1024
-                self.w2_prefetch_size = 0
-                self.local_expert_num = self.experts.w13_weight.shape[0]
-                if self.quant_symbol:
-                    self.in_scale_2 = torch.ones((self.local_expert_num, config.moe_intermediate_size), dtype=torch.float32, device=current_platform.device_type)
-                    # call the mark_static to reduce memory usage
-                    torch._dynamo.mark_static(self.in_scale_2)
-                    if self.ep_size > 64:
-                        self.w2_prefetch_size = model_extra_config.operator_opt_config.expert_down_prefetch * 1024 * 1024
+        if self.experts is not None:
+            self.quant_symbol = (quant_config is not None and self.experts.input_num_bits != 16)
+            self.w13_prefetch_size = model_extra_config.operator_opt_config.expert_gate_up_prefetch * 1024 * 1024
+            self.w2_prefetch_size = 0
+            self.local_expert_num = self.experts.w13_weight.shape[0]
+            if self.quant_symbol:
+                self.in_scale_2 = torch.ones((self.local_expert_num, config.moe_intermediate_size), dtype=torch.float32, device=current_platform.device_type)
+                # call the mark_static to reduce memory usage
+                torch._dynamo.mark_static(self.in_scale_2)
+                if self.ep_size > 64:
+                    self.w2_prefetch_size = model_extra_config.operator_opt_config.expert_down_prefetch * 1024 * 1024
 
-            self.tuning_config = None
-            if not model_extra_config.operator_opt_config.gmm_nz:
-                self.tuning_config = model_extra_config.task_config.decode_gear_list[:1]
-            elif model_extra_config.task_config.decode_gear_list[0] >= 32:
-                self.tuning_config = [256]
-            
-            self.experts_pruning = (model_extra_config.operator_opt_config.experts_pruning and 
-                                    model_extra_config.operator_opt_config.prefill_moe_all_to_all)
-            if self.experts_pruning:
-                self.experts_pruning_threshold = torch.tensor(
-                        [0, 0.01, 0.01, 0.01, 0.0665, 0.086, 0.125, 0.135])
+        self.tuning_config = None
+        if not model_extra_config.operator_opt_config.gmm_nz:
+            self.tuning_config = model_extra_config.task_config.decode_gear_list[:1]
+        elif model_extra_config.task_config.decode_gear_list[0] >= 32:
+            self.tuning_config = [256]
+        
+        self.experts_pruning = (model_extra_config.operator_opt_config.experts_pruning and 
+                                model_extra_config.operator_opt_config.prefill_moe_all_to_all)
+        if self.experts_pruning:
+            self.experts_pruning_threshold = torch.tensor(
+                    [0, 0.01, 0.01, 0.01, 0.0665, 0.086, 0.125, 0.135])
 
     def forward(self, hidden_states: torch.Tensor, residual: torch.Tensor, attn_metadata: AttentionMetadata, layer_id: int, next_attention_weights: Optional[dict]=None) -> torch.Tensor:
         is_prefill = attn_metadata is None or (hasattr(attn_metadata, "prefill") and attn_metadata.prefill is not None) or \
@@ -647,6 +647,25 @@ class DeepseekMoE(nn.Module):
                                                                      tuning_config=self.tuning_config)[0]
             else:
                 raise NotImplementedError(f"Unsupported compress tensor type. num bits: {self.experts.weight_num_bits}")
+        elif self.experts.input_num_bits == 16:
+            mm1_mm3 = torch_npu.npu_grouped_matmul([expand_x], [self.experts.w13_weight],
+                                                   antiquant_scale=[self.experts.w13_weight_scale],
+                                                   antiquant_offset=[self.experts.w13_offset],
+                                                   group_list=expert_tokens, split_item=3,
+                                                   output_dtype=x.dtype, group_type=0,
+                                                   group_list_type=group_list_type,
+                                                    )[0]
+            
+            intermediate_h = torch_npu.npu_swiglu(mm1_mm3)
+
+            out_hidden = torch_npu.npu_grouped_matmul(
+                [intermediate_h], [self.experts.w2_weight],
+                antiquant_scale=[self.experts.w2_weight_scale],
+                antiquant_offset=[self.experts.w2_offset],
+                group_list=expert_tokens, split_item=3,
+                output_dtype=final_output_dtype, group_type=0,
+                group_list_type=group_list_type,
+            )[0]
         else:
             # bf16
             gate_up_proj = torch_npu.npu_grouped_matmul([expand_x], [weight1_3], bias=None, group_list=group_list,
