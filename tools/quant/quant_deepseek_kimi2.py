@@ -28,7 +28,7 @@ if __name__ == "__main__":
 
     if args.w4:
         if args.pergroup_to_perchannel:
-            qint4_pergroup_to_perchannel(args, args.input_bf16_hf_path, args.output_path, args.pangu_mode, args.model_name)
+            qint4_pergroup_to_perchannel.main(args, args.input_bf16_hf_path, args.output_path, args.model_name)
         else:
             qint4.main(args, args.input_bf16_hf_path, args.output_path, args.pangu_mode, args.model_name)
         num_bits = {"self_attn.kv_a_proj_with_mqa": 8, "self_attn.q_a_proj": 8, "self_attn.q_b_proj": 8,
