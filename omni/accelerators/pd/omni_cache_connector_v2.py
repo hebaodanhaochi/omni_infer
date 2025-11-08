@@ -434,6 +434,13 @@ class PrefillConnectorScheduler:
         self.receive_decode_requests_thread = threading.Thread(target = self.receive_and_record_decode_requests, daemon = True, name = thread_name)
         self.receive_decode_requests_thread.start()
 
+        self._prefill_pending = {}                # request_id -> payload
+        self._prefill_pending_lock = threading.Lock()
+        self._prefill_cv = threading.Condition(self._prefill_pending_lock)
+        self._prefill_sender_stop = threading.Event()
+        self._prefill_sender_thread = threading.Thread(target=self._prefill_sender_loop, daemon=True)
+        self._prefill_sender_thread.start()
+
     def receive_and_record_decode_requests(self):
         logger.info("Prefill begins to receive decode requests")
         while True:
@@ -469,62 +476,106 @@ class PrefillConnectorScheduler:
         self.requests_finish_time.clear()
         return metadata
 
-    def request_finished(
-            self,
-            request: "Request",
-            block_ids: List[int],
-            spec_token_ids: Optional[List[int]] = None
-    ) -> Tuple[bool, Optional[dict]]:
-        """
-        Once a request is finished, determine whether request blocks
-        should be freed now or will be sent asynchronously and freed later.
-        """
+    def request_finished(self,
+                        request: "Request",
+                        block_ids: list[int],
+                        spec_token_ids: Optional[list[int]] = None):
         spec_token_ids = spec_token_ids or []
         if request.status != RequestStatus.FINISHED_LENGTH_CAPPED:
             return False, None
 
         delay_free_blocks = len(block_ids) > 0
-        # record the finish time of the request
         if delay_free_blocks:
             self.requests_finish_time[request.request_id] = time.monotonic()
 
-        with self._decode_requests_lock:
-            decode_request = self.decode_requests_dict.pop(request.request_id)
-        decode_ip = decode_request["ip"]
-        decode_rank = decode_request["rank"]
-        path = f"tcp://{decode_ip}:{ZMQ_PREFILL_PUSH_INFORMATION_TO_DECODE_BASE_PORT + decode_rank}"
-        if path in self.decode_zmq_socket_map:
-            socket_ = self.decode_zmq_socket_map[path]
-        else:
-            socket_ = self.ctx.socket(zmq.PUSH)
-            socket_.connect(path)
-            self.decode_zmq_socket_map[path] = socket_
-            logger.info(f"Create new socket path:{path}")
-        try:
-            data_required_for_decode = dict(
-                                    remote_block_ids=block_ids,
-                                    remote_cluster_id=self.cluster_id_start,
-                                    remote_host_ip=f"tcp://{self.host_ip}:{self.host_port}",
-                                    spec_token_ids=spec_token_ids,
-                                    remote_dp_rank=self.vllm_config.parallel_config.data_parallel_rank,
-                                    remote_request_id=request.request_id
-                                    )
-            data_to_be_sent = {request.request_id : data_required_for_decode}
-            json_data = json.dumps(data_to_be_sent)
-            socket_.send_string(json_data)
-            logger.info(f"Send the required data for request {request.request_id} to path:{path}")
-        except Exception as e:
-            logger.error(f"Failed to send the required data for request {request.request_id}:{e}")
-
-
-        return delay_free_blocks, dict(
+        payload = dict(
             remote_block_ids=block_ids,
             remote_cluster_id=self.cluster_id_start,
             remote_host_ip=f"tcp://{self.host_ip}:{self.host_port}",
             spec_token_ids=spec_token_ids,
             remote_dp_rank=self.vllm_config.parallel_config.data_parallel_rank,
-            remote_request_id=request.request_id
+            remote_request_id=request.request_id,
         )
+
+        if delay_free_blocks:
+            # Use the Condition to guard and notify; do NOT nest with the raw lock
+            with self._prefill_cv:
+                self._prefill_pending[request.request_id] = payload
+                # notify background thread that new item available
+                self._prefill_cv.notify()
+        return delay_free_blocks, payload
+
+    def _prefill_sender_loop(self):
+        poll_interval = 1.0
+        while not self._prefill_sender_stop.is_set():
+            # wait for pending or timeout
+            with self._prefill_cv:
+                if not self._prefill_pending:
+                    self._prefill_cv.wait(timeout=poll_interval)
+                pending_keys = list(self._prefill_pending.keys())
+
+            if not pending_keys:
+                continue
+
+            for req_id in pending_keys:
+                if self._prefill_sender_stop.is_set():
+                    break
+
+                # Try to grab decode request under its own lock
+                with self._decode_requests_lock:
+                    if req_id not in self.decode_requests_dict:
+                        # decode info not ready yet — continue to next pending req
+                        continue
+                    decode_request = self.decode_requests_dict.pop(req_id)
+
+                decode_ip = decode_request.get("ip")
+                decode_rank = decode_request.get("rank")
+                if decode_ip is None or decode_rank is None:
+                    logger.warning("Bad decode_request for %s: %s", req_id, decode_request)
+                    continue
+
+                path = f"tcp://{decode_ip}:{ZMQ_PREFILL_PUSH_INFORMATION_TO_DECODE_BASE_PORT + decode_rank}"
+
+                try:
+                    # Ensure socket creation/usage is done in this thread only
+                    if path in self.decode_zmq_socket_map:
+                        socket_ = self.decode_zmq_socket_map[path]
+                    else:
+                        socket_ = self.ctx.socket(zmq.PUSH)
+                        socket_.connect(path)
+                        self.decode_zmq_socket_map[path] = socket_
+                        logger.info("Create new socket path:%s", path)
+
+                    # Fetch payload under prefill lock to ensure atomicity
+                    with self._prefill_cv:
+                        payload = self._prefill_pending.get(req_id)
+                        if payload is None:
+                            continue
+
+                    data_to_be_sent = {req_id: payload}
+                    json_data = json.dumps(data_to_be_sent)
+                    socket_.send_string(json_data)
+                    logger.info("Send required data for request %s to path:%s", req_id, path)
+
+                    # metadata call if desired
+                    try:
+                        if hasattr(self, "metadata") and self.metadata is not None:
+                            self.metadata.add_new_req(
+                                request_id=req_id,
+                                local_block_ids=payload.get("remote_block_ids"),
+                                kv_transfer_params=payload,
+                            )
+                    except Exception:
+                        logger.exception("metadata.add_new_req failed for %s", req_id)
+
+                    # remove from pending after successful send
+                    with self._prefill_cv:
+                        self._prefill_pending.pop(req_id, None)
+
+                except Exception as e:
+                    logger.error("Failed to send required data for request %s to %s: %s", req_id, path, e)
+                    # leave payload in pending for retry later
+                    continue
 
 
 class PrefillConnectorWorker:
