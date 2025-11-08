@@ -272,8 +272,8 @@ def copy_config_files(bf16_path, int8_path):
 
 def main(args, bf16_path, output_path, model_name="deepseek-ai/DeepSeek-R1"):
     torch.set_default_dtype(torch.bfloat16)
-    os.makedirs(int8_path, exist_ok=True)
-    copy_config_files(bf16_path, int8_path)
+    os.makedirs(output_path, exist_ok=True)
+    copy_config_files(bf16_path, output_path)
 
     quant_prefix = "quant_model_weight_w8a8_dynamic"
 
@@ -334,7 +334,7 @@ def main(args, bf16_path, output_path, model_name="deepseek-ai/DeepSeek-R1"):
             elif weight_name in int8_names:
                 # print(weight_name, "int8")
                 assert weight.element_size() == 2
-                int8_weight, scale_inv, _ = weight_quant(weight)
+                int8_weight, scale_inv = weight_quant(weight)
                 new_state_dict[weight_name] = int8_weight
                 new_scale_name = weight_name + "_scale"
                 new_state_dict[new_scale_name] = scale_inv
@@ -364,8 +364,8 @@ def main(args, bf16_path, output_path, model_name="deepseek-ai/DeepSeek-R1"):
                 int4_weight, int4_scale, bias = quant_ssz(weight, w4_type, -1, w4=True)
 
                 new_state_dict[weight_name] = pack_4bit(int4_weight)
-                new_scale_int4 = scale_inv_name.replace("_scale_inv", "_int4_scale")
-                new_bias = scale_inv_name.replace("_scale_inv", "_bias")
+                new_scale_int4 = weight_name + "_int4_scale"
+                new_bias = weight_name + "_bias"
 
                 new_state_dict[new_scale_int4] = int4_scale
                 new_state_dict[new_bias] = bias
