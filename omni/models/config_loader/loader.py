@@ -272,8 +272,6 @@ def _get_best_practice_config(task_config):
         best_practice_model_config_path = node_elasticly_config_map.get((task_config.model_name,
             task_config.hardware_platform, task_config.quant_type, task_config.enable_pd_elastic_scaling), None)
     
-    best_practice_model_config_path = ["kimi_k2_w4a8c16_a3_2p1d_p.json","kimi_k2_w4a8c16_a3_2p1d_d.json"]
-
     task_info = f'{task_config.model_name}_{task_config.quant_type}_{task_config.hardware_platform}'
     if best_practice_model_config_path:
         if task_config.is_prefill_node:
