@@ -744,18 +744,18 @@ class DecodeOmniCache(BaseOmniCache):
                         )
                     )
             npu_blocks.append(layers)
-        # self.host_cache.batch_layer_copy_to_npu(local_block_ids[1], npu_blocks, len(layers), device_id)
-        if model_extra_config.operator_opt_config.enable_dsa:
-            blc_num_batch = 30
-        else:
-            blc_num_batch = 10
-        for idx_blc in range((len(local_block_ids[1]) + blc_num_batch - 1) // blc_num_batch):
-            if (idx_blc + 1) * blc_num_batch > len(local_block_ids[1]):
-                end_idx = len(local_block_ids[1])
-            else:
-                end_idx = (idx_blc + 1) * blc_num_batch
-            self.host_cache.batch_layer_copy_to_npu(local_block_ids[1][idx_blc*blc_num_batch:end_idx],
-                                                    npu_blocks[idx_blc*blc_num_batch:end_idx], len(layers), device_id)
+        self.host_cache.batch_layer_copy_to_npu(local_block_ids[1], npu_blocks, len(layers), device_id)
+        # if model_extra_config.operator_opt_config.enable_dsa:
+        #     blc_num_batch = 30
+        # else:
+        #     blc_num_batch = 10
+        # for idx_blc in range((len(local_block_ids[1]) + blc_num_batch - 1) // blc_num_batch):
+        #     if (idx_blc + 1) * blc_num_batch > len(local_block_ids[1]):
+        #         end_idx = len(local_block_ids[1])
+        #     else:
+        #         end_idx = (idx_blc + 1) * blc_num_batch
+        #     self.host_cache.batch_layer_copy_to_npu(local_block_ids[1][idx_blc*blc_num_batch:end_idx],
+        #                                             npu_blocks[idx_blc*blc_num_batch:end_idx], len(layers), device_id)
 
 
     def synchronize_d2h(self, key_states: torch.Tensor, value_states: torch.Tensor, slot_mapping: torch.Tensor, layer_idx: int, kv_event: torch.npu.Event) -> None:
