@@ -194,6 +194,7 @@ class PrefillOmniCache(BaseOmniCache):
         # layout: TND, where T is max possible total KV tokens for a batch
         self.prefix_buffer_npu = torch.empty(
             max_num_seqs * max_model_len,
+            1, # num of heads is 1 
             self.head_size,
             dtype=self.dtype,
             device=self.device,
@@ -280,8 +281,6 @@ class PrefillOmniCache(BaseOmniCache):
         kv_cache_config: KVCacheConfig,
         runner: NPUModelRunner
     ) -> Optional[Tuple[torch.Tensor]]:
-        if not model_extra_config.operator_opt_config.enable_dsa:
-            return None
 
         # For DSV3.2, create a volatile KV cache and block_table on device
         max_num_blocks_per_req = cdiv(runner.max_model_len, self.block_size)
@@ -310,8 +309,10 @@ class PrefillOmniCache(BaseOmniCache):
             raise RuntimeError(f"The KV cache should be a tuple, but got {type(volatile_cache)}.")
         if not all([isinstance(t, torch.Tensor) for t in volatile_cache]):
             raise RuntimeError("Error! All elements in volatile cache should be tensors.")
-        if len(volatile_cache) != 4:
+        if len(volatile_cache) != 4 and model_extra_config.operator_opt_config.enable_dsa:
             raise RuntimeError(f"There should be 4 tensors in KV cache, but got {len(volatile_cache)}.")
+        elif len(volatile_cache) != 2:
+            raise RuntimeError(f"There should be 2 tensors in KV cache, but got {len(volatile_cache)}.")
 
         bytes_mb = sum([t.nbytes for t in volatile_cache]) / 1024**2
         logger.warning(f"**PrefillOmniCache**: {num_blocks} blocks are allocated for volatile KV cache which consumes {bytes_mb:.2f} MB.")
