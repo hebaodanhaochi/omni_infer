@@ -465,7 +465,8 @@ class AscendAttentionBackendImpl(AttentionImpl):
             logits_soft_cap: Optional[float] = None,
             attn_type: str = AttentionType.DECODER,
             use_irope: bool = False,
-            kv_stream = None
+            kv_stream = None,
+            scatter_stream = None,
     ) -> None:
         self.num_heads = num_heads
         self.head_size = head_size
@@ -501,6 +502,7 @@ class AscendAttentionBackendImpl(AttentionImpl):
             )
         self.use_tnd_pa = model_extra_config.operator_opt_config.use_tnd_pa
         self.kv_stream = kv_stream
+        self.scatter_stream = scatter_stream
 
     def forward(self, *args, **kwargs):
         if self.use_tnd_pa:
@@ -675,7 +677,12 @@ class AscendAttentionBackendImpl(AttentionImpl):
                     )
             else:
                 torch_npu.scatter_update_(self.key_cache, attn_metadata.slot_indices, cast_key, -2)
-                torch_npu.scatter_update_(self.value_cache, attn_metadata.slot_indices, cast_value, -2)
+                if self.scatter_stream is not None and not hasattr(layer, 'quant_method'):
+                    with tng.scope.npu_stream_switch(self.scatter_stream):
+                        cast_value = tng.scope.npu_wait_tensor(cast_value,cast_value)
+                        torch_npu.scatter_update_(self.value_cache, attn_metadata.slot_indices, cast_value, -2)
+                else:
+                    torch_npu.scatter_update_(self.value_cache, attn_metadata.slot_indices, cast_value, -2)
 
         if hasattr(layer, 'quant_method'):
             pass
