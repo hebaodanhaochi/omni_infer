@@ -555,9 +555,9 @@ class AscendAttentionBackendImpl(AttentionImpl):
                 kv_cache[0],
                 kv_cache[1],
                 attn_metadata.slot_mapping
-            )         
+            )
 
-        if (self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly) or (self.is_hybrid_chunked_prefill_graph_mode and attn_metadata.attn_state == AscendAttentionState.ChunkedPrefill):
+if self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly:
             attn_output = tng.ops.npu_fused_infer_attention_score_v2(
                 torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
                 kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
@@ -573,8 +573,8 @@ class AscendAttentionBackendImpl(AttentionImpl):
                 actual_seq_kvlen=attn_metadata.seq_lens,
                 inner_precise=1
             )[0]
-        else:
-            attn_output = torch_npu.npu_fused_infer_attention_score_v2(
+        elif self.is_hybrid_chunked_prefill_graph_mode and attn_metadata.attn_state == AscendAttentionState.ChunkedPrefill:
+            attn_output =tng.ops.npu_fused_infer_attention_score_v2(
                 query,
                 kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
                 kv_cache[1].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
