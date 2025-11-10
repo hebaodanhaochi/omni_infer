@@ -344,7 +344,7 @@ class OpenPanguVisionPatchMerger(nn.Module):
             out, out_bias = mlp_fc2(x, reduce_type=None)
         else:
             out, out_bias = mlp_fc2(x)
-        return self.mlp(self.ln_q(x).view(-1, self.hidden_size))
+        return out + out_bias
 
 
 class OpenPanguVisionTransformer(nn.Module):
@@ -567,7 +567,7 @@ class OpenPanguVisionTransformer(nn.Module):
 
         cos, sin = self.cal_cos_sin(rotary_pos_emb)
 
-        x = x.unsqueeze
+        x = x.unsqueeze(1)
         if self.local_merger:
             #enable merger parallel
             for layer_num, blk in enumerate(self.blocks):
@@ -644,6 +644,8 @@ class OpenPanguVisionTransformer(nn.Module):
                     weight_loader(param, loaded_weight, shard_id)
                     break
                 else:
+                    if name not in params_dict:
+                        continue
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader", default_weight_loader)
                     weight_loader(param, loaded_weight)

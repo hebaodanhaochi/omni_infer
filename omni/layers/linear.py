@@ -917,10 +917,10 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
             x = get_tp_group().all_to_all(x)
 
         if bias is not None:
-            if x.ndim == 3:
-                return torch.matmul(x, layer.weight) + bias
-            # return F.linear(x, layer.weight, bias)
-            return torch.addmm(bias, x, layer.weight)
+            output_shape = [*x.shape[:-1], layer.weight.shape[1]]
+            x =x.view(-1, x.shape[-1])
+            output = torch.addmm(bias, x, layer.weight)
+            return output.view(*output_shape)
         else:
             return torch.matmul(x, layer.weight)
 
@@ -1037,9 +1037,9 @@ class RowParallelFlashCommLinear(FlashCommLinearBase):
                                                   module_name=self.prefix,
                                                   x_transform=x_transform)
         if next_layer:
-            MAX_PREFETCH_SIZE = 90000000
+            prefetch_size = model_extra_config.operator_opt_config.attn_prefetch * 1024 *1024
             for layer in next_layer:
-                torch_npu.npu_prefetch(layer.weight, output_parallel, MAX_PREFETCH_SIZE)
+                torch_npu.npu_prefetch(layer.weight, output_parallel, prefetch_size)
         if self.tp_size > 1:
             if reduce_type == "AR":
                 output = tensor_model_parallel_all_reduce(output_parallel)
