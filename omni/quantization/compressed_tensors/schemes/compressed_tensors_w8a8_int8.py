@@ -108,10 +108,6 @@ class AscendCompressedTensorsW8A8Int8LinearMethod(CompressedTensorsScheme):
         elif x_transform == 'A2A':
             pertoken_scale = get_tp_group().all_to_all(pertoken_scale, dim=0)
             x_int8 = get_tp_group().all_to_all(x_int8, dim=0)
-        
-        output_shape = [*x_int8.shape[:-1], layer.weight.shape[1]]
-        x_int8 = x_int8.view(-1, x_int8.shape[-1])
-        pertoken_scale = pertoken_scale.view(x_int8.shape[-1])
 
         throw_dequant = getattr(layer, 'throw_dequant', False)
         if throw_dequant and bias is None:
@@ -119,9 +115,19 @@ class AscendCompressedTensorsW8A8Int8LinearMethod(CompressedTensorsScheme):
                                                 bias=None, output_dtype=torch.int32),
                     pertoken_scale)
         else:
-            out = torch_npu.npu_quant_matmul(x_int8, layer.weight, layer.weight_scale,
+            if x_int8.dim == 3:  
+                output_shape = [*x_int8.shape[:-1], layer.weight.shape[1]]
+                x_int8 = x_int8.view(-1, x_int8.shape[-1])
+                out = torch_npu.npu_quant_matmul(x_int8, layer.weight, layer.weight_scale,
                                     offset=None,
                                     pertoken_scale=pertoken_scale,
                                     bias=bias,
                                     output_dtype=self.params_dtype)
-        return out.view(*output_shape)
+                return out.view(*output_shape)
+            else:
+                out = torch_npu.npu_quant_matmul(x_int8, layer.weight, layer.weight_scale,
+                                        offset=None,
+                                        pertoken_scale=pertoken_scale,
+                                        bias=bias,
+                                        output_dtype=self.params_dtype)
+            return out
