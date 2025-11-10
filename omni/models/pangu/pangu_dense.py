@@ -260,6 +260,17 @@ class PanguEmbeddedDecoderLayer(nn.Module):
             attn_type = AttentionType.DECODER
         else:
             attn_type = AttentionType.ENCODER_ONLY
+        
+        tp_size = get_tensor_model_parallel_world_size()
+        self.enable_flashcomm = True
+        if model_extra_config.task_config.max_num_reqs < tp_size:
+            self.enable_flashcomm = False
+        elif model_extra_config.task_config.enable_graph_mode:
+            decode_gear_list = model_extra_config.task_config.decode_gear_list
+            for gear in decode_gear_list:
+                if gear < tp_size:
+                    self.enable_flashcomm = False
+                    break
 
         self.self_attn = PanguEmbeddedAttention(
             config=config,
@@ -299,7 +310,7 @@ class PanguEmbeddedDecoderLayer(nn.Module):
         sin: torch.Tensor,
         next_layer: torch.nn.Module = None
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        if model_extra_config.operator_opt_config.enable_flashcomm:
+        if self.enable_flashcomm:
             return self.forward_flashcomm(positions, hidden_states, residual, cos, sin, next_layer)
         else:
             return self.forward_norm(positions, hidden_states, residual, cos, sin)
@@ -312,8 +323,13 @@ class PanguEmbeddedDecoderLayer(nn.Module):
         cos: torch.Tensor,
         sin: torch.Tensor,
         next_layer: torch.nn.Module = None
-    ) -> tuple[torch.Tensor, torch.Tensor]:       
-        if model_extra_config.operator_opt_config.use_prefetch:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        attn_metadata = get_forward_context().attn_metadata
+        if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache:
+            is_prefill = True
+        else:
+            is_prefill = False       
+        if model_extra_config.operator_opt_config.use_prefetch and not is_prefill:
             mlp_layer = [self.mlp.gate_up_proj, self.mlp.down_proj]
             attn_layer = [next_layer.self_attn.qkv_proj, next_layer.self_attn.o_proj] if next_layer else None
         else:
@@ -331,7 +347,7 @@ class PanguEmbeddedDecoderLayer(nn.Module):
                 hidden_states, residual)
             x_transform = "AG"
         
-        if model_extra_config.operator_opt_config.use_prefetch and attn_layer:
+        if model_extra_config.operator_opt_config.use_prefetch and attn_layer and not is_prefill:
             attn_prefetch_size = model_extra_config.operator_opt_config.attn_prefetch * 1024 * 1024
             for layer in attn_layer:
                 torch_npu.npu_prefetch(layer.weight, hidden_states, attn_prefetch_size)
@@ -340,11 +356,6 @@ class PanguEmbeddedDecoderLayer(nn.Module):
                                     hidden_states=hidden_states, cos=cos, sin=sin, x_transform=x_transform, reduce_type="RS", next_layer=mlp_layer)
 
         # Fully Connected
-        attn_metadata = get_forward_context().attn_metadata
-        if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache:
-            is_prefill = True
-        else:
-            is_prefill = False
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
         hidden_states = self.mlp(hidden_states, x_transform="AG", reduce_type="RS", is_prefill=is_prefill)
@@ -357,8 +368,13 @@ class PanguEmbeddedDecoderLayer(nn.Module):
         residual: Optional[torch.Tensor],
         cos: torch.Tensor,
         sin: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:       
-        if model_extra_config.operator_opt_config.use_prefetch:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        attn_metadata = get_forward_context().attn_metadata
+        if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache:
+            is_prefill = True
+        else:
+            is_prefill = False    
+        if model_extra_config.operator_opt_config.use_prefetch and not is_prefill:
             mlp_layer = [self.mlp.gate_up_proj, self.mlp.down_proj]
         else:
             mlp_layer = None
@@ -374,11 +390,6 @@ class PanguEmbeddedDecoderLayer(nn.Module):
                                     hidden_states=hidden_states, cos=cos, sin=sin, next_layer=mlp_layer)
 
         # Fully Connected
-        attn_metadata = get_forward_context().attn_metadata
-        if attn_metadata is not None and attn_metadata[next(iter(attn_metadata))].attn_state == AscendAttentionState.PrefillNoCache:
-            is_prefill = True
-        else:
-            is_prefill = False
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
         hidden_states = self.mlp(hidden_states, is_prefill=is_prefill)
@@ -462,9 +473,9 @@ class PanguEmbeddedModel(nn.Module):
             assert intermediate_tensors is not None
             hidden_states = intermediate_tensors["hidden_states"]
             residual = intermediate_tensors["residual"]
-        
-        if type(self.layer[0].self_attn.rotary_emb) is QwenMRotaryEmbedding:
-            cos, sin = None, None
+        if type(self.layers[0].self_attn.rotary_emb) is QwenMRotaryEmbedding:
+            cos = None
+            sin = None
         else:
             cos = torch.index_select(self.full_cos, dim=0, index=positions)  # cos.shape [num_tokens, head_size]
             sin = torch.index_select(self.full_sin, dim=0, index=positions)
