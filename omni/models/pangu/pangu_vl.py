@@ -34,7 +34,7 @@ from vllm.config import VllmConfig
 from vllm.distributed import parallel_state, tensor_model_parallel_all_gather
 from vllm.distributed import utils as dist_utils
 from vllm.model_executor.models.interfaces import (MultiModalEmbeddings, SupportsLoRA,
-                         SupportsMultiModal, SupportsPP)
+                                                   SupportsMultiModal, SupportsPP)
 from vllm.model_executor import SamplingMetadata
 from vllm.model_executor.layers.quantization.gptq import GPTQConfig
 from vllm.model_executor.layers.quantization.gptq_marlin import GPTQMarlinConfig
@@ -54,11 +54,11 @@ from omni.layers.linear import (
     QKVParallelFlashCommLinear,
     ColumnParallelFlashCommLinear,
     MergedColumnParallelFlashCommLinear)
-    
-from vllm.model_executor.model_loader.weight_utils import default_weight_loader 
+
+from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.models.utils import (AutoWeightsLoader, WeightsMapper,
-                    init_vllm_registered_model, maybe_prefix,
-                    merge_multimodal_embeddings)
+                                              init_vllm_registered_model, maybe_prefix,
+                                              merge_multimodal_embeddings)
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 from vllm.multimodal.parse import MultiModalDataItems
 from vllm.multimodal.inputs import MultiModalKwargs
@@ -75,21 +75,20 @@ from vllm.attention import Attention, AttentionType, AttentionMetadata
 from vllm.compilation.decorators import support_torch_compile
 from omni.layers.layernorm import RMSNorm
 
-
-
-
 logger = logging.get_logger(__name__)
+MIN_PAD_SIZE = 64  # min_size to pad weight
+MAX_PAD_SIZE = 128  # max_size to pad weight
 
 
 class OpenPanguVisionAttention(nn.Module):
 
     def __init__(
-        self,
-        embed_dim: int,
-        num_heads: int,
-        projection_size: int,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            embed_dim: int,
+            num_heads: int,
+            projection_size: int,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ) -> None:
         super().__init__()
         self.embed_dim = embed_dim
@@ -108,18 +107,21 @@ class OpenPanguVisionAttention(nn.Module):
             bias=True,
             quant_config=quant_config,
             prefix=f"{prefix}.qkv")
+
+        if self.hidden_size_per_attention_head > MIN_PAD_SIZE and self.hidden_size_per_attention_head < MAX_PAD_SIZE:
+            self.hidden_size_per_attention_head = MAX_PAD_SIZE
         self.proj = RowParallelLinear(input_size=projection_size,
                                       output_size=embed_dim,
                                       quant_config=quant_config,
                                       prefix=f"{prefix}.proj")
-        self.scale_value = self.hidden_size_per_attention_head**-0.5
+        self.scale_value = self.hidden_size_per_attention_head ** -0.5
 
     def forward(
-        self,
-        x: torch.Tensor,
-        cu_seqlens: torch.Tensor,
-        cos: torch.Tensor,
-        sin: torch.Tensor,
+            self,
+            x: torch.Tensor,
+            cu_seqlens: torch.Tensor,
+            cos: torch.Tensor,
+            sin: torch.Tensor,
     ) -> torch.Tensor:
         x, bias = self.qkv(x)
         if bias is not None:
@@ -164,12 +166,12 @@ class OpenPanguVisionMLP(nn.Module):
                  hidden_features: int,
                  bias: bool = False,
                  act_fn: Callable[[torch.Tensor], torch.Tensor] = F.silu,
-                 vision_config = None,
+                 vision_config=None,
                  quant_config: Optional[QuantizationConfig] = None,
                  prefix: str = ""):
         super().__init__()
         self.hidden_act = vision_config.hidden_act
-        ################ TODO From BF 
+        ################ TODO From BF
         if self.hidden_act == "silu":
             tp_size = parallel_state.get_tensor_model_parallel_world_size()
             if hidden_features % tp_size != 0:
@@ -178,19 +180,19 @@ class OpenPanguVisionMLP(nn.Module):
                                                            output_sizes=[hidden_features] * 2,
                                                            bias=bias,
                                                            quant_config=quant_config,
-                                                           prefix=f"{prefix}.gate_up_proj",)
+                                                           prefix=f"{prefix}.gate_up_proj", )
         else:
             self.up_proj = ColumnParallelLinear(in_features,
                                                 hidden_features,
                                                 bias=bias,
                                                 quant_config=quant_config,
                                                 prefix=f"{prefix}.up_proj")
-        
+
         self.down_proj = RowParallelLinear(hidden_features,
-                                              in_features,
-                                              bias=bias,
-                                              quant_config=quant_config,
-                                              prefix=f"{prefix}.down_proj")
+                                           in_features,
+                                           bias=bias,
+                                           quant_config=quant_config,
+                                           prefix=f"{prefix}.down_proj")
         self.act_fn = act_fn
 
     def forward(self, x: torch.Tensor):
@@ -207,15 +209,15 @@ class OpenPanguVisionMLP(nn.Module):
 class OpenPanguVisionBlock(nn.Module):
 
     def __init__(
-        self,
-        dim: int,
-        num_heads: int,
-        mlp_hidden_dim: int,
-        act_fn: Callable[[torch.Tensor], torch.Tensor] = F.silu,
-        norm_layer: Optional[Callable[[int], nn.Module]] = None,
-        vision_config = None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            dim: int,
+            num_heads: int,
+            mlp_hidden_dim: int,
+            act_fn: Callable[[torch.Tensor], torch.Tensor] = F.silu,
+            norm_layer: Optional[Callable[[int], nn.Module]] = None,
+            vision_config=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ) -> None:
         super().__init__()
         if norm_layer is None:
@@ -229,13 +231,13 @@ class OpenPanguVisionBlock(nn.Module):
             quant_config=quant_config,
             prefix=f"{prefix}.attn")
         self.mlp = OpenPanguVisionMLP(dim,
-                                     mlp_hidden_dim,
-                                     act_fn=act_fn,
-                                     bias=True,
-                                     vision_config=vision_config,
-                                     quant_config=quant_config,
-                                     prefix=f"{prefix}.mlp")
-        
+                                      mlp_hidden_dim,
+                                      act_fn=act_fn,
+                                      bias=True,
+                                      vision_config=vision_config,
+                                      quant_config=quant_config,
+                                      prefix=f"{prefix}.mlp")
+
     def forward(self, hidden_states: torch.Tensor, cu_seqlens: torch.Tensor,
                 cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
         hidden_states = hidden_states + self.attn(self.norm1(hidden_states), cu_seqlens=cu_seqlens, cos=cos, sin=sin)
@@ -247,7 +249,7 @@ class OpenPanguVisionRotaryEmbedding(nn.Module):
 
     def __init__(self, dim: int, theta: float = 10000.0) -> None:
         super().__init__()
-        self.inv_freq = 1.0 / (theta**(torch.arange(0, dim, 2, dtype=torch.float) / dim))
+        self.inv_freq = 1.0 / (theta ** (torch.arange(0, dim, 2, dtype=torch.float) / dim))
         self._seq_len_cached = 0
         self._freqs_cached = None
 
@@ -267,11 +269,11 @@ class OpenPanguVisionRotaryEmbedding(nn.Module):
 class OpenPanguVisionPatchEmbed(nn.Module):
 
     def __init__(
-        self,
-        patch_size: int = 14,
-        temporal_patch_size: int = 2,
-        in_channels: int = 3,
-        hidden_size: int = 1152,
+            self,
+            patch_size: int = 14,
+            temporal_patch_size: int = 2,
+            in_channels: int = 3,
+            hidden_size: int = 1152,
     ) -> None:
         super().__init__()
         self.patch_size = patch_size
@@ -288,7 +290,10 @@ class OpenPanguVisionPatchEmbed(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if x.shape[-1] != self.input_size:
-            x = torch.cat([x, x], dim=-1)
+            # x = torch.cat([x, x], dim=-1)
+            x = torch.cat([x.reshape(-1, self.patch_size * self.patch_size), \
+                           x.reshape(-1, self.patch_size * self.patch_size)], dim=-1).reshape(-1, self.input_size)
+
         x = x.matmul(
             self.proj.weight.data.view(self.hidden_size, -1).transpose(0, 1))
         return x
@@ -297,18 +302,18 @@ class OpenPanguVisionPatchEmbed(nn.Module):
 class OpenPanguVisionPatchMerger(nn.Module):
 
     def __init__(
-        self,
-        d_model: int,
-        context_dim: int,
-        norm_layer: Optional[Callable[[int], nn.Module]] = None,
-        spatial_merge_size: int = 2,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            d_model: int,
+            context_dim: int,
+            norm_layer: Optional[Callable[[int], nn.Module]] = None,
+            spatial_merge_size: int = 2,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ) -> None:
         super().__init__()
         if norm_layer is None:
             norm_layer = partial(nn.LayerNorm, eps=1e-6)
-        self.hidden_size = context_dim * (spatial_merge_size**2)
+        self.hidden_size = context_dim * (spatial_merge_size ** 2)
         self.ln_q = norm_layer(context_dim)
         self.mlp = nn.Sequential(
             ColumnParallelLinear(self.hidden_size,
@@ -332,13 +337,13 @@ class OpenPanguVisionPatchMerger(nn.Module):
 
 class OpenPanguVisionTransformer(nn.Module):
     def __init__(
-        self,
-        vision_config,
-        norm_eps: float = 1e-6,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
-        interleaved=False,
-        use_data_parallel: bool = False,
+            self,
+            vision_config,
+            norm_eps: float = 1e-6,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
+            interleaved=False,
+            use_data_parallel: bool = False,
     ) -> None:
         self.use_data_parallel = use_data_parallel
         self._tp_group = self._get_tp_group()
@@ -350,12 +355,13 @@ class OpenPanguVisionTransformer(nn.Module):
             self.patch_size = vision_config.patch_size
             self.spatial_merge_size = vision_config.spatial_merge_size
             self.fullatt_block_indexes = vision_config.fullatt_block_indexes
-            self.spatial_merge_unit = self.spatial_merge_size**2
+            self.spatial_merge_unit = self.spatial_merge_size ** 2
 
             norm_layer = partial(RMSNorm, eps=norm_eps)
             self.interleaved = interleaved
             self.out_hidden_size = vision_config.out_hidden_size
             self.hidden_act = vision_config.hidden_act
+            self.enable_pad = False
 
             head_dim = self.hidden_size // self.num_heads
             self.rotary_pos_emb = OpenPanguVisionRotaryEmbedding(head_dim // 2)
@@ -371,7 +377,7 @@ class OpenPanguVisionTransformer(nn.Module):
                         dim=self.hidden_size,
                         num_heads=self.num_heads,
                         mlp_hidden_dim=vision_config.intermediate_size,
-                        act_fn=_ACTIVATION_REGISTRY[vision_config.hidden_act], ############ TODO From BF
+                        act_fn=_ACTIVATION_REGISTRY[vision_config.hidden_act],  ############ TODO From BF
                         vision_config=vision_config,
                         norm_layer=norm_layer,
                         quant_config=quant_config,
@@ -383,12 +389,19 @@ class OpenPanguVisionTransformer(nn.Module):
             self.tp_size = parallel_state.get_tensor_model_parallel_world_size()
             self.tp_rank = parallel_state.get_tensor_model_parallel_rank()
             self.hidden_size_per_attention_head = dist_utils.divide(self.hidden_size, self.num_heads)
+            if self.hidden_size_per_attention_head > MIN_PAD_SIZE and self.hidden_size_per_attention_head < MAX_PAD_SIZE:
+                self.enable_pad = True
+                self.origin_hidden_size_per_attention_head = self.hidden_size_per_attention_head
+                self.half_origin_hidden_size_per_attention_head = self.hidden_size_per_attention_head // 2
+                self.half_pad_hidden_size_per_attention_head = (
+                                                                       MAX_PAD_SIZE - self.hidden_size_per_attention_head) // 2
+                self.hidden_size_per_attention_head = MAX_PAD_SIZE
 
             self.select_layer = getattr(vision_config, "mm_unit_vision_select_layer", [-1, -3])
             self.select_index = [vision_config.depth + i for i in self.select_layer]
             self.select_index = self.select_index[::-1]
             self.select_layer = [-1 * (i + 1) for i in range(len(self.select_index))]
-            
+
             self.take_indices = self.select_index
 
             self.final_layernorm = RMSNorm(self.hidden_size, eps=norm_eps)
@@ -405,17 +418,23 @@ class OpenPanguVisionTransformer(nn.Module):
                     for i in range(len(self.select_layer))
                 ]
             )
+
     @property
     def dtype(self) -> torch.dtype:
         return self.patch_embed.proj.weight.dtype
 
     @property
     def device(self) -> torch.device:
-        return self.patch_embed.proj.weight.devic
+        return self.patch_embed.proj.weight.device
 
     def cal_cos_sin(self, rotary_pos_emb):
         cos = rotary_pos_emb.cos()
         sin = rotary_pos_emb.sin()
+        if self.enable_pad:
+            cos = torch.nn.functional.pad(
+                cos, (0, self.half_pad_hidden_size_per_attention_head))
+            sin = torch.nn.functional.pad(
+                sin, (0, self.half_pad_hidden_size_per_attention_head))
 
         if not self.interleaved:
             cos_new = torch.cat((cos, cos), dim=-1)
@@ -426,6 +445,49 @@ class OpenPanguVisionTransformer(nn.Module):
         cos_new = cos_new.reshape(1, -1, 1, self.hidden_size_per_attention_head)
         sin_new = sin_new.reshape(1, -1, 1, self.hidden_size_per_attention_head)
         return cos_new, sin_new
+
+    def pad_qkv_bias(self, bias):
+        first_half = bias.reshape(
+            -1, 3, self.origin_hidden_size_per_attention_head
+        )[:, :, :self.half_origin_hidden_size_per_attention_head]
+        second_half = bias.reshape(
+            -1, 3, self.origin_hidden_size_per_attention_head
+        )[:, :, self.half_origin_hidden_size_per_attention_head:]
+        first_half_padded = torch.nn.functional.pad(
+            first_half, (0, self.half_pad_hidden_size_per_attention_head))
+        second_half_padded = torch.nn.functional.pad(
+            second_half, (0, self.half_pad_hidden_size_per_attention_head))
+        bias_padded = torch.cat([first_half_padded, second_half_padded], dim=2)
+        bias_final = bias_padded.reshape(-1)
+        return bias_final
+
+    def pad_qkv_weight(self, data):
+        qkv_weight_first_half = data.reshape(
+            -1, 3, self.origin_hidden_size_per_attention_head, self.hidden_size
+        )[:, :, :self.half_origin_hidden_size_per_attention_head, :]
+        qkv_weight_second_half = data.reshape(
+            -1, 3, self.origin_hidden_size_per_attention_head, self.hidden_size
+        )[:, :, self.half_origin_hidden_size_per_attention_head:, :]
+
+        qkv_weight_first_half_padded = torch.nn.functional.pad(
+            qkv_weight_first_half,
+            (0, 0, 0, self.half_pad_hidden_size_per_attention_head))
+        qkv_weight_second_half_padded = torch.nn.functional.pad(
+            qkv_weight_second_half,
+            (0, 0, 0, self.half_pad_hidden_size_per_attention_head))
+        qkv_weight_padded = torch.cat(
+            [qkv_weight_first_half_padded, qkv_weight_second_half_padded],
+            dim=2)
+        qkv_weight_final = qkv_weight_padded.reshape(-1, self.hidden_size)
+        return qkv_weight_final
+
+    def pad_proj_weight(self, data):
+        out_weight = torch.nn.functional.pad(
+            data.reshape(self.hidden_size, -1,
+                         self.half_origin_hidden_size_per_attention_head),
+            (0, self.half_pad_hidden_size_per_attention_head, 0, 0)).reshape(
+            self.hidden_size, -1)
+        return out_weight
 
     def rot_pos_emb(self, grid_thw: torch.Tensor) -> torch.Tensor:
         """
@@ -506,9 +568,9 @@ class OpenPanguVisionTransformer(nn.Module):
         return window_index, cu_window_seqlens
 
     def forward(
-        self,
-        x: torch.Tensor,
-        grid_thw: torch.Tensor,
+            self,
+            x: torch.Tensor,
+            grid_thw: torch.Tensor,
     ) -> torch.Tensor:
         # compute cu_seqlens
         cu_seqlens = torch.repeat_interleave(grid_thw[:, 1] * grid_thw[:, 2], grid_thw[:, 0]).cpu().to(torch.int32)
@@ -516,6 +578,7 @@ class OpenPanguVisionTransformer(nn.Module):
         x = self.patch_embed(x)
 
         rotary_pos_emb = self.rot_pos_emb(grid_thw)
+        # rotary_pos_emb = rotary_pos_emb.to(torch.bfloat16)
 
         window_index, cu_window_seqlens = self.get_window_index(grid_thw)
         cu_window_seqlens = torch.tensor(
@@ -601,6 +664,12 @@ class OpenPanguVisionTransformer(nn.Module):
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader", default_weight_loader)
                     weight_loader(param, loaded_weight)
+                    if ("attn.proj.weight" in name) and self.enable_pad:
+                        param.data = self.pad_proj_weight(param.data)
+                    if ("attn.qkv.weight" in name) and self.enable_pad:
+                        param.data = self.pad_qkv_weight(param.data)
+                    if ("attn.qkv.bias" in name) and self.enable_pad:
+                        param.data = self.pad_qkv_bias(param.data)
                 loaded_params.add(name)
         return loaded_params
 
@@ -635,13 +704,13 @@ class OpenPanguVLProcessingInfo(Qwen2_5_VLProcessingInfo):
         return self.ctx.model_config.hf_config
 
     def get_hf_processor(
-        self,
-        *,
-        min_pixels: Optional[int] = None,
-        max_pixels: Optional[int] = None,
-        size: Optional[dict[str, int]] = None,
-        fps: Optional[Union[float, list[float]]] = None,
-        **kwargs: object,
+            self,
+            *,
+            min_pixels: Optional[int] = None,
+            max_pixels: Optional[int] = None,
+            size: Optional[dict[str, int]] = None,
+            fps: Optional[Union[float, list[float]]] = None,
+            **kwargs: object,
     ):
         if fps is not None:
             kwargs["fps"] = fps
@@ -659,8 +728,8 @@ class OpenPanguVLProcessingInfo(Qwen2_5_VLProcessingInfo):
 
 
 def get_load_balance_assignment(
-    sizes: list[int],
-    num_gpus: int = 2,
+        sizes: list[int],
+        num_gpus: int = 2,
 ) -> tuple[list[int], list[int], list[int]]:
     """
     see https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/vision.py#L253 for details.
@@ -696,11 +765,11 @@ def get_load_balance_assignment(
 
 
 def run_dp_sharded_mrope_vision_model(
-    vision_model: torch.nn.Module,
-    pixel_values: torch.Tensor,
-    grid_thw_list,
-    *,
-    rope_type: Literal["rope_3d", "rope_2d"],
+        vision_model: torch.nn.Module,
+        pixel_values: torch.Tensor,
+        grid_thw_list,
+        *,
+        rope_type: Literal["rope_3d", "rope_2d"],
 ) -> tuple[torch.Tensor, ...]:
     """
     https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/vision.py#L322 for details.
@@ -720,12 +789,12 @@ def run_dp_sharded_mrope_vision_model(
 
     cum_gpu_sample_counts = [0, *itertools.accumulate(gpu_sample_counts)]
 
-    image_idxs_local = image_to_tp_rank[cum_gpu_sample_counts[tp_rank_local] : cum_gpu_sample_counts[tp_rank_local + 1]]
+    image_idxs_local = image_to_tp_rank[cum_gpu_sample_counts[tp_rank_local]: cum_gpu_sample_counts[tp_rank_local + 1]]
 
     # Get the pixel values for the local images based on the image_idxs_local
     if len(image_idxs_local) > 0:
         pixel_values_local = torch.cat(
-            [pixel_values[cum_patches_per_image[i] : cum_patches_per_image[i + 1]] for i in image_idxs_local]
+            [pixel_values[cum_patches_per_image[i]: cum_patches_per_image[i + 1]] for i in image_idxs_local]
         )
     else:
         # Handle case where this rank has no images
@@ -814,14 +883,14 @@ def run_dp_sharded_mrope_vision_model(
         count = gpu_sample_counts[rank]
         if count > 0:
             # Get images assigned to this rank in shuffled order
-            rank_images = image_to_tp_rank[current_idx : current_idx + count]
+            rank_images = image_to_tp_rank[current_idx: current_idx + count]
 
             rank_embed = rank_embeddings[rank]
             # Split rank embeddings back to individual images
             embed_start = 0
             for img_idx in rank_images:
                 img_patches = patches_per_output_image[img_idx]
-                original_order_embeddings[img_idx] = rank_embed[embed_start : embed_start + img_patches]
+                original_order_embeddings[img_idx] = rank_embed[embed_start: embed_start + img_patches]
                 embed_start += img_patches
             current_idx += count
     out_embeddings = tuple(embed for embed in original_order_embeddings if embed is not None)
@@ -859,10 +928,10 @@ class OpenPanguVLVideoEmbeddingInputs(TypedDict):
 class OpenPanguVLMultiModalProcessor(Qwen2_5_VLMultiModalProcessor):
 
     def _get_prompt_updates(
-        self,
-        mm_items: MultiModalDataItems,
-        hf_processor_mm_kwargs: Mapping[str, any],
-        out_mm_kwargs: MultiModalKwargs,
+            self,
+            mm_items: MultiModalDataItems,
+            hf_processor_mm_kwargs: Mapping[str, any],
+            out_mm_kwargs: MultiModalKwargs,
     ) -> Sequence[PromptUpdate]:
         hf_processor = self.info.get_hf_processor(**hf_processor_mm_kwargs)
         image_processor = self.info.get_image_processor(
@@ -882,7 +951,7 @@ class OpenPanguVLMultiModalProcessor(Qwen2_5_VLMultiModalProcessor):
             "video": video_token_id,
         }
 
-        merge_length = image_processor.merge_size**2
+        merge_length = image_processor.merge_size ** 2
 
         def get_replacement_pangu_v5_vision(item_idx: int, modality: str):
             grid_thw = out_mm_kwargs[f"{modality}_grid_thw"][item_idx]
@@ -911,6 +980,7 @@ class OpenPanguVLMultiModalProcessor(Qwen2_5_VLMultiModalProcessor):
 class OpenPanguVLDummyInputsBuilder(Qwen2_5_VLDummyInputsBuilder):
     pass
 
+
 @support_torch_compile
 @MULTIMODAL_REGISTRY.register_processor(
     OpenPanguVLMultiModalProcessor,
@@ -918,8 +988,7 @@ class OpenPanguVLDummyInputsBuilder(Qwen2_5_VLDummyInputsBuilder):
     dummy_inputs=OpenPanguVLDummyInputsBuilder,
 )
 class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
-                                         SupportsLoRA, SupportsPP):
-
+                                          SupportsLoRA, SupportsPP):
     hf_to_vllm_mapper = WeightsMapper(
         orig_to_new_prefix={
             "model.language_model.": "language_model.model.",
@@ -955,26 +1024,26 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
         self.make_empty_intermediate_tensors = self.language_model.make_empty_intermediate_tensors
 
     def _maybe_ignore_quant_config(self, quant_config: QuantizationConfig):
-            if isinstance(quant_config, (GPTQConfig, GPTQMarlinConfig)):
-                return None
-            return quant_config
+        if isinstance(quant_config, (GPTQConfig, GPTQMarlinConfig)):
+            return None
+        return quant_config
 
     def _validate_and_reshape_mm_tensor(self, mm_input: object,
-                                    name: str) -> torch.Tensor:
+                                        name: str) -> torch.Tensor:
         if not isinstance(mm_input, (torch.Tensor, list)):
             raise ValueError(f"Incorrect type of {name}. "
-                                f"Got type: {type(mm_input)}")
+                             f"Got type: {type(mm_input)}")
         if isinstance(mm_input, torch.Tensor):
             if mm_input.ndim == 2:
                 return mm_input
             if mm_input.ndim != 3:
                 raise ValueError(f"{name} should be 2D or batched 3D tensor. "
-                                    f"Got ndim: {mm_input.ndim} "
-                                    f"(shape={mm_input.shape})")
+                                 f"Got ndim: {mm_input.ndim} "
+                                 f"(shape={mm_input.shape})")
             return torch.concat(list(mm_input))
         else:
             return torch.concat(mm_input)
-        
+
     def _parse_and_validate_image_input(self, **kwargs: object):
         pixel_values = kwargs.pop("pixel_values", None)
         image_embeds = kwargs.pop("image_embeds", None)
@@ -994,8 +1063,8 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
                                  f"Got type: {type(pixel_values)}")
 
             return OpenPanguVLImagePixelInputs(type="pixel_values",
-                                              pixel_values=pixel_values,
-                                              image_grid_thw=image_grid_thw)
+                                               pixel_values=pixel_values,
+                                               image_grid_thw=image_grid_thw)
 
         if image_embeds is not None:
             image_embeds = self._validate_and_reshape_mm_tensor(
@@ -1010,7 +1079,7 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
                 type="image_embeds",
                 image_embeds=image_embeds,
                 image_grid_thw=image_grid_thw)
-        
+
     def _parse_and_validate_video_input(self, **kwargs: object):
         pixel_values_videos = kwargs.pop("pixel_values_videos", None)
         video_embeds = kwargs.pop("video_embeds", None)
@@ -1046,7 +1115,7 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
                 type="video_embeds",
                 video_embeds=video_embeds,
                 video_grid_thw=video_grid_thw)
-        
+
     def _parse_and_validate_multimodal_inputs(self, **kwargs: object) -> dict:
         mm_input_by_modality = {}
         for input_key in kwargs:
@@ -1059,10 +1128,10 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
                 mm_input_by_modality[
                     "video"] = self._parse_and_validate_video_input(**kwargs)
         return mm_input_by_modality
-    
+
     def get_language_model(self) -> torch.nn.Module:
         return self.language_model
-    
+
     def get_multimodal_embeddings(
             self, **kwargs: object) -> Optional[MultiModalEmbeddings]:
 
@@ -1082,11 +1151,11 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
                 video_embeddings = self._process_video_input(multimodal_input)
                 multimodal_embeddings += video_embeddings
         return multimodal_embeddings
-    
+
     def get_input_embeddings(
-        self,
-        input_ids: torch.Tensor,
-        multimodal_embeddings = None,
+            self,
+            input_ids: torch.Tensor,
+            multimodal_embeddings=None,
     ) -> torch.Tensor:
         inputs_embeds = self.language_model.get_input_embeddings(input_ids)
         if multimodal_embeddings is not None:
@@ -1096,10 +1165,10 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
         return inputs_embeds
 
     def get_input_embeddings_v0(
-        self,
-        input_ids: torch.Tensor,
-        image_input = None,
-        video_input = None,
+            self,
+            input_ids: torch.Tensor,
+            image_input=None,
+            video_input=None,
     ) -> torch.Tensor:
         inputs_embeds = self.get_input_embeddings(input_ids)
         if image_input is not None:
@@ -1144,8 +1213,8 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
         return image_embeds.split(sizes.tolist())
 
     def _process_video_input(
-        self,
-        video_input
+            self,
+            video_input
     ) -> torch.Tensor:
         grid_thw = video_input["video_grid_thw"]
         if grid_thw.ndim != 2:
@@ -1170,12 +1239,12 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
         return video_embeds.split(sizes.tolist())
 
     def forward(
-        self,
-        input_ids: torch.Tensor,
-        positions: torch.Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[torch.Tensor] = None,
-        **kwargs: object,
+            self,
+            input_ids: torch.Tensor,
+            positions: torch.Tensor,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[torch.Tensor] = None,
+            **kwargs: object,
     ) -> Union[torch.Tensor, IntermediateTensors]:
         if intermediate_tensors is not None:
             inputs_embeds = None
@@ -1201,18 +1270,18 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
             inputs_embeds=inputs_embeds,
         )
         return hidden_states
-    
+
     def compute_logits(
-        self,
-        hidden_states: torch.Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: torch.Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[torch.Tensor]:
         return self.language_model.compute_logits(hidden_states,
                                                   sampling_metadata)
 
     def load_weights(self, weights: Iterable[tuple[str,
-                                                   torch.Tensor]]) -> set[str]:
- 
+    torch.Tensor]]) -> set[str]:
+
         loader = AutoWeightsLoader(self)
         return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
 
@@ -1231,5 +1300,6 @@ class OpenPanguVLForConditionalGeneration(nn.Module, SupportsMultiModal,
         if not attn_metadata:
             return True
         if isinstance(attn_metadata, dict):
-            attn_metadata = attn_metadata[self.language_model.model.layers[self.language_model.model.start_layer].layer_name]
+            attn_metadata = attn_metadata[
+                self.language_model.model.layers[self.language_model.model.start_layer].layer_name]
         return attn_metadata.attn_state != AscendAttentionState.DecodeOnly
