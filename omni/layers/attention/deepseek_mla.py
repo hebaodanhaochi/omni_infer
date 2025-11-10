@@ -1181,40 +1181,26 @@ class DeepseekMLA(nn.Module):
                 )
         else:
             if model_extra_config.operator_opt_config.use_omni_cache:
-                num_tokens = attn_metadata.decode.seq_lens.size(0)
-                q_nope = q_nope.view(num_tokens, 1, self.num_local_heads, 512)
-                q_pe = q_pe.view(num_tokens, 1, self.num_local_heads, 64)
-                k_nope = k_nope.view(-1, 128, 512)
-                k_rope = k_rope.view(-1, 128, 64)
+                # if k_nope's shape is not for NZ, do ND to NZ transfer
+                if k_nope.ndim != 5:
+                    k_nope = self._transfer_ND_to_NZ(k_nope, KVCACHE_NZ_DIM)
+                # if k_rope's shape is not for NZ, do ND to NZ transfer
+                if k_rope.ndim != 5:
+                    k_rope = self._transfer_ND_to_NZ(k_rope, KVCACHE_NZ_DIM)
 
-                attn_output, _ = op_scope.npu_fused_infer_attention_score(
-                    q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                    num_heads=self.num_local_heads,
-                    num_key_value_heads=1,
-                    input_layout="BSND",
-                    atten_mask=attn_mask,
-                    sparse_mode=sparse_mode,
-                    scale=self.scale,
-                    antiquant_mode=0, antiquant_scale=None,
-                    block_table=attn_metadata.decode.block_table,
-                    block_size=128,
-                    # actual_seq_lengths=self.actual_seq_lengths[bsz],
-                    actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
-                )
-            else:
-                attn_output, _ = op_scope.npu_fused_infer_attention_score(
-                    q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
-                    num_heads=self.num_local_heads,
-                    num_key_value_heads=1, input_layout=input_layout,
-                    atten_mask=attn_mask,
-                    sparse_mode=sparse_mode,
-                    scale=self.scale,
-                    antiquant_mode=0, antiquant_scale=None,
-                    block_table=attn_metadata.decode.block_table,
-                    block_size=128,
-                    actual_seq_lengths=self.actual_seq_lengths[bsz],
-                    actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
-                )
+            attn_output, _ = op_scope.npu_fused_infer_attention_score(
+                q_nope, k_nope, k_nope, query_rope=q_pe, key_rope=k_rope,
+                num_heads=self.num_local_heads,
+                num_key_value_heads=1, input_layout=input_layout,
+                atten_mask=attn_mask,
+                sparse_mode=sparse_mode,
+                scale=self.scale,
+                antiquant_mode=0, antiquant_scale=None,
+                block_table=attn_metadata.decode.block_table,
+                block_size=128,
+                actual_seq_lengths=self.actual_seq_lengths[bsz],
+                actual_seq_lengths_kv=attn_metadata.decode.seq_lens,
+            )
 
         if model_extra_config.operator_opt_config.enable_dsa:
             attn_output = attn_output.squeeze(1).transpose(0, 1)
@@ -1234,6 +1220,16 @@ class DeepseekMLA(nn.Module):
         else:
             output, _ = self.o_proj.forward(attn_output)
         return output
+
+    def _transfer_ND_to_NZ(self, input_tensor: torch.Tensor, nz_dim: int) -> torch.Tensor:
+        # input_tensor: num_blocks, block_size, num_head, head_dim, head_dim = nz_dim * outer_num
+        num_blocks, block_size, num_head, head_dim = input_tensor.shape
+        if head_dim % nz_dim != 0:
+            raise ValueError(f"head_dim {head_dim} is not divisible by nz_dim {nz_dim}, cannot transfer ND to NZ format.")
+        outer_num = head_dim // nz_dim
+        t = input_tensor.reshape(num_blocks, block_size, num_head, outer_num, nz_dim) 
+        t = t.permute(0, 2, 3, 1, 4) # num_blocks, num_head, outer_num, block_size, nz_dim
+        return t
 
     def _forward_prefill_a2(
             self,
