@@ -5,7 +5,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use tokenizers::tokenizer::Tokenizer;
 use tokenizers::{
-    models:: OffsetReferential, OffsetType, PreTokenizedString,
+    OffsetReferential, OffsetType, PreTokenizedString,
 };
 use tokenizers::{Model, PreTokenizer};
 

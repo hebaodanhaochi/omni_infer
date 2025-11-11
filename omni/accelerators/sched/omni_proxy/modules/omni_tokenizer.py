@@ -547,13 +547,13 @@ def _preprocess_chat_batch(
     if not use_chunk_path:
         try:
             # Use optimized batch tokenization with multi-modal support
-        all_input_ids = _tokenize_batch_optimized(
-            tokenizer, 
-            formatted_prompts, 
-            multi_modal_data_list
-        )
+            all_input_ids = _tokenize_batch_optimized(
+                tokenizer, 
+                formatted_prompts, 
+                multi_modal_data_list
+            )
         
-                # Assign tokenized results
+            # Assign tokenized results
             for i, input_ids in enumerate(all_input_ids):
                 model_name = requests[i].get("model", "")
                 if "deepseek" in model_name.lower() and input_ids and len(input_ids) > 0:
@@ -565,11 +565,11 @@ def _preprocess_chat_batch(
             print(f"Batch tokenization failed, falling back to individual: {e}")
             for i, (prompt, mm_data) in enumerate(zip(formatted_prompts, multi_modal_data_list)):
                 if mm_data and hasattr(tokenizer, 'encode_with_images'):
-                results[i].input_ids = tokenizer.encode_with_images(
-                    prompt, 
-                    images=mm_data,
-                    add_special_tokens=True
-                )
+                    results[i].input_ids = tokenizer.encode_with_images(
+                        prompt, 
+                        images=mm_data,
+                        add_special_tokens=True
+                    )
                 else:
                     results[i].input_ids = tokenizer.encode(prompt, add_special_tokens=True)
         return results
@@ -602,7 +602,7 @@ def init_tokenizer(model_path: str) -> int:
     global ct
     try:
         if OMNI_CHUNK_TOKENIZE and ChunkTokenizer is not None:
-            ct = ChunkTokenizer(model_path)
+            ct = ChunkTokenizer(model_path+"/tokenizer.json")
         tokenizer = load_tokenizer(model_path)
         return 0
     except Exception as e:
