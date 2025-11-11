@@ -248,10 +248,10 @@ parse_long_option() {
         --ray-port)
             RAY_PORT="$2"
             ;;
-        --min-worker-port)
+        --ray-min-worker-port)
             MIN_WORKER_PORT="$2"
             ;;
-        --max-worker-port)
+        --ray-max-worker-port)
             MAX_WORKER_PORT="$2"
             ;;
         --help)
