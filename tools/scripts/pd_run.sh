@@ -421,7 +421,6 @@ common_operations() {
     --kv-transfer-config "$KV_TRANSFER_CONFIG" \
     --gpu-util "$GPU_UTIL" \
     --additional-config "$ADDITIONAL_CONFIG" \
-    $mtp_args \
     --extra-args "$EXTRA_ARGS"
 }
 
