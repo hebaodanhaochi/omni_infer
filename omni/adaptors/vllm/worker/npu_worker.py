@@ -98,10 +98,6 @@ class NPUWorker(WorkerBase):
         else:
             self.cache_dtype = STR_DTYPE_TO_TORCH_DTYPE[
                 self.cache_config.cache_dtype]
-        
-        # Kimi_K2 model uses deepseek_v3 as backend implementation in Omniinfer
-        if self.model_config.hf_text_config.model_type == "kimi_k2":
-            self.model_config.hf_text_config.model_type = "deepseek_v3"
 
         if self.model_config.trust_remote_code:
             # note: lazy import to avoid importing torch before initializing
