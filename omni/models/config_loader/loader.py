@@ -199,11 +199,17 @@ def parse_hf_config(hf_config):
 
     if hasattr(hf_config, "quantization_config") and hf_config.quantization_config['format'].strip() == 'int-quantized':
         weights_type = hf_config.quantization_config["config_groups"]["group_0"]["weights"]["num_bits"]
+        if isinstance(weights_type, dict):
+            num_bits_values = weights_type.values()
+            weights_type = min(num_bits_values)
+
         input_activations_type = hf_config.quantization_config["config_groups"]["group_0"]["input_activations"]["num_bits"]
+        if isinstance(input_activations_type, dict):
+            num_bits_values = input_activations_type.values()
+            input_activations_type = min(num_bits_values)
+        
         kv_cache_scheme_type = hf_config.quantization_config["kv_cache_scheme"]
         quant_type = f"w{weights_type}a{input_activations_type}"
-        if isinstance(weights_type, dict) and weights_type.get('mlp.experts', None) == 4:
-            quant_type = "w4a8"
         if kv_cache_scheme_type == "Opti-C8":
             quant_type = quant_type+"_fa_c8"
     else:
