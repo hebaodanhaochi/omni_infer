@@ -49,6 +49,7 @@ all:
               enable-expert-parallel: ''
               max-num-seqs: 92
               no-enable-prefix-caching: ''
+              preemption-mode: swap
             gpu-util: '0.965'
             kv-transfer-config:
               engine_id: 2
@@ -122,7 +123,6 @@ all:
             LOCAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             LOG_PATH: /tmp/log_path
             MASTER_PORT: 8000
-            MODEL_EXTRA_CFG_PATH: ${CODE_PATH}/tests/test_config/ds_r1_w4a8c16_a2_2p1d_d.json
             MODEL_LEN_MAX_DECODE: 4096
             MODEL_PATH: '/data/models/DeepSeek-R1-CINT8-MTP'
             OMNI_USE_DSV3: 1
@@ -180,6 +180,7 @@ all:
               enable-expert-parallel: ''
               max-num-seqs: 92
               no-enable-prefix-caching: ''
+              preemption-mode: swap
             gpu-util: '0.965'
             kv-transfer-config:
               engine_id: 2
@@ -253,7 +254,6 @@ all:
             LOCAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             LOG_PATH: /tmp/log_path
             MASTER_PORT: 8000
-            MODEL_EXTRA_CFG_PATH: ${CODE_PATH}/tests/test_config/ds_r1_w4a8c16_a2_2p1d_d.json
             MODEL_LEN_MAX_DECODE: 4096
             MODEL_PATH: '/data/models/DeepSeek-R1-CINT8-MTP'
             OMNI_USE_DSV3: 1
@@ -311,6 +311,7 @@ all:
               enable-expert-parallel: ''
               max-num-seqs: 92
               no-enable-prefix-caching: ''
+              preemption-mode: swap
             gpu-util: '0.965'
             kv-transfer-config:
               engine_id: 2
@@ -384,7 +385,6 @@ all:
             LOCAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             LOG_PATH: /tmp/log_path
             MASTER_PORT: 8000
-            MODEL_EXTRA_CFG_PATH: ${CODE_PATH}/tests/test_config/ds_r1_w4a8c16_a2_2p1d_d.json
             MODEL_LEN_MAX_DECODE: 4096
             MODEL_PATH: '/data/models/DeepSeek-R1-CINT8-MTP'
             OMNI_USE_DSV3: 1
@@ -442,6 +442,7 @@ all:
               enable-expert-parallel: ''
               max-num-seqs: 92
               no-enable-prefix-caching: ''
+              preemption-mode: swap
             gpu-util: '0.965'
             kv-transfer-config:
               engine_id: 2
@@ -515,7 +516,6 @@ all:
             LOCAL_DECODE_SERVER_IP_LIST: ${SERVER_IP_LIST}
             LOG_PATH: /tmp/log_path
             MASTER_PORT: 8000
-            MODEL_EXTRA_CFG_PATH: ${CODE_PATH}/tests/test_config/ds_r1_w4a8c16_a2_2p1d_d.json
             MODEL_LEN_MAX_DECODE: 4096
             MODEL_PATH: '/data/models/DeepSeek-R1-CINT8-MTP'
             OMNI_USE_DSV3: 1
@@ -646,7 +646,6 @@ all:
             LOCAL_DECODE_SERVER_IP_LIST: ''
             LOG_PATH: /tmp/log_path
             MASTER_PORT: 8000
-            MODEL_EXTRA_CFG_PATH: ${CODE_PATH}/tests/test_config/ds_r1_w4a8c16_a2_2p1d_p.json
             MODEL_LEN_MAX_PREFILL: 66000
             MODEL_PATH: '/data/models/DeepSeek-R1-sszs50g0a0b4sym1'
             OMNI_USE_DSV3: 1
@@ -778,7 +777,6 @@ all:
             LOCAL_DECODE_SERVER_IP_LIST: ''
             LOG_PATH: /tmp/log_path
             MASTER_PORT: 8000
-            MODEL_EXTRA_CFG_PATH: ${CODE_PATH}/tests/test_config/ds_r1_w4a8c16_a2_2p1d_p.json
             MODEL_LEN_MAX_PREFILL: 66000
             MODEL_PATH: '/data/models/DeepSeek-R1-sszs50g0a0b4sym1'
             OMNI_USE_DSV3: 1
