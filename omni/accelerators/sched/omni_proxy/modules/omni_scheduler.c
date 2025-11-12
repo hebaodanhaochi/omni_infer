@@ -534,7 +534,7 @@ static void update_prefill_weights(omni_req_group_t *group)
             max_prompt_tokens = req->metrics.prompt_num_tokens;
         }
 
-        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received.tv_sec*1e3 - req->metrics.time_received.tv_usec/1e3;
+        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received.tv_sec*1000 - req->metrics.time_received.tv_usec/1000;
 
         if (max_wait_time < waited)
         {
@@ -555,7 +555,7 @@ static void update_prefill_weights(omni_req_group_t *group)
             continue;
         }
         omni_req_t *req = omni_info_to_req(info);
-        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received.tv_sec*1e3 - req->metrics.time_received.tv_usec/1e3;
+        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received.tv_sec*1000 - req->metrics.time_received.tv_usec/1000;
 
         double token_weight = (double)(max_prompt_tokens - req->metrics.prompt_num_tokens) / max_prompt_tokens;
         double time_weight = (double)waited / max_wait_time;

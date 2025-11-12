@@ -225,7 +225,6 @@ static void omni_proxy_post_tokenized(omni_req_t *req)
     req->metrics.time_enter_wait_prefill = tv;
 
     ngx_http_request_t *r = omni_get_http_request(req);
-    gettimeofday(&tv, NULL);
     ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                     "<<<Action: Enter state P waiting; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
@@ -233,7 +232,6 @@ static void omni_proxy_post_tokenized(omni_req_t *req)
     if (g_state->pd_policy == PD_PARALLEL)
     {
         omni_add_req_to_group(req->slot_index, &local_state.groups[PHASE_DECODE_WAITING_SCHEDULE]);
-        gettimeofday(&tv, NULL);
         req->metrics.time_enter_wait_decode = tv;
     }
 }
@@ -371,14 +369,14 @@ static void omni_proxy_main_req_cleanup(void *data)
     {
         ngx_atomic_fetch_add(&omni_get_global_state()->failure_count, 1);
     }
-    if (req->metrics.decoded_tokens > 0 && req->metrics.tpot.tv_sec*1e3 + req->metrics.tpot.tv_usec/1e3 > 0)
+    if (req->metrics.decoded_tokens > 0 && (req->metrics.tpot.tv_sec || req->metrics.tpot.tv_usec > 0))
     {
-        omni_metrics_record_tpot(g_state, req->metrics.tpot);
+        omni_metrics_record_tpot(g_state, req->metrics.tpot.tv_sec*1000 + req->metrics.tpot.tv_usec/1000);
     }
-    if (req->metrics.time_last_reponse.tv_sec*1e3 + req->metrics.time_last_reponse.tv_usec/1e3 > 0 && req->metrics.time_received.tv_sec*1e3 + req->metrics.time_received.tv_usec/1e3 > 0 &&
+    if (req->metrics.time_last_reponse.tv_sec*1000 + req->metrics.time_last_reponse.tv_usec/1000 > 0 && req->metrics.time_received.tv_sec*1000 + req->metrics.time_received.tv_usec/1000 > 0 &&
         req->metrics.time_last_reponse.tv_sec >= req->metrics.time_received.tv_sec)
     {
-        ngx_msec_t e2e_ms = (req->metrics.time_last_reponse.tv_sec - req->metrics.time_received.tv_sec)*1e3 + (req->metrics.time_last_reponse.tv_usec - req->metrics.time_received.tv_usec)/1e3;
+        ngx_msec_t e2e_ms = (req->metrics.time_last_reponse.tv_sec - req->metrics.time_received.tv_sec)*1000 + (req->metrics.time_last_reponse.tv_usec - req->metrics.time_received.tv_usec)/1000;
         omni_metrics_record_e2e(omni_get_global_state(), e2e_ms);
     }
     ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
@@ -421,9 +419,7 @@ static ngx_int_t omni_proxy_handler(ngx_http_request_t *r)
 
     struct timeval tv;
     gettimeofday(&tv, NULL);
-
     req->metrics.time_received = tv;
-
 
     ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                     "<<<Action: Time received; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
@@ -564,7 +560,7 @@ static ngx_int_t ngx_http_prefill_post_subrequest(ngx_http_request_t *subr, void
     omni_batch_metrics_t *current_batch = &us->his.his[us->his.head];
     omni_batch_metrics_t *request_batch = current_batch;
     ngx_msec_t response_time = ngx_current_msec;
-    ngx_msec_t schedule_time = req->metrics.time_to_prefill.tv_sec*1e3 + req->metrics.time_to_prefill.tv_usec/1e3;
+    ngx_msec_t schedule_time = req->metrics.time_to_prefill.tv_sec*1000 + req->metrics.time_to_prefill.tv_usec/1000;
     ngx_msec_t delta = (current_batch->last_response_receive_time > 0) ?
                          (response_time - current_batch->last_response_receive_time) :
                          (21); // If first，force delta > 20 to get a new batch
@@ -699,9 +695,10 @@ static ngx_int_t ngx_http_prefill_post_subrequest(ngx_http_request_t *subr, void
         us->num_tokens -= req->metrics.prompt_num_tokens;
 
         omni_phase_transition_all(req, PHASE_PREFILLING, PHASE_DECODE_WAITING_SCHEDULE);
-        req->metrics.time_enter_wait_decode = ngx_current_msec;
         struct timeval tv;
         gettimeofday(&tv, NULL);
+        req->metrics.time_enter_wait_decode = tv;
+
         ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                     "<<<Action: Enter state D waiting; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
     }
@@ -910,7 +907,7 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
 
     // Update request level statistics
 
-    if (req->metrics.time_last_reponse.tv_sec*1e3 + req->metrics.time_last_reponse.tv_usec/1e3)
+    if (req->metrics.time_last_reponse.tv_sec*1000 + req->metrics.time_last_reponse.tv_usec/1000 > 0)
     {
         req->metrics.decoded_tokens++;
         ngx_uint_t decode_idx = req->decode_upstream_endpoint_idx;
@@ -920,28 +917,10 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
         {
             struct timeval tv;
             gettimeofday(&tv,NULL);
-            if(tv.tv_usec>=req->metrics.time_last_reponse.tv_usec)
-            {
-                req->metrics.tpot.tv_sec =
-                ((req->metrics.tpot.tv_sec * (req->metrics.decoded_tokens - 1)) +
-                 tv.tv_sec - req->metrics.time_last_reponse.tv_sec) /
-                req->metrics.decoded_tokens;
-                req->metrics.tpot.tv_usec =
-                ((req->metrics.tpot.tv_usec * (req->metrics.decoded_tokens - 1)) +
-                 tv.tv_usec - req->metrics.time_last_reponse.tv_usec) /
-                req->metrics.decoded_tokens;
-            }
-            else
-            {
-                req->metrics.tpot.tv_sec =
-                ((req->metrics.tpot.tv_sec * (req->metrics.decoded_tokens - 1)) +
-                 (tv.tv_sec - 1) - req->metrics.time_last_reponse.tv_sec) /
-                req->metrics.decoded_tokens;
-                req->metrics.tpot.tv_usec =
-                ((req->metrics.tpot.tv_usec * (req->metrics.decoded_tokens - 1)) +
-                 (tv.tv_usec + 1000000) - req->metrics.time_last_reponse.tv_usec) /
-                req->metrics.decoded_tokens;
-            }
+            int64_t total_usec = (((req->metrics.tpot.tv_sec * 1000000 + req->metrics.tpot.tv_usec) * (req->metrics.decoded_tokens - 1)) + (tv.tv_sec * 1000000 + tv.tv_usec) - (req->metrics.time_last_reponse.tv_sec * 1000000 + req->metrics.time_last_reponse.tv_usec)) /
+            req->metrics.decoded_tokens;
+            req->metrics.tpot.tv_sec = total_usec / 1000000;
+            req->metrics.tpot.tv_usec = total_usec % 1000000;
 
         }
         if (req->metrics.decoded_tokens == 2){
@@ -952,6 +931,7 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
         }else if (req->metrics.decoded_tokens == 3){
             struct timeval tv;
             gettimeofday(&tv, NULL);
+
             ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                         "<<<Action: Proxy got third token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
         }
@@ -969,7 +949,6 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
         gettimeofday(&tv, NULL);
         ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
                     "<<<Action: Proxy got first token; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
-        gettimeofday(&tv,NULL);
         if(tv.tv_usec >= req->metrics.time_received.tv_usec)
         {
             req->metrics.ttft.tv_sec = tv.tv_sec - req->metrics.time_received.tv_sec;
@@ -991,7 +970,7 @@ static void omni_proxy_update_decode_stats(ngx_http_request_t *r, ngx_buf_t *buf
             req->metrics.time_first_token.tv_usec = req->metrics.tpot.tv_usec = tv.tv_usec + 1000000 - req->metrics.time_to_decode.tv_usec;
         }
         req->metrics.decoded_tokens++;
-        omni_metrics_record_ttft(g_state, req->metrics.ttft.tv_sec*1e3 + req->metrics.ttft.tv_usec/1e3);
+        omni_metrics_record_ttft(g_state, req->metrics.ttft.tv_sec*1000 + req->metrics.ttft.tv_usec/1000);
 
         ngx_uint_t decode_idx = req->decode_upstream_endpoint_idx;
         ngx_atomic_fetch_add(&g_state->decode_states[decode_idx].num_tokens, 1);
@@ -2518,6 +2497,23 @@ static ngx_int_t omni_req_uint_var_get(ngx_http_request_t *r,
     return NGX_OK;
 }
 
+//calculate the seconds.usecs between two timeval variables
+static struct timeval calc_time_usec(struct timeval start_time, struct timeval finish_time)
+{
+    struct timeval res;
+    if(finish_time.tv_usec >= start_time.tv_usec)
+    {
+        res.tv_sec = finish_time.tv_sec - start_time.tv_sec;
+        res.tv_usec = finish_time.tv_usec - start_time.tv_usec;
+    }
+    else
+    {
+        res.tv_sec = finish_time.tv_sec - 1 - start_time.tv_sec;
+        res.tv_usec = finish_time.tv_usec + 1000000 - start_time.tv_usec;
+    }
+    return res;
+}
+
 static ngx_int_t omni_req_time_var_get(ngx_http_request_t *r,
     ngx_http_variable_value_t *v, uintptr_t data)
 {
@@ -2533,59 +2529,60 @@ static ngx_int_t omni_req_time_var_get(ngx_http_request_t *r,
         return NGX_ERROR;
     }
 
-    double time;
+    struct timeval time;
     switch (data) {
         case VAR_TIME_RECEIVED:
-            time = ctx->metrics.time_received.tv_sec + (double)ctx->metrics.time_received.tv_usec/1e6;
+            time = ctx->metrics.time_received;
             break;
         case VAR_TIME_CONTENTS_RECEIVED:
-            time = ctx->metrics.time_contents_received.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_contents_received.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_contents_received);
             break;
         case VAR_TIME_TOKENIZED:
-            time = ctx->metrics.time_tokenized.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_tokenized.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_tokenized);
             break;
         case VAR_TIME_APC_UPDATED:
-            time = ctx->metrics.time_apc_updated.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_apc_updated.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_apc_updated);
             break;
         case VAR_TIME_ENTER_WAIT_PREFILL:
-            time = ctx->metrics.time_enter_wait_prefill.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_enter_wait_prefill.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_enter_wait_prefill);
             break;
         case VAR_TIME_PREFILL_SCHEDULED:
-            time = ctx->metrics.time_prefill_scheduled.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_prefill_scheduled.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_prefill_scheduled);
             break;
         case VAR_TIME_TO_PREFILL:
-            time = ctx->metrics.time_to_prefill.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_to_prefill.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_to_prefill);
             break;
         case VAR_TIME_PREFILLED:
-            time = ctx->metrics.time_prefilled.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_prefilled.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_prefilled);
             break;
         case VAR_TIME_ENTER_WAIT_DECODE:
-            time = ctx->metrics.time_enter_wait_decode.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_enter_wait_decode.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_enter_wait_decode);
             break;
         case VAR_TIME_DECODE_SCHEDULED:
-            time = ctx->metrics.time_decode_scheduled.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_decode_scheduled.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_decode_scheduled);
             break;
         case VAR_TIME_TO_DECODE:
-            time = ctx->metrics.time_to_decode.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_to_decode.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_to_decode);
             break;
         case VAR_TIME_LATENCY:
-            time = ctx->metrics.time_last_reponse.tv_sec - ctx->metrics.time_received.tv_sec + (double)(ctx->metrics.time_last_reponse.tv_usec - ctx->metrics.time_received.tv_usec)/1e6;
+            time = calc_time_usec(ctx->metrics.time_received,ctx->metrics.time_last_reponse);
             break;
         case VAR_TIME_FIRST_TOKEN:
-            time = ctx->metrics.time_first_token.tv_sec + (double)ctx->metrics.time_first_token.tv_usec/1e6;
+            time = ctx->metrics.time_first_token;
             break;
         case VAR_TPOT:
-            time = ctx->metrics.tpot.tv_sec + (double)ctx->metrics.tpot.tv_usec/1e6;
+            time = ctx->metrics.tpot;
             break;
         case VAR_TTFT:
-            time = ctx->metrics.ttft.tv_sec + (double)ctx->metrics.ttft.tv_usec/1e6;
+            time = ctx->metrics.ttft;
             break;
         default :
             v->not_found = 1;
             return NGX_ERROR;
     }
 
-    v->len = ngx_sprintf(p, "%ui", time) - p;
+    // v->len = ngx_sprintf(p, "%ui", time) - p;
+    v->len = ngx_sprintf(p, "%d.%06d", time.tv_sec,time.tv_usec) - p;
     v->data = p;
     v->valid = 1;
     v->no_cacheable = 1;
