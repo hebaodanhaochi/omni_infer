@@ -517,7 +517,6 @@ ngx_str_t omni_health_status_export_json(omni_global_state_t *gs, ngx_pool_t *po
     ngx_uint_t num_health_prefill_instance = healthy_prefill_count / gs->prefill_pod_size;
     ngx_uint_t num_health_decode_instance = healthy_decode_count / (DECODE_INSTANCE_GROUP_SIZE * gs->decode_pod_size);
 
-
     ngx_uint_t code;
     ngx_str_t status;
 
