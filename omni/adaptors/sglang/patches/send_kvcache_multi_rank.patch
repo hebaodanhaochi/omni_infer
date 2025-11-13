@@ -1,5 +1,5 @@
 diff --git a/python/sglang/srt/disaggregation/mooncake/conn.py b/python/sglang/srt/disaggregation/mooncake/conn.py
-index 210c998b0..3be9ae6a3 100644
+index 210c998b0..c08805904 100644
 --- a/python/sglang/srt/disaggregation/mooncake/conn.py
 +++ b/python/sglang/srt/disaggregation/mooncake/conn.py
 @@ -10,6 +10,7 @@ import socket
