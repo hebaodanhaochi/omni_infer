@@ -1016,7 +1016,7 @@ class DeepseekMLA(nn.Module):
             q_nope = q_nope.view(bsz, self.num_local_heads, self.kv_lora_rank)
             q_pe = q_pe.view(bsz, self.num_local_heads, -1)
         else:
-            if self.quant_symbol and model_extra_config.operator_opt_config.enable_dsa:
+            if self.quant_symbol and not model_extra_config.operator_opt_config.enable_dsa:
                 hidden_states_quant, pertoken_scale = torch_npu.npu_dynamic_quant(hidden_states)
                 hidden_states_quant = {"x_int8": hidden_states_quant, "pertoken_scale": pertoken_scale}
             else:
