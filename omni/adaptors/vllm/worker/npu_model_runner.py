@@ -589,7 +589,7 @@ class NPUModelRunner(GPUModelRunner):
         total_num_scheduled_tokens = token_each_reqs*num_reqs
         first_kv_group = True
         if len(self.kv_cache_config.kv_cache_groups) > 1:
-            backup_positions = positions
+            backup_positions = positions.clone()
         for kv_cache_group_id, kv_cache_group_spec in enumerate(self.kv_cache_config.kv_cache_groups):
             block_size = kv_cache_group_spec.kv_cache_spec.block_size
             block_table: BlockTable = self.input_batch.block_table[kv_cache_group_id]
