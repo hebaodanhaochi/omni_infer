@@ -121,9 +121,11 @@ class OpenPanguVisionAttention(nn.Module):
         cos: torch.Tensor,
         sin: torch.Tensor,
     ) -> torch.Tensor:
+        x = x.view(-1, x.shape[-1])
         x, bias = self.qkv(x)
         if bias is not None:
             x = x + bias
+        x = x.unsqueeze(1)
         q, k, v = x.chunk(3, dim=2)
         batch_size = q.shape[1]
 
@@ -149,12 +151,11 @@ class OpenPanguVisionAttention(nn.Module):
             num_kv_heads=self.num_attention_heads_per_partition,
             out=attn_out)
 
-        attn_out = rearrange(attn_out, "(b s) h d -> s b (h d)", b=batch_size).contiguous()
-
+        attn_out = rearrange(attn_out, "(b s) h d -> (s b) (h d)", b=batch_size).contiguous()
         output, bias = self.proj(attn_out)
         if bias is not None:
             output = output + bias
-        return output
+        return output.unsqueeze(1)
 
 
 class OpenPanguVisionMLP(nn.Module):
@@ -194,6 +195,7 @@ class OpenPanguVisionMLP(nn.Module):
         self.act_fn = act_fn
 
     def forward(self, x: torch.Tensor):
+        x = x.view(-1, x.shape[-1])
         if self.hidden_act == "silu":
             x, _ = self.gate_up_proj(x)
             x = torch_npu.npu_swiglu(x)
@@ -201,7 +203,7 @@ class OpenPanguVisionMLP(nn.Module):
             x, _ = self.up_proj(x)
             x = self.act_fn(x)
         x, _ = self.down_proj(x)
-        return x
+        return x.unsqueeze(1)
 
 
 class OpenPanguVisionBlock(nn.Module):
@@ -314,8 +316,8 @@ class OpenPanguVisionPatchMerger(nn.Module):
         self.merge_parallel = merge_parallel
         self.hidden_size = context_dim * (spatial_merge_size**2)
         self.ln_q = norm_layer(context_dim)
-        self.mlp = nn.Sequential(
-            ColumnParallelFlashCommLinear(self.hidden_size,
+        self.mlp = nn.ModuleList(
+            [ColumnParallelFlashCommLinear(self.hidden_size,
                                         self.hidden_size,
                                         tp_size=tp_size,
                                         tp_rank=tp_rank,
@@ -328,9 +330,8 @@ class OpenPanguVisionPatchMerger(nn.Module):
                             tp_size=tp_size,
                             tp_rank=tp_rank,
                             bias=True,
-                            skip_bias_add=True,
                             quant_config=quant_config,
-                            prefix=f"{prefix}.mlp.2"),
+                            prefix=f"{prefix}.mlp.2")]
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -341,10 +342,10 @@ class OpenPanguVisionPatchMerger(nn.Module):
         x, _ = mlp_fc1(x)
         x = mlp_act(x)
         if self.merge_parallel:
-            out, out_bias = mlp_fc2(x, reduce_type=None)
+            out, _ = mlp_fc2(x, reduce_type=None)
         else:
-            out, out_bias = mlp_fc2(x)
-        return out + out_bias
+            out, _ = mlp_fc2(x)
+        return out
 
 
 class OpenPanguVisionTransformer(nn.Module):
@@ -411,6 +412,8 @@ class OpenPanguVisionTransformer(nn.Module):
             merge_parallel = False
             if self.world_size % self.num_merger == 0:
                 merge_parallel = True
+                self.tp_size = self.world_size // self.num_merger
+                self.tp_rank = self.rank % self.tp_size
             self.local_merger = None
             
             self.take_indices = self.select_index
@@ -433,8 +436,6 @@ class OpenPanguVisionTransformer(nn.Module):
                 ]
             )
             if merge_parallel:
-                self.tp_size = self.world_size // self.num_merger
-                self.tp_rank = self.rank % self.tp_size
                 self.merger_idx = self.rank // self.tp_size
                 self.local_merger = self.merger[self.merger_idx]
     @property
@@ -443,7 +444,7 @@ class OpenPanguVisionTransformer(nn.Module):
 
     @property
     def device(self) -> torch.device:
-        return self.patch_embed.proj.weight.devic
+        return self.patch_embed.proj.weight.device
 
     def cal_cos_sin(self, rotary_pos_emb):
         cos = rotary_pos_emb.cos()

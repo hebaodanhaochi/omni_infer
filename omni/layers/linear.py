@@ -918,14 +918,9 @@ class UnquantizedFlashCommLinearMethod(FlashCommLinearMethodBase):
 
         if bias is not None:
             if x.ndim == 3:
-                #only for mm_input
-                output_shape = [*x.shape[:-1], layer.weight.shape[1]]
-                x =x.view(-1, x.shape[-1])
-                output = torch.addmm(bias, x, layer.weight)
-                return output.view(*output_shape)
-            else:
+                return torch.matmul(x, layer.weight) + bias
             # return F.linear(x, layer.weight, bias)
-                return torch.addmm(bias, x, layer.weight)
+            return torch.addmm(bias, x, layer.weight)
         else:
             return torch.matmul(x, layer.weight)
 
