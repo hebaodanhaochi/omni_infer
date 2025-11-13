@@ -117,7 +117,7 @@ index b7a30301f..7eba576c5 100644
 +        parser.add_argument(
 +            "--disable-mooncake-mla-multi-rank",
 +            action="store_true",
-+            help="Disable mooncake multi-rank kv_cache sending for mla. ",
++            help="Disable mooncake multi-rank kv_cache sending for mla.",
 +        )
 +        parser.add_argument(
 +            "--mooncake-session-failures-threshold",
