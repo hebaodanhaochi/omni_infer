@@ -510,7 +510,7 @@ def patch_create_chat_completion_api():
             return response
         elif isinstance(generator, ChatCompletionResponse):
             response = JSONResponse(content=generator.model_dump())
-            trace_headers = generator.kv_transfer_params.get("trace_headers", {})
+            trace_headers = (generator.kv_transfer_params or {}).get("trace_headers", {})
             if trace_headers:
                 response.headers["X-Request-Id"] = generator.id
                 response.headers["Traceparent"] = trace_headers.get("traceparent")
