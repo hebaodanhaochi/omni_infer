@@ -125,10 +125,13 @@ class NPUModelRunner(GPUModelRunner):
             self.use_rejection_sampler = vllm_config.additional_config.get("use_rejection_sampler", False)
             self.use_penalty = vllm_config.additional_config.get("use_penalty", False)
             self.topk = vllm_config.additional_config.get("rejection_sampler_topk", -1)
+            self.total_step = vllm_config.additional_config.get("multi_step", 1)
         else:
             self.use_rejection_sampler = False
             self.use_penalty = False
             self.topk = -1
+            self.total_step = 1
+        self.curr_step = 0
         num_tokens_per_reqs_decode = 1 if not self.use_spec_decode else (1 + self.speculative_config.num_speculative_tokens)
         self.num_tokens_per_reqs_decode = num_tokens_per_reqs_decode
         self.decode_max_num_tokens = self.max_num_reqs * self.num_tokens_per_reqs_decode
@@ -210,8 +213,6 @@ class NPUModelRunner(GPUModelRunner):
         self.drafter_mark_static = False
         self.dummy_drafter_mark_static = False
 
-        self.total_step = 1
-        self.curr_step = 0
         self.arange_npu = torch.arange(max(self.max_num_reqs + 1, self.max_model_len, self.max_num_tokens),
                                        dtype=torch.int64,
                                        device=self.device)
@@ -1149,7 +1150,7 @@ class NPUModelRunner(GPUModelRunner):
         }
         with set_forward_context(attn_metadata, self.vllm_config):
             use_compile = self.enable_torchair_graph_mode
-            for _ in range(4):
+            for _ in range(self.total_step):
                 if use_compile:
                     logger.debug("Start running dummy compiled model.")
                     if not self.dummy_model_mark_static:
