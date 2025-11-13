@@ -143,8 +143,9 @@ date -u +"%Y-%m-%d %H:%M:%S.%6N"
 
 通过`log_to_jaeger.py`脚本，把vLLM和Omni Proxy的trace打点log转化为Jaeger可识别的trace数据（JSON格式）。（`注意必须确保服务器集群时钟同步后，再去打点生成日志。`）
 #### 开启trace打点
-开启vllm trace打点：在``pd_run.sh``里导入以下变量路径，打点log路径在``TRACE_OUTPUT_DIRECTORY``
+开启vllm trace打点：在``pd_run.sh``里导入以下变量路径，打点log路径在``TRACE_OUTPUT_DIRECTORY``，并关闭overwrite request IDs
 ```bash
+export ENABLE_OVERWRITE_REQ_IDS = 0
 export PROFILING_NAMELIST = {project_root}/omni_infer/omni/tools/profiler/assets/omnilogger_namelist
 export TRACE_OUTPUT_DIRECTORY=/your/custom/path
 ```
@@ -215,8 +216,9 @@ python log_to_jaeger.py /path/to/log_dir trace.json --skip-req_num num --filter-
 - **缺点**：不能实时监控，流程相对繁琐，不适合生产环境的实时观测。
 
 ## 3 方案二：Jaeger自动抓取trace(目前支持v1/chat/completions)
-开启vllm trace打点：在``pd_run.sh``里导入以下变量路径（这里的``localhost``指的是拉起Jaeger和OTel Collector容器的服务器IP）：
+开启vllm trace打点：在``pd_run.sh``里导入以下变量路径（这里的``localhost``指的是拉起Jaeger和OTel Collector容器的服务器IP），并关闭overwrite request IDs：
 ```bash
+export ENABLE_OVERWRITE_REQ_IDS = 0
 export PROFILING_NAMELIST = {project_root}/omni_infer/omni/tools/profiler/assets/omnilogger_namelist
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost/v1/traces
 ```

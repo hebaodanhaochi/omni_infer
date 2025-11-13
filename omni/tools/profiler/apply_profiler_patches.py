@@ -227,7 +227,9 @@ def monkey_patch_async_generator_io_logger():
                     create_span(start_time_ns=0, end_time=timestamp, action_name="Finish decode pickle and start response", request_id=request_id, ip_str=ip_str, ctx_flag=True, trace_headers=None,)
 
                     ttft_trace_header = {"traceparent": ttft_trace_id.get()}
-                    start_time = int(ttft_start_time.get())
+                    # start_time = int(ttft_start_time.get())
+                    ttft_val = ttft_start_time.get()
+                    start_time = int(ttft_val) if ttft_val is not None else 0
                     end_time = ttft_end_time.get()
                     if ttft_trace_header != "None" and start_time != 0:
                         ctx = create_span(start_time_ns=start_time, end_time=timestamp, action_name="Vllm tracing", request_id=request_id, ip_str=ip_str, ctx_flag=False, trace_headers=ttft_trace_header,)
