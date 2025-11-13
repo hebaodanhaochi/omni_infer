@@ -197,7 +197,7 @@ def monkey_patch_async_generator_io_logger():
                 pass
             elif yield_count == 2:
                 # Second chat_completion_stream_generator yield.
-                headers = self.headers_map[request_id] or {}
+                headers = self.headers_map.get(request_id) or {}
                 if headers.get('traceparent'):
                     logger.info(f"<<< output_trace_headers, req_id:{request_id}, trace_headers:{headers}")
                     timestamp = time.time_ns()
