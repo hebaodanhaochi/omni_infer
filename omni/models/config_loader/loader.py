@@ -206,7 +206,7 @@ def parse_hf_config(hf_config):
     else:
         model_name = matches[0]
 
-    if hasattr(hf_config, "quantization_config") and hf_config.quantization_config['format'].strip() == 'int-quantized':
+    if hasattr(hf_config, "quantization_config") and hasattr(hf_config.quantization_config, "format") and hf_config.quantization_config['format'].strip() == 'int-quantized':
         weights_type = hf_config.quantization_config["config_groups"]["group_0"]["weights"]["num_bits"]
         input_activations_type = hf_config.quantization_config["config_groups"]["group_0"]["input_activations"]["num_bits"]
         kv_cache_scheme_type = hf_config.quantization_config["kv_cache_scheme"]
