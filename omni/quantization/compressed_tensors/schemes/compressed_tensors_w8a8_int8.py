@@ -64,7 +64,7 @@ class AscendCompressedTensorsW8A8Int8LinearMethod(CompressedTensorsScheme):
         layer.register_parameter("weight_scale", weight_scale)
         set_weight_attrs(weight_scale, {"is_2_dims": True})
         layer.register_parameter("weight_offset", weight_offset)
-        set_weight_attrs(weight_offset, {"is_2_dims": True})
+        set_weight_attrs(weight_scale, {"is_2_dims": True})
         self.params_dtype = params_dtype
         layer.orig_dtype = self.params_dtype
 
@@ -115,21 +115,9 @@ class AscendCompressedTensorsW8A8Int8LinearMethod(CompressedTensorsScheme):
                                                 bias=None, output_dtype=torch.int32),
                     pertoken_scale)
         else:
-            if x_int8.ndim == 3:
-                #for mm_vit_input  
-                output_shape = [*x_int8.shape[:-1], layer.weight.shape[1]]
-                x_int8 = x_int8.view(-1, x_int8.shape[-1])
-                pertoken_scale = pertoken_scale.view(x_int8.shape[-1])
-                out = torch_npu.npu_quant_matmul(x_int8, layer.weight, layer.weight_scale,
+            out = torch_npu.npu_quant_matmul(x_int8, layer.weight, layer.weight_scale,
                                     offset=None,
                                     pertoken_scale=pertoken_scale,
                                     bias=bias,
                                     output_dtype=self.params_dtype)
-                return out.view(*output_shape)
-            else:
-                out = torch_npu.npu_quant_matmul(x_int8, layer.weight, layer.weight_scale,
-                                        offset=None,
-                                        pertoken_scale=pertoken_scale,
-                                        bias=bias,
-                                        output_dtype=self.params_dtype)
         return out
