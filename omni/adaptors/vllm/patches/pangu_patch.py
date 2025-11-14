@@ -11,7 +11,7 @@ def patch_pangu():
         if not hasattr(self.hf_text_config, "model_type"):
             return False
         elif self.hf_text_config.model_type in \
-            ('deepseek_v2', 'deepseek_v3', 'deepseek_v32', 'deepseek_mtp', 'pangu_ultra_moe', 'longcat_flash', 'kimi_k2', 'qwen3_mtp'):
+            ('deepseek_v2', 'deepseek_v3', 'deepseek_v32', 'deepseek_mtp', 'pangu_ultra_moe', 'longcat_flash', 'kimi_k2'):
             return kv_lora_dim is not None
         elif self.hf_text_config.model_type == 'eagle':
             # if the model is an EAGLE module, check for the
@@ -212,7 +212,7 @@ def patch_pangu():
                       "deepseek_mtp"):
                     self.method = "deepseek_mtp"
                     if self.num_speculative_tokens > 1:
-                        logger.warning(
+                        print(
                                 "All Deepseek MTP models only have " \
                                 "one layer. Might need some code changes " \
                                 "to support multiple layers."
@@ -221,7 +221,7 @@ def patch_pangu():
                       "qwen3_mtp"):
                     self.method = "qwen3_mtp"
                     if self.num_speculative_tokens > 1:
-                        logger.warning(
+                        print(
                                 "All Qwen3 MTP models only have " \
                                 "one layer. Might need some code changes " \
                                 "to support multiple layers."
@@ -230,7 +230,7 @@ def patch_pangu():
                       "pangu_ultra_moe_mtp"):
                     self.method = "pangu_ultra_moe_mtp"
                     if self.num_speculative_tokens > 1:
-                        logger.warning(
+                        print(
                                 "All Pangu Ultra MoE MTP models only have " \
                                 "one layer. Might need some code changes " \
                                 "to support multiple layers."
