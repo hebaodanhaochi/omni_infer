@@ -535,7 +535,7 @@ class AscendAttentionBackendImpl(AttentionImpl):
 
         if not (layer._k_scale_float == 1.0 and layer._v_scale_float == 1.0):
             raise RuntimeError("layer._k_scale_float and layer._v_scale_float must both be 1.0")
-        if model_extra_config.fa_quant:
+        if model_extra_config.operator_opt_config.fa_quant:
             k_scale = layer.k_scale
             v_scale = layer.v_scale
         attn_type = self.attn_type
@@ -576,7 +576,21 @@ class AscendAttentionBackendImpl(AttentionImpl):
                     attn_metadata.slot_mapping
                 )         
 
-        if self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly:
+        if attn_metadata.attn_state == AscendAttentionState.PrefillNoCache and model_extra_config.operator_opt_config.fa_quant:
+            attn_output = torch_npu.npu_fused_infer_attention_score_v2(
+                    query.unsqueeze(0),
+                    key.unsqueeze(0),
+                    value.unsqueeze(0),
+                    num_query_heads=self.num_heads,
+                    num_key_value_heads=self.num_kv_heads,
+                    input_layout="BSND",
+                    softmax_scale=self.scale,
+                    sparse_mode=3,
+                    actual_seq_qlen=attn_metadata.query_lens.cumsum(dim=0),
+                    actual_seq_kvlen=attn_metadata.seq_lens,
+                    atten_mask=AscendAttentionBackendImpl.SHARE_MASK_TRIL_SPARSE,
+                )[0].view(-1, self.num_heads, self.head_size)
+        elif self.enable_graph_mode and attn_metadata.attn_state == AscendAttentionState.DecodeOnly:
             attn_output = tng.ops.npu_fused_infer_attention_score_v2(
                 torch.transpose(query.view(num_batch, -1, self.num_heads, self.head_size), 1, 2),
                 kv_cache[0].view(-1, self.num_kv_heads, self.head_size // NZ_DIM, block_size, NZ_DIM),
@@ -585,14 +599,14 @@ class AscendAttentionBackendImpl(AttentionImpl):
                 num_key_value_heads=self.num_kv_heads,
                 input_layout="BNSD",
                 softmax_scale=self.scale,
-                key_antiquant_scale = k_scale.view(1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
-                value_antiquant_scale = v_scale.view(1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
-                key_antiquant_mode=0,
-                value_antiquant_mode=0,
+                dequant_scale_key = k_scale.view(self.num_kv_heads, 1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
+                dequant_scale_value = v_scale.view(self.num_kv_heads, 1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
+                key_quant_mode=0,
+                value_quant_mode=0,
                 block_table=attn_metadata.block_tables,
                 block_size=block_size,
-                sparse_mode=3,
-                atten_mask=AscendAttentionBackendImpl.SHARE_MASK_TRIL_SPARSE,
+                sparse_mode=0 if model_extra_config.operator_opt_config.fa_quant else 3,
+                atten_mask=None if model_extra_config.operator_opt_config.fa_quant else AscendAttentionBackendImpl.SHARE_MASK_TRIL_SPARSE,
                 actual_seq_kvlen=attn_metadata.seq_lens,
                 inner_precise=1
             )[0]
@@ -605,10 +619,6 @@ class AscendAttentionBackendImpl(AttentionImpl):
                 num_key_value_heads=self.num_kv_heads,
                 input_layout="TND",
                 softmax_scale=self.scale,
-                key_antiquant_scale = k_scale.view(1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
-                value_antiquant_scale = v_scale.view(1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
-                key_antiquant_mode=0,
-                value_antiquant_mode=0,
                 block_table=attn_metadata.block_tables,
                 block_size=block_size,
                 sparse_mode=3,
@@ -625,10 +635,6 @@ class AscendAttentionBackendImpl(AttentionImpl):
                 num_key_value_heads=self.num_kv_heads,
                 input_layout="TND",
                 softmax_scale=self.scale,
-                key_antiquant_scale = k_scale.view(1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
-                value_antiquant_scale = v_scale.view(1, -1) if model_extra_config.operator_opt_config.fa_quant else None,
-                key_antiquant_mode=0,
-                value_antiquant_mode=0,
                 block_table=attn_metadata.block_tables,
                 block_size=block_size,
                 sparse_mode=3,
