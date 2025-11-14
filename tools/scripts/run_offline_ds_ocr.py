@@ -2,7 +2,7 @@ import os
 from PIL import Image
 from vllm import LLM, SamplingParams
 
-from omni.models.deepseek.deepseek_ocr_utils.deepseek_ocr_processors import DeepseekOCRProcessor
+from omni.models.deepseek.deepseek_ocr_utils.deepseek_ocr_processor import DeepseekOCRProcessor
 
 
 os.environ.update({
@@ -48,7 +48,7 @@ llm = LLM(
 
 sampling_params = SamplingParams(
     max_tokens=8192,
-    temperature=0.0
+    temperature=0.0,
     skip_special_tokens=False,
 )
 

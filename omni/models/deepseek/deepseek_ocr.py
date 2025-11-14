@@ -50,7 +50,7 @@ from vllm.sequence import IntermediateTensors
 from vllm.transformers_utils.configs.deepseek_vl2 import DeepseekVLV2Config
 from vllm.transformers_utils.tokenizer import cached_tokenizer_from_config
 
-from .deepseek_ocr_utils.deepseek_ocr_processors import (
+from .deepseek_ocr_utils.deepseek_ocr_processor import (
     BASE_SIZE,
     CROP_MODE,
     IMAGE_SIZE,
