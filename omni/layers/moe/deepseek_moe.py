@@ -310,6 +310,10 @@ class DeepseekMoE(nn.Module):
                     if self.ep_size > 64:
                         self.w2_prefetch_size = model_extra_config.operator_opt_config.expert_down_prefetch * 1024 * 1024
 
+            if self.shared_experts is not None and self.redundancy_shared_expert_num > 0:
+                self.w13_prefetch_size = model_extra_config.operator_opt_config.expert_gate_up_prefetch * 1024 * 1024
+                self.w2_prefetch_size = model_extra_config.operator_opt_config.expert_down_prefetch * 1024 * 1024
+
             self.tuning_config = None
             if not model_extra_config.operator_opt_config.gmm_nz:
                 self.tuning_config = model_extra_config.task_config.decode_gear_list[:1]
@@ -716,6 +720,14 @@ class DeepseekMoE(nn.Module):
         # Here, we do a 2D to 3D conversion, and then convert back to 2D to trigger the fusion rule, fusing add rms and cast into AddRmsNormCast.
         hidden_states_3d = hidden_states.unsqueeze(1)
         hidden_states = hidden_states_3d.squeeze(1)
+
+        # expert weight prefetch
+        if model_extra_config.operator_opt_config.use_prefetch and self.w13_prefetch_size > 0:
+            w13_weight = self.experts.w13_weight if self.experts is not None else self.shared_experts.gate_up_proj.weight
+            torch_npu.npu_prefetch(w13_weight, router_logits, self.w13_prefetch_size)
+        if model_extra_config.operator_opt_config.use_prefetch and self.w2_prefetch_size > 0:
+            w2_weight = self.experts.w2_weight if self.experts is not None else self.shared_experts.down_proj.weight
+            torch_npu.npu_prefetch(w2_weight, router_logits, self.w2_prefetch_size)
 
         topk_weights, topk_ids, _ = FusedMoE.select_experts(hidden_states, router_logits,
                                                             self.top_k, self.use_grouped_topk,
