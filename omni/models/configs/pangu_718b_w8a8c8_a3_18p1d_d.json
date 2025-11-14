@@ -23,6 +23,6 @@
         "use_prefetch": true,
         "expert_gate_up_prefetch": 80,
         "expert_down_prefetch": 40,
-        "attn_prefetch": 0
+        "attn_prefetch": 40
     }
 }
