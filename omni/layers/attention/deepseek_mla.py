@@ -388,6 +388,10 @@ class DeepseekMLA(nn.Module):
                                                              quant_config=quant_config,
                                                              prefix=f"{prefix}.o_proj")
 
+        self.kv_a_proj_event = torch_npu.npu.Event()
+        self.q_norm_event = torch_npu.npu.Event()
+        self.kv_all_gather_event = torch_npu.npu.Event()
+        
         if rope_scaling:
             rope_scaling["rope_type"] = 'deepseek_yarn'
 
@@ -563,9 +567,10 @@ class DeepseekMLA(nn.Module):
         hidden_states: torch.Tensor,
         kv_cache: Optional[torch.Tensor],
         attn_metadata: AttentionMetadata,
+        stream2: torch.npu.Stream,
         comm_group: Optional[GroupCoordinator] = None,
     ) -> torch.Tensor:
-        if not self.is_init:
+        if not self.is_init and self.enable_graph_mode:
             self.W_UK = torch.nn.Parameter(self.W_UK.contiguous(), requires_grad=False)
             self.W_UV = torch.nn.Parameter(self.W_UV.contiguous(), requires_grad=False)
             self.is_init = True
@@ -579,7 +584,7 @@ class DeepseekMLA(nn.Module):
                 if model_extra_config.operator_opt_config.enable_dsa:
                     output = self._forward_prefill_absorb(positions, hidden_states, kv_cache, attn_metadata, comm_group=comm_group)
                 else:
-                    output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, comm_group=comm_group)
+                    output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, stream2, comm_group=comm_group)
         else:
             output = self._forward_decode(positions, hidden_states, kv_cache, attn_metadata)
         if model_extra_config.operator_opt_config.use_mlaprolog and not self.is_mla_prolog_init:
@@ -715,6 +720,7 @@ class DeepseekMLA(nn.Module):
         hidden_states: torch.Tensor,
         kv_cache: Optional[torch.Tensor],
         attn_metadata: AttentionMetadata,
+        stream2: torch.npu.Stream,
         comm_group: Optional[GroupCoordinator] = None,
     ) -> torch.Tensor:
         main_stream = current_stream()
@@ -730,12 +736,16 @@ class DeepseekMLA(nn.Module):
                 q = self.q_a_layernorm(q)
                 q = self.q_b_proj(q)[0].view(-1, self.num_local_heads, self.qk_head_dim)
             else:
-                q = self.q_a_proj(hidden_states)[0]
                 latent_cache = self.kv_a_proj_with_mqa(hidden_states)[0]
-                # q = tensor_model_parallel_all_gather(q, dim=0)
+                self.kv_a_proj_event.record()
+                with torch.npu.stream(stream2):
+                    self.kv_a_proj_event.wait()
+                    q = self.q_a_proj(hidden_states)[0]
+                    q = self.q_a_layernorm(q)
+                    self.q_norm_event.record()
                 latent_cache = mla_tensor_model_parallel_all_gather(latent_cache, dim=0, comm_group=comm_group)
-
-                q = self.q_a_layernorm(q)
+                self.kv_all_gather_event.record()
+                self.q_a_layernorm.wait()
                 if self.quant_symbol:
                     q_quant, q_scale = torch_npu.npu_dynamic_quant(q)
                     # Quantizing before all_gather can reduce communication overhead.
@@ -763,52 +773,54 @@ class DeepseekMLA(nn.Module):
         q[..., self.qk_nope_head_dim:] = q_pe
         if isinstance(kv_cache, Dict):
             kv_cache = kv_cache.get("kv_cache")
-        if kv_cache is not None and isinstance(kv_cache, Tuple) and kv_cache[0].numel() > 0:
-            # k_pe:BNS,64 kv_a:BNS, 512, kv_states:bnsd, cos,sin:bnsd,kv cache:bsnd
-            _, _, k_pe, kv_a = torch_npu.npu_kv_rmsnorm_rope_cache(
-                latent_cache.view(-1, 1, 1, 576), # bnsd
-                self.kv_a_layernorm.weight,
-                cos.view(-1, 1, 1, self.qk_rope_head_dim),
-                sin.view(-1, 1, 1, self.qk_rope_head_dim),
-                attn_metadata.slot_mapping,
-                kv_cache[1],
-                kv_cache[0],
-                k_rope_scale=None,
-                c_kv_scale=self.kv_scale_reci_tile,
-                k_rope_offset=None, c_kv_offset=None,
-                epsilon=self.kv_a_layernorm.variance_epsilon,
-                cache_mode="PA_NZ",
-                is_output_kv=True) # adapter NZ
+        with torch.npu.stream(stream2):
+            self.kv_all_gather_event.wait()
+            if kv_cache is not None and isinstance(kv_cache, Tuple) and kv_cache[0].numel() > 0:
+                # k_pe:BNS,64 kv_a:BNS, 512, kv_states:bnsd, cos,sin:bnsd,kv cache:bsnd
+                _, _, k_pe, kv_a = torch_npu.npu_kv_rmsnorm_rope_cache(
+                    latent_cache.view(-1, 1, 1, 576), # bnsd
+                    self.kv_a_layernorm.weight,
+                    cos.view(-1, 1, 1, self.qk_rope_head_dim),
+                    sin.view(-1, 1, 1, self.qk_rope_head_dim),
+                    attn_metadata.slot_mapping,
+                    kv_cache[1],
+                    kv_cache[0],
+                    k_rope_scale=None,
+                    c_kv_scale=self.kv_scale_reci_tile,
+                    k_rope_offset=None, c_kv_offset=None,
+                    epsilon=self.kv_a_layernorm.variance_epsilon,
+                    cache_mode="PA_NZ",
+                    is_output_kv=True) # adapter NZ
 
-            if model_extra_config.operator_opt_config.c8_calib_path is not None and get_world_group().rank_in_group == 0:
-                layer_idx = int(self.prefix.split(sep='.')[-2])
-                timestamp = time.strftime("%Y%m%d-%H%M%S")
-                filename = f"{timestamp}_{layer_idx}.pth"
-                save_path = os.path.join(model_extra_config.operator_opt_config.c8_calib_path, filename)
-                torch.save(kv_a.detach().to("cpu").contiguous(), save_path)
-        else:
-            latent_cache = latent_cache.view(-1, latent_cache.size(-1))
-            # adapt end
-            kv_a, _ = torch.split(latent_cache, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
-            latent_cache = latent_cache.unsqueeze(1)
-            kv_a = self.kv_a_layernorm(kv_a)
-            k_pe = latent_cache[:, :, self.kv_lora_rank:]
-            k_pe = k_pe.unsqueeze(2)
-            k_pe = torch_npu.npu_interleave_rope(k_pe, cos, sin)
-            k_pe = k_pe.squeeze(2)
+                if model_extra_config.operator_opt_config.c8_calib_path is not None and get_world_group().rank_in_group == 0:
+                    layer_idx = int(self.prefix.split(sep='.')[-2])
+                    timestamp = time.strftime("%Y%m%d-%H%M%S")
+                    filename = f"{timestamp}_{layer_idx}.pth"
+                    save_path = os.path.join(model_extra_config.operator_opt_config.c8_calib_path, filename)
+                    torch.save(kv_a.detach().to("cpu").contiguous(), save_path)
+            else:
+                latent_cache = latent_cache.view(-1, latent_cache.size(-1))
+                # adapt end
+                kv_a, _ = torch.split(latent_cache, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
+                latent_cache = latent_cache.unsqueeze(1)
+                kv_a = self.kv_a_layernorm(kv_a)
+                k_pe = latent_cache[:, :, self.kv_lora_rank:]
+                k_pe = k_pe.unsqueeze(2)
+                k_pe = torch_npu.npu_interleave_rope(k_pe, cos, sin)
+                k_pe = k_pe.squeeze(2)
 
-            # for omni_cache
-            if attn_metadata is not None:
-                assert len(kv_a.shape) == 2 and kv_a.shape[1] == 512, f"{kv_a.shape=}"
-                assert k_pe.shape == (kv_a.shape[0], 1, 64), f"{k_pe.shape=}"
+                # for omni_cache
+                if attn_metadata is not None:
+                    assert len(kv_a.shape) == 2 and kv_a.shape[1] == 512, f"{kv_a.shape=}"
+                    assert k_pe.shape == (kv_a.shape[0], 1, 64), f"{k_pe.shape=}"
 
-                if model_extra_config.operator_opt_config.use_omni_cache and \
-                    attn_metadata.prefill.prefix_meta is not None:
-                    prefix_buffer = attn_metadata.omni_cache.prefix_buffer_npu
-                    dst_slots = attn_metadata.prefill.prefix_meta.query_slots
-                    num_actual_tokens = attn_metadata.prefill.prefix_meta.num_actual_tokens
-                    prefix_buffer[dst_slots, :, :512] = kv_a.unsqueeze(1)[:num_actual_tokens]
-                    prefix_buffer[dst_slots, :, 512:] = k_pe[:num_actual_tokens]
+                    if model_extra_config.operator_opt_config.use_omni_cache and \
+                        attn_metadata.prefill.prefix_meta is not None:
+                        prefix_buffer = attn_metadata.omni_cache.prefix_buffer_npu
+                        dst_slots = attn_metadata.prefill.prefix_meta.query_slots
+                        num_actual_tokens = attn_metadata.prefill.prefix_meta.num_actual_tokens
+                        prefix_buffer[dst_slots, :, :512] = kv_a.unsqueeze(1)[:num_actual_tokens]
+                        prefix_buffer[dst_slots, :, 512:] = k_pe[:num_actual_tokens]
 
         is_attn_output_reshape = model_extra_config.operator_opt_config.prefill_enable_mla_alltoall and attn_metadata is None
         o_proj_tp_size = get_o_proj_dp_group().world_size \
@@ -830,14 +842,15 @@ class DeepseekMLA(nn.Module):
             ):
                 if prefill_metadata.kv_index_list and kv_cache is not None and isinstance(kv_cache, Tuple) and\
                         kv_cache[0].numel() > 0 and not self.fa_quant:
-                    # adapt nz
-                    block_num, block_size, head_size, _ = kv_cache[0].shape
-                    kv_cache_a = (kv_cache[0]
-                                .view(block_num, 1, self.kv_lora_rank // KVCACHE_NZ_DIM, block_size, KVCACHE_NZ_DIM))
-                    kv_cache_pe = (kv_cache[1]
-                                .view(block_num, 1, self.qk_rope_head_dim // KVCACHE_NZ_DIM, block_size, KVCACHE_NZ_DIM))
-                    kv_cache_a = kv_cache_a.transpose(1, 3)
-                    kv_cache_pe = kv_cache_pe.transpose(1, 3)
+                    with torch.npu.stream(stream2):
+                        # adapt nz
+                        block_num, block_size, head_size, _ = kv_cache[0].shape
+                        kv_cache_a = (kv_cache[0]
+                                    .view(block_num, 1, self.kv_lora_rank // KVCACHE_NZ_DIM, block_size, KVCACHE_NZ_DIM))
+                        kv_cache_pe = (kv_cache[1]
+                                    .view(block_num, 1, self.qk_rope_head_dim // KVCACHE_NZ_DIM, block_size, KVCACHE_NZ_DIM))
+                        kv_cache_a = kv_cache_a.transpose(1, 3)
+                        kv_cache_pe = kv_cache_pe.transpose(1, 3)
                     # adapt end
                     kv_a = kv_cache_a.reshape(-1, kv_cache[0].shape[-1]) \
                         .index_select(0, prefill_metadata.kv_index_list[iter]).contiguous()
@@ -903,7 +916,7 @@ class DeepseekMLA(nn.Module):
         # if only set prefill_enable_mla_alltoall means prefill o_proj tp to dp
         # if also set o_proj_tp_size means prefill o_proj tp to dp + tp
         if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
-            if attn_metadata is not None:
+            if attn_metadata is not None and get_tensor_model_parallel_world_size() != model_extra_config.parall_config.o_proj_tp_size:
                 if model_extra_config.parall_config.o_proj_tp_size > 1:
                     attn_output = attn_output.view(get_o_proj_dp_group().world_size, -1, self.num_local_heads, self.v_head_dim)
                 attn_output = attn_output.reshape(-1)

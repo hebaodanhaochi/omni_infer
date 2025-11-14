@@ -18,6 +18,7 @@ import copy
 import itertools
 from typing import Iterable, List, Optional, Set, Tuple, Union
 import torch
+import torch_npu
 from torch import nn
 from transformers import PretrainedConfig
 import torch.distributed as dist
@@ -208,6 +209,7 @@ class PanguUltraMoEDecoderLayer(nn.Module):
             kv_cache: torch.Tensor,
             attn_metadata: AttentionMetadata,
             residual: Optional[torch.Tensor],
+            stream2: torch.npu.Stream,
             layer_id: Optional[int] = None,
             next_attention_weights: Optional[dict] = None,
             next_input_layernorm: Optional[nn.Module] = None
@@ -234,7 +236,10 @@ class PanguUltraMoEDecoderLayer(nn.Module):
                 hidden_states=hidden_states,
                 kv_cache=kv_cache,
                 attn_metadata=attn_metadata,
+                stream2=stream2
             )
+            if attn_metadata is not None:
+                torch_npu.npu.empty_cache()
 
         if enable_superkernel:
             with tng.scope.super_kernel(self.self_attn.prefix, 'stream-fusion=1'):
@@ -407,6 +412,8 @@ class PanguUltraMoEModel(nn.Module):
             self.stream1_attn_group = get_stream1_attn_group()
             self.stream1_mlp_group = get_stream1_mlp_group()
             self.stream1_moe_group = get_stream1_moe_group()
+        
+        self.stream2 = torch.npu.Stream()
 
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.embed_tokens(input_ids, reduce=1)
@@ -472,6 +479,7 @@ class PanguUltraMoEModel(nn.Module):
                                             kv_caches[i - self.start_layer] if kv_caches is not None else None,
                                             attn_metadata,
                                             residual,
+                                            self.stream2,
                                             layer_id,
                                             next_attention_weights,
                                             next_input_layernorm)
