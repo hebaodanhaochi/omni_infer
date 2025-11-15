@@ -158,4 +158,4 @@ private:
     zmq::socket_t socket;
     int zmq_fd;
     asio::posix::stream_descriptor zmq_read_event;
-};
+};

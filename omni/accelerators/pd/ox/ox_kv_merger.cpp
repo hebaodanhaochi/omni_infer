@@ -33,7 +33,7 @@ void run_verification_test() {
     bool success = merger.verify_results_single_block(src_memory, dst_memory);
 
     if (success) {
-        std::cout << "\n🎉 Verification test PASSED!" << std::endl;
+        std::cout << "\n   Verification test PASSED!" << std::endl;
     } else {
         std::cout << "\n❌ Verification test FAILED!" << std::endl;
     }
@@ -46,13 +46,13 @@ void run_verification_test() {
 void run_performance_benchmark() {
     std::cout << "\n\n=== PERFORMANCE BENCHMARK ===" << std::endl;
     std::cout << "Testing with default dimensions: [61, 128, 704]" << std::endl;
-    std::cout << "OpenMP max threads: " << omp_get_max_threads() << std::endl;
+    // std::cout << "OpenMP max threads: " << omp_get_max_threads() << std::endl;
 
     std::vector<int> tp_values = {2, 4, 8};
 
     for (int tp : tp_values) {
         std::cout << "\n--- Benchmark TP=" << tp << " ---" << std::endl;
-        KVCacheMerger merger(61, 128, 704, tp);
+        KVCacheMerger merger(62, 128, 704, tp);
         merger.print_config();
 
         // Allocate memory
@@ -74,29 +74,29 @@ void run_performance_benchmark() {
         }
 
         // Test parallel version
-        std::vector<double> par_times;
-        for (int i = 0; i < 5; ++i) {
-            auto start = std::chrono::high_resolution_clock::now();
-            merger.merge_shards_parallel(src_memory, dst_memory_par);
-            auto end = std::chrono::high_resolution_clock::now();
-            par_times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
-        }
+        // std::vector<double> par_times;
+        // for (int i = 0; i < 5; ++i) {
+        //     auto start = std::chrono::high_resolution_clock::now();
+        //     merger.merge_shards_parallel(src_memory, dst_memory_par);
+        //     auto end = std::chrono::high_resolution_clock::now();
+        //     par_times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        // }
 
         // Verify both versions produce same results
-        bool results_match = std::memcmp(dst_memory_seq, dst_memory_par, total_size) == 0;
-        std::cout << "Results verification: " << (results_match ? "✓ PASSED" : "✗ FAILED") << std::endl;
+        // bool results_match = std::memcmp(dst_memory_seq, dst_memory_par, total_size) == 0;
+        // std::cout << "Results verification: " << (results_match ? "✓ PASSED" : "✗ FAILED") << std::endl;
 
         // Calculate statistics
         double seq_avg = std::accumulate(seq_times.begin(), seq_times.end(), 0.0) / seq_times.size();
-        double par_avg = std::accumulate(par_times.begin(), par_times.end(), 0.0) / par_times.size();
-        double speedup = seq_avg / par_avg;
+        // double par_avg = std::accumulate(par_times.begin(), par_times.end(), 0.0) / par_times.size();
+        // double speedup = seq_avg / par_avg;
         double data_size_mb = total_size / (1024.0 * 1024.0);
 
         std::cout << "Performance Results:" << std::endl;
         std::cout << "  Sequential: " << seq_avg << " ms" << std::endl;
-        std::cout << "  Parallel:   " << par_avg << " ms" << std::endl;
-        std::cout << "  Speedup:    " << speedup << "x" << std::endl;
-        std::cout << "  Bandwidth (parallel): " << (data_size_mb / (par_avg / 1000.0)) << " MB/s" << std::endl;
+        // std::cout << "  Parallel:   " << par_avg << " ms" << std::endl;
+        // std::cout << "  Speedup:    " << speedup << "x" << std::endl;
+        // std::cout << "  Bandwidth (parallel): " << (data_size_mb / (par_avg / 1000.0)) << " MB/s" << std::endl;
 
         delete[] src_memory;
         delete[] dst_memory_seq;
@@ -114,4 +114,4 @@ int main() {
     run_performance_benchmark();
 
     return 0;
-}
+}

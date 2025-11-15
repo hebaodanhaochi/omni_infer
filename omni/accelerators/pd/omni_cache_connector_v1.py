@@ -58,7 +58,7 @@ BLOCK_RELEASE_DELAY = 3000
 PER_REQUEST_CONNECTION = 8
 
 BASE_DIR = os.path.dirname(__file__)
-OX_PATH = os.environ.get("OX_PATH", os.path.join(BASE_DIR, "ox2/ox"))
+OX_PATH = os.environ.get("OX_PATH", os.path.join(BASE_DIR, "ox/ox"))
 OX_LOG_PATH = os.environ.get("OX_LOG_PATH", os.path.join("/data/ox_log"))
 
 # Cluster/P-node configuration
