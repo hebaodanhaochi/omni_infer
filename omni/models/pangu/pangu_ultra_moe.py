@@ -238,8 +238,6 @@ class PanguUltraMoEDecoderLayer(nn.Module):
                 attn_metadata=attn_metadata,
                 stream2=stream2
             )
-            if attn_metadata is not None:
-                torch_npu.npu.empty_cache()
 
         if enable_superkernel:
             with tng.scope.super_kernel(self.self_attn.prefix, 'stream-fusion=1'):
