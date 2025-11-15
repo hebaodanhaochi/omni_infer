@@ -84,7 +84,7 @@
       export MLP_TP_SIZE=4
       export PYTORCH_NPU_ALLOC_CONF="expandable_segments:True"
       # export PYTHONPATH=${CODE_PATH}/omniinfer/infer_engines/sglang/python:${CODE_PATH}/omniinfer:$PYTHONPATH
-      export IS_PREFILL=1
+      export ROLE=prefill
       export SGLANG_DISAGGREGATION_THREAD_POOL_SIZE=6
       export SGLANG_DISAGGREGATION_QUEUE_SIZE=2
       export SGLANG_CLIP_MAX_NEW_TOKENS_ESTIMATION=128
@@ -137,6 +137,7 @@
       export ASCEND_CONNECT_TIMEOUT=30000
       export ASCEND_TRANSFER_TIMEOUT=30000
       # export USE_SUPER_KERNEL=1
+      export ROLE=decode
 
       dp=$(echo -n "$DECODE_DATA_PARALLEL_SIZE" | tr -cd ',' | wc -c)
       ((dp++))
