@@ -1392,7 +1392,7 @@ class NPUModelRunner(GPUModelRunner):
                                 num_layers=len(layers),
                                 block_size=block_size,
                                 head_size=head_size,
-                                dtype=self.kv_cache_dtype)[1] * 2
+                                dtype=self.kv_cache_dtype)[1]
                         attn_module.head_size = 128 + 2 # indexer and scale
             # TODO: Support other attention modules, e.g., cross-attention
             if attn_module.attn_type == AttentionType.DECODER:
