@@ -42,4 +42,4 @@ awaitable<void> print_statistics()
                       << std::flush;
         }
     }
-}
+}

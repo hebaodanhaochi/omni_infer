@@ -26,4 +26,4 @@ public:
 #define LOG_INFO std::cout << "[INFO] "
 #define LOG_WARNING std::cout << "[WARNING] "
 #define LOG_ERROR std::cerr << "[ERROR] "
-#endif
+#endif

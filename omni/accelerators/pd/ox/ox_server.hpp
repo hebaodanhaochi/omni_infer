@@ -127,4 +127,4 @@ public:
 private:
     tcp::acceptor acceptor_;
     BlockTable &bt;
-};
+};

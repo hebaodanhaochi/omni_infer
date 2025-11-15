@@ -260,4 +260,4 @@ Config parse_arguments(int argc, char *argv[])
     config.update_values();
 
     return config;
-}
+}
