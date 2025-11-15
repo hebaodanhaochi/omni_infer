@@ -681,6 +681,13 @@ class DeepseekMLA(nn.Module):
                 k_rope_offset=None, c_kv_offset=None,
                 epsilon=self.kv_a_layernorm.variance_epsilon,
                 cache_mode="PA")
+            if attn_metadata is None or model_extra_config.operator_opt_config.use_omni_cache:
+                latent_cache = latent_cache.view(-1, latent_cache.size(-1))
+                kv_a, k_pe = torch.split(latent_cache, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
+                kv_a = self.kv_a_layernorm(kv_a).unsqueeze(1)
+                k_pe = k_pe.view(k_pe.shape[0], 1, 1, k_pe.shape[-1])
+                k_pe = torch_npu.npu_interleave_rope(k_pe, cos, sin)
+                k_pe = k_pe.squeeze(2)
         else:
             latent_cache = latent_cache.view(-1, latent_cache.size(-1))
             # adapt end
@@ -711,6 +718,21 @@ class DeepseekMLA(nn.Module):
             )
             attn_output = torch.cat([attn_output, attn_output_2], dim=0)
         output = self.mla_epilog(q.shape[0], attn_output)
+
+        if model_extra_config.operator_opt_config.use_omni_cache and attn_metadata is not None:
+            #kv_states = torch.cat([kv_a, k_pe, k_indexer], dim=-1)
+            kv_states = [kv_a, k_pe, k_indexer]
+            kv_event.record(main_stream)
+            attn_metadata.omni_cache.synchronize_d2h(
+                kv_states,
+                self.layer_idx,
+                kv_event
+            )
+            attn_metadata.omni_cache.synchronize_h2d(
+                prefix_meta=attn_metadata.prefill.prefix_meta,
+                layer_idx=self.layer_idx + 1,
+            )
+
         return output
 
     def _forward_prefill(
@@ -898,16 +920,6 @@ class DeepseekMLA(nn.Module):
         else:
             attn_output.fill_(0)
 
-        if model_extra_config.operator_opt_config.use_omni_cache and \
-            attn_metadata is not None:
-            kv_states = [kv_a.unsqueeze(1), k_pe]
-            kv_event.record(main_stream)
-            attn_metadata.omni_cache.synchronize_d2h(kv_states, self.layer_idx, kv_event)
-            attn_metadata.omni_cache.synchronize_h2d(
-                prefix_meta=attn_metadata.prefill.prefix_meta,
-                layer_idx=self.layer_idx + 1,
-            )
-
         # if only set prefill_enable_mla_alltoall means prefill o_proj tp to dp
         # if also set o_proj_tp_size means prefill o_proj tp to dp + tp
         if model_extra_config.operator_opt_config.prefill_enable_mla_alltoall:
@@ -943,6 +955,16 @@ class DeepseekMLA(nn.Module):
                 output, _ = self.o_proj.forward(attn_output, q.shape[0], 1, self.num_local_heads, self.v_head_dim)
             else:
                 output = self.o_proj.forward(attn_output, comm_group=comm_group)[0]
+                
+        if model_extra_config.operator_opt_config.use_omni_cache and \
+            attn_metadata is not None:
+            kv_states = [kv_a.unsqueeze(1), k_pe]
+            kv_event.record(main_stream)
+            attn_metadata.omni_cache.synchronize_d2h(kv_states, self.layer_idx, kv_event)
+            attn_metadata.omni_cache.synchronize_h2d(
+                prefix_meta=attn_metadata.prefill.prefix_meta,
+                layer_idx=self.layer_idx + 1,
+            )
         return output
 
     def _forward_decode(

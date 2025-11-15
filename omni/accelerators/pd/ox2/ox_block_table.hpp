@@ -86,7 +86,7 @@ public:
                       << " block_layer_size: " << block_layer_size[i] << " layer_size: " << layer_size[i] << std::endl;
         }
 
-        // maybe_pin_as_leader();
+        maybe_pin_as_leader();
     }
 
     ~BlockTable()
@@ -427,4 +427,4 @@ private:
 
     bool is_leader_{false};
     bool did_pin_{false};
-};
+};

@@ -307,12 +307,11 @@ class PrefillOmniCache(BaseOmniCache):
 
         if not isinstance(volatile_cache, tuple):
             raise RuntimeError(f"The KV cache should be a tuple, but got {type(volatile_cache)}.")
-        if not all([isinstance(t, torch.Tensor) for t in volatile_cache]):
+        if not all(isinstance(t, torch.Tensor) for t in volatile_cache):
             raise RuntimeError("Error! All elements in volatile cache should be tensors.")
-        if len(volatile_cache) != 4 and model_extra_config.operator_opt_config.enable_dsa:
-            raise RuntimeError(f"There should be 4 tensors in KV cache, but got {len(volatile_cache)}.")
-        elif len(volatile_cache) != 2:
-            raise RuntimeError(f"There should be 2 tensors in KV cache, but got {len(volatile_cache)}.")
+        expected_len = 4 if model_extra_config.operator_opt_config.enable_dsa else 2
+        if len(volatile_cache) != expected_len:
+            raise RuntimeError(f"There should be {expected_len} tensors in KV cache, but got {len(volatile_cache)}.")
 
         bytes_mb = sum([t.nbytes for t in volatile_cache]) / 1024**2
         logger.warning(f"**PrefillOmniCache**: {num_blocks} blocks are allocated for volatile KV cache which consumes {bytes_mb:.2f} MB.")
