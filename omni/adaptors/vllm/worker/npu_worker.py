@@ -202,6 +202,7 @@ class NPUWorker(WorkerBase):
             enable_omni_placement = enable_omni_placement,
             enable_pd_elastic_scaling = enable_pd_elastic_scaling,
             decode_gear_list=self.decode_gear_list,
+            max_num_reqs=max_num_reqs,
             enable_graph_mode=self.enable_torchair_graph_mode
         )
     

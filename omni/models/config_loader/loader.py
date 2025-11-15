@@ -42,6 +42,7 @@ class TaskConfig:
     decode_node_num: int = 0
     enable_omni_placement: bool = False
     enable_pd_elastic_scaling: bool = False # 是否支持动态扩缩容，开启时使用默认一套配置
+    max_num_reqs: int = 0
     decode_gear_list: list[int] = field(default_factory = lambda: [1])
     enable_chunked_prefill: bool = False
     enable_graph_mode: bool = True
