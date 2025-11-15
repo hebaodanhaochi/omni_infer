@@ -209,10 +209,10 @@ class PanguUltraMoEDecoderLayer(nn.Module):
             kv_cache: torch.Tensor,
             attn_metadata: AttentionMetadata,
             residual: Optional[torch.Tensor],
-            stream2: torch.npu.Stream,
             layer_id: Optional[int] = None,
             next_attention_weights: Optional[dict] = None,
-            next_input_layernorm: Optional[nn.Module] = None
+            next_input_layernorm: Optional[nn.Module] = None,
+            stream2: Optional[torch.npu.Stream] = None,
     ) -> torch.Tensor:
         if isinstance(attn_metadata, dict):
             attn_metadata = attn_metadata[self.layer_name]
@@ -413,7 +413,7 @@ class PanguUltraMoEModel(nn.Module):
             self.stream1_mlp_group = get_stream1_mlp_group()
             self.stream1_moe_group = get_stream1_moe_group()
         
-        self.stream2 = torch.npu.Stream()
+        self.stream2 = torch.npu.Stream() if model_extra_config.operator_opt_config.enable_mla_prefill_multistream else None
 
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.embed_tokens(input_ids, reduce=1)
@@ -479,10 +479,10 @@ class PanguUltraMoEModel(nn.Module):
                                             kv_caches[i - self.start_layer] if kv_caches is not None else None,
                                             attn_metadata,
                                             residual,
-                                            self.stream2,
                                             layer_id,
                                             next_attention_weights,
-                                            next_input_layernorm)
+                                            next_input_layernorm,
+                                            self.stream2)
 
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({

@@ -567,8 +567,8 @@ class DeepseekMLA(nn.Module):
         hidden_states: torch.Tensor,
         kv_cache: Optional[torch.Tensor],
         attn_metadata: AttentionMetadata,
-        stream2: torch.npu.Stream,
         comm_group: Optional[GroupCoordinator] = None,
+        stream2: Optional[torch.npu.Stream] = None,
     ) -> torch.Tensor:
         if not self.is_init and self.enable_graph_mode:
             self.W_UK = torch.nn.Parameter(self.W_UK.contiguous(), requires_grad=False)
@@ -584,7 +584,7 @@ class DeepseekMLA(nn.Module):
                 if model_extra_config.operator_opt_config.enable_dsa:
                     output = self._forward_prefill_absorb(positions, hidden_states, kv_cache, attn_metadata, comm_group=comm_group)
                 else:
-                    output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, stream2, comm_group=comm_group)
+                    output = self._forward_prefill(positions, hidden_states, kv_cache, attn_metadata, stream2, comm_group=comm_group, stream2=stream2)
         else:
             output = self._forward_decode(positions, hidden_states, kv_cache, attn_metadata)
         if model_extra_config.operator_opt_config.use_mlaprolog and not self.is_mla_prolog_init:
@@ -720,8 +720,8 @@ class DeepseekMLA(nn.Module):
         hidden_states: torch.Tensor,
         kv_cache: Optional[torch.Tensor],
         attn_metadata: AttentionMetadata,
-        stream2: torch.npu.Stream,
         comm_group: Optional[GroupCoordinator] = None,
+        stream2: Optional[torch.npu.Stream] = None,
     ) -> torch.Tensor:
         main_stream = current_stream()
         kv_event = torch.npu.Event(blocking=False, enable_timing=False)
@@ -745,7 +745,7 @@ class DeepseekMLA(nn.Module):
                     self.q_norm_event.record()
                 latent_cache = mla_tensor_model_parallel_all_gather(latent_cache, dim=0, comm_group=comm_group)
                 self.kv_all_gather_event.record()
-                self.q_a_layernorm.wait()
+                self.q_norm_event.wait()
                 if self.quant_symbol:
                     q_quant, q_scale = torch_npu.npu_dynamic_quant(q)
                     # Quantizing before all_gather can reduce communication overhead.
