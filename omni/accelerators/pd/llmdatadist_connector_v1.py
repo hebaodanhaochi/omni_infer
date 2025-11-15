@@ -407,22 +407,6 @@ class DecodeConnectorScheduler:
         except Exception as e:
             logger.error(f"Failed to send reqest_id {json_data} to prefill: {e}")
 
-    def _send_pulled_kv_req_list(self, path, data):
-        if path in self.zmq_socket_map:
-            socket = self.zmq_socket_map[path]
-        else:
-            socket = self.ctx.socket(zmq.PUSH)
-            socket.connect(path)
-            self.zmq_socket_map[path] = socket
-            logger.info(f"create new socket path:{path}")
-
-        try:
-            json_data = json.dumps(data)
-            socket.send_string(json_data)
-            logger.info(f"send string {json_data} path:{path}")
-        except Exception as e:
-            logger.error(f"Failed to send reqest_id {json_data} to prefill: {e}")
-
     def get_num_new_matched_tokens(
             self, request: "Request",
             num_computed_tokens: int) -> tuple[int, bool]:
