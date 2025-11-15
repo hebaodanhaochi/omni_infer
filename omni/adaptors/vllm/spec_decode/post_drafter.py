@@ -166,7 +166,7 @@ class PostDrafter(EagleProposer):
         else:
             kv_cache_flag = kv_caches
             
-        if kv_caches is None:
+        if kv_cache_flag is None:
             with set_forward_context(None, self.vllm_config):
                 for i in range(self.speculative_config.num_speculative_tokens):
                     self.model(
