@@ -282,7 +282,7 @@ class DeepseekDecoderLayer(nn.Module):
 
         # Perform full hidden splitting to avoid OOM
         if (get_dp_group().world_size  > 1  or DeepseekDecoderLayer.is_split_hidden_states) and is_prefill \
-            and not model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+            and not model_extra_config.task_config.enable_attn_ffn_disaggregation:
             # During prefill, chunk is only triggered when an extremely large number of identical tokens is detected — to prevent GMM from OOM. 
             # Prefill performance may degrade slightly as a trade-off. 
             # For longer sequences (e.g., >256K or 512K tokens), consider adjusting SEQ_SPLIT_LENGTH_BEFORE_ALL_GATHER to optimize memory usage or avoid OOM.
@@ -462,7 +462,7 @@ class DeepseekV3Model(nn.Module):
 
     def is_ffn_die_in_afd(self) -> bool:
         flag = False
-        if model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+        if model_extra_config.task_config.enable_attn_ffn_disaggregation:
             ffn_dies = get_ep_group().world_size - model_extra_config.parall_config.attn_dies
             if get_ep_group().rank_in_group < ffn_dies:
                 flag = True
@@ -835,13 +835,15 @@ class DeepseekV3ForCausalLM(nn.Module, SupportsPP):
 
         self.config = vllm_config.model_config.hf_config
         self.quant_config = vllm_config.quant_config
-        self.model = DeepseekV3Model(vllm_config=vllm_config, prefix="model")
+        self.vllm_config = vllm_config
+        
+        self.model = self.get_model()
 
         self.lm_head = ParallelLMHead(self.config.vocab_size,
                                       self.config.hidden_size,
                                       quant_config=self.quant_config,
 									  parallel_lmhead=(get_dp_group().world_size > 1 \
-                                        and not model_extra_config.parall_config.enable_attn_ffn_disaggregation))
+                                        and not model_extra_config.task_config.enable_attn_ffn_disaggregation))
         self.logits_processor = LogitsProcessor(self.config.vocab_size,
                                                 logits_as_input=True)
         self.sampler = Sampler()
@@ -852,7 +854,7 @@ class DeepseekV3ForCausalLM(nn.Module, SupportsPP):
         self.max_num_token = vllm_config.scheduler_config.max_num_batched_tokens
 
         is_ffn_die = False
-        if model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+        if model_extra_config.task_config.enable_attn_ffn_disaggregation:
             ffn_dies = get_ep_group().world_size - model_extra_config.parall_config.attn_dies
             if get_ep_group().rank_in_group < ffn_dies:
                 is_ffn_die = True
@@ -860,6 +862,14 @@ class DeepseekV3ForCausalLM(nn.Module, SupportsPP):
 
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.model.get_input_embeddings(input_ids)
+
+    def get_model(self):
+        if model_extra_config.task_config.hardware_platform.startswith("A2") and not model_extra_config.operator_opt_config.prefill_moe_all_to_all:
+            from omni.models.deepseek.deepseek_v3_a2 import DeepseekV3Model as DeepseekV3Model_A2
+            return DeepseekV3Model_A2(vllm_config=self.vllm_config, prefix="model")
+        else:
+            return DeepseekV3Model(vllm_config=self.vllm_config, prefix="model")
+        
 
     def forward(
             self,
@@ -872,7 +882,11 @@ class DeepseekV3ForCausalLM(nn.Module, SupportsPP):
             inputs_embeds = None,
             **kwargs
     ) -> Optional[torch.Tensor]:
-        hidden_states = self.model(input_ids, positions, kv_caches,
+        if model_extra_config.task_config.hardware_platform.startswith(f"A2") and not model_extra_config.operator_opt_config.prefill_moe_all_to_all:
+            hidden_states = self.model(input_ids, positions, kv_caches,
+                                   attn_metadata, intermediate_tensors)
+        else:
+            hidden_states = self.model(input_ids, positions, kv_caches,
                                    attn_metadata, intermediate_tensors, self.max_num_token)
         if get_pp_group().is_last_rank: 
             if self.is_ffn_die:

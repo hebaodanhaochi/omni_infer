@@ -75,6 +75,7 @@ from omni.layers.linear import (
 from omni.layers.rotary_embedding import get_rope, QwenRotaryEmbedding
 from omni.layers.fused_mlp import FusedMLP
 from omni.layers.attention.backend.attention import AscendAttentionState
+from omni.models.config_loader.loader import model_extra_config
 
 # if use weight nz, this config must be True
 torch.npu.config.allow_internal_format = True
@@ -221,7 +222,6 @@ class Qwen3DecoderLayer(nn.Module):
         prefix: str = "",
         kv_stream = None,
         micro_stream = None,
-        prefetch_stream = None
     ) -> None:
         super().__init__()
         self.tp_size = get_tensor_model_parallel_world_size()
@@ -229,7 +229,6 @@ class Qwen3DecoderLayer(nn.Module):
         self.layer_name = f"{prefix}.self_attn.attn"
         self.layer_idx = int(prefix.split('.')[-1])
         self.micro_stream = micro_stream
-        self.prefetch_stream = prefetch_stream
         # Requires transformers > 4.32.0
         rope_theta = getattr(config, "rope_theta", DEFAULT_ROPE_THETA)
         rope_scaling = getattr(config, "rope_scaling", None)
@@ -299,8 +298,7 @@ class Qwen3DecoderLayer(nn.Module):
             cos=cos,
             sin=sin
         )
-
-        with torch.npu.stream(self.prefetch_stream):
+        if model_extra_config.operator_opt_config.use_prefetch:
             torch_npu.npu_prefetch(self.mlp.gate_up_proj.weight, hidden_states, MAX_PREFETCH_SIZE * 1024 * 1024)
             torch_npu.npu_prefetch(self.mlp.down_proj.weight, hidden_states, MAX_PREFETCH_SIZE * 1024 * 1024)
         
@@ -314,10 +312,9 @@ class Qwen3DecoderLayer(nn.Module):
             hidden_states, residual)
         hidden_states = self.mlp(hidden_states, x_transform=None, reduce_type=None)
 
-        if next_attn_weights is not None:
-            with torch.npu.stream(self.prefetch_stream):
-                torch_npu.npu_prefetch(next_attn_weights['qkv_proj_weight'], hidden_states, MAX_PREFETCH_SIZE * 1024 * 1024)
-                torch_npu.npu_prefetch(next_attn_weights['o_proj_weight'], hidden_states, MAX_PREFETCH_SIZE * 1024 * 1024)
+        if model_extra_config.operator_opt_config.use_prefetch and next_attn_weights is not None:
+            torch_npu.npu_prefetch(next_attn_weights['qkv_proj_weight'], hidden_states, MAX_PREFETCH_SIZE * 1024 * 1024)
+            torch_npu.npu_prefetch(next_attn_weights['o_proj_weight'], hidden_states, MAX_PREFETCH_SIZE * 1024 * 1024)
         
         if self.tp_size > 1:
             hidden_states = tensor_model_parallel_all_reduce(hidden_states)
@@ -372,7 +369,6 @@ class Qwen3Model(nn.Module):
         self.register_buffer("full_sin", full_sin, persistent=False)
         self.kv_stream = torch.npu.Stream()
         self.micro_stream = torch.npu.Stream()
-        self.prefetch_stream = torch.npu.Stream()
 
         # Use the provided decoder layer type or default to Qwen3DecoderLayer
         decoder_layer_type = decoder_layer_type or Qwen3DecoderLayer
@@ -383,8 +379,7 @@ class Qwen3Model(nn.Module):
                                               quant_config,
                                               prefix,
                                               kv_stream=self.kv_stream,
-                                              micro_stream=self.micro_stream,
-                                              prefetch_stream=self.prefetch_stream),
+                                              micro_stream=self.micro_stream),
             prefix=f"{prefix}.layers",
         )   
 
@@ -582,10 +577,6 @@ class Qwen3Model(nn.Module):
             assert layer.mlp.intermediate_size == self.layers[layer_idx].mlp.intermediate_size
             assert layer.self_attn.attn.num_heads == self.layers[layer_idx].self_attn.attn.num_heads
             assert layer.self_attn.attn.head_size == self.layers[layer_idx].self_attn.attn.head_size
-        intermediate_states_up_mb0_buffer = torch.empty((split_sizes[0], intermediate_size), dtype=dtype, device=device)
-        intermediate_states_up_mb1_buffer = torch.empty((split_sizes[1], intermediate_size), dtype=dtype, device=device)
-        intermediate_states_down_mb0_buffer = torch.empty((split_sizes[0], hidden_size), dtype=dtype, device=device)
-        intermediate_states_down_mb1_buffer = torch.empty((split_sizes[1], hidden_size), dtype=dtype, device=device)
         attn_output_buffer = torch.empty((n_tokens, layer.self_attn.attn.num_heads,
                                           layer.self_attn.attn.head_size),
                                           dtype=dtype,
@@ -615,10 +606,7 @@ class Qwen3Model(nn.Module):
             hidden_states_mb0_handle.wait()
             with torch.npu.stream(self.micro_stream):
                 torch.npu.current_stream().wait_stream(main_stream)
-                if layer.self_attn.qkv_proj.bias is not None:
-                    qkv_mb0 = torch.addmm(layer.self_attn.qkv_proj.bias, hidden_states_mb0, layer.self_attn.qkv_proj.weight, out=qkv_mb0_buffer)
-                else:
-                    qkv_mb0 = torch.matmul(hidden_states_mb0, layer.self_attn.qkv_proj.weight, out=qkv_mb0_buffer)
+                qkv_mb0 = layer.self_attn.qkv_proj.forward(hidden_states_mb0, is_prefill=True)[0]
             if hidden_states_mb1_handle is not None:
                 hidden_states_mb1_handle.wait()
             if isinstance(layer.input_layernorm, nn.Identity):
@@ -639,10 +627,7 @@ class Qwen3Model(nn.Module):
             k_mb0 = k_mb0_by_head.view(k_mb0.shape)
             q_mb0, k_mb0 = layer.self_attn.rotary_emb.forward(None, q_mb0, k_mb0, cos_mb0, sin_mb0)
             hidden_states_mb1_handle.wait()
-            if layer.self_attn.qkv_proj.bias is not None:
-                qkv_mb1 = torch.addmm(layer.self_attn.qkv_proj.bias, hidden_states_mb1, layer.self_attn.qkv_proj.weight, out=qkv_mb1_buffer)
-            else:
-                qkv_mb1 = torch.matmul(hidden_states_mb1, layer.self_attn.qkv_proj.weight, out=qkv_mb1_buffer)
+            qkv_mb1 = layer.self_attn.qkv_proj.forward(hidden_states_mb1, is_prefill=True)[0]
             q_mb1, k_mb1, v_mb1 = qkv_mb1.split([layer.self_attn.q_size, layer.self_attn.kv_size, layer.self_attn.kv_size], dim=-1)
             q_mb1_by_head = q_mb1.view(*q_mb1.shape[:-1], q_mb1.shape[-1] // layer.self_attn.head_dim, layer.self_attn.head_dim)
             q_mb1_by_head = layer.self_attn.q_norm(q_mb1_by_head)
@@ -677,13 +662,13 @@ class Qwen3Model(nn.Module):
                 hidden_states_mb1, dim=0, output_tensor=hidden_states_mb1_buffer)
 
             hidden_states_mb0_handle.wait()
-            hidden_states_mb0 = torch.matmul(hidden_states_mb0, layer.mlp.gate_up_proj.weight, out=intermediate_states_up_mb0_buffer)
+            hidden_states_mb0 = layer.mlp.gate_up_proj.forward(hidden_states_mb0, is_prefill=True)[0]
             hidden_states_mb0 = layer.mlp.act_fn(hidden_states_mb0)
-            hidden_states_mb0 = torch.matmul(hidden_states_mb0, layer.mlp.down_proj.weight, out=intermediate_states_down_mb0_buffer)
+            hidden_states_mb0 = layer.mlp.down_proj.forward(hidden_states_mb0, reduce_type=None)[0]
             hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().reduce_scatter_async(
                 hidden_states_mb0, output_tensor=hidden_states_mb0_scatter_buffer)
             hidden_states_mb1_handle.wait()
-            hidden_states_mb1 = torch.matmul(hidden_states_mb1, layer.mlp.gate_up_proj.weight, out=intermediate_states_up_mb1_buffer)
+            hidden_states_mb1 = layer.mlp.gate_up_proj.forward(hidden_states_mb1, is_prefill=True)[0]
             hidden_states_mb1 = layer.mlp.act_fn(hidden_states_mb1)
             if layer_idx != self.end_layer - 1:
                 with torch.npu.stream(self.micro_stream):
@@ -697,12 +682,12 @@ class Qwen3Model(nn.Module):
                         hidden_states_mb0, residual_mb0 = next_layer.input_layernorm.forward_with_residual(hidden_states_mb0, residual_mb0)
                     hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().all_gather_async(
                         hidden_states_mb0, dim=0, output_tensor=hidden_states_mb0_buffer)
-                hidden_states_mb1 = torch.matmul(hidden_states_mb1, layer.mlp.down_proj.weight, out=intermediate_states_down_mb1_buffer)
+                hidden_states_mb1 = layer.mlp.down_proj.forward(hidden_states_mb1, reduce_type=None)[0]
                 hidden_states_mb1, hidden_states_mb1_handle = get_tp_group().reduce_scatter_async(
                     hidden_states_mb1, output_tensor=hidden_states_mb1_scatter_buffer)
                 torch.npu.current_stream().wait_stream(self.micro_stream)
             else:
-                hidden_states_mb1 = torch.matmul(hidden_states_mb1, layer.mlp.down_proj.weight, out=intermediate_states_down_mb1_buffer)
+                hidden_states_mb1 = layer.mlp.down_proj.forward(hidden_states_mb1, reduce_type=None)[0]
                 hidden_states_mb1, hidden_states_mb1_handle = get_tp_group().reduce_scatter_async(hidden_states_mb1, output_tensor=hidden_states_mb1_scatter_buffer)
         hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().all_gather_async(hidden_states_mb0, dim=0, output_tensor=hidden_states_mb0_buffer)
         hidden_states_mb1, hidden_states_mb1_handle = get_tp_group().all_gather_async(hidden_states_mb1, dim=0, output_tensor=hidden_states_mb1_buffer)

@@ -51,7 +51,6 @@ KV_PRODUCER_DP_SIZE=1
 KV_PRODUCER_PP_SIZE=1
 VLLM_PP_LAYER_PARTITION="null"
 
-MODEL_EXTRA_CFG_PATH="/workspace/omni_infer/test/test_config/test_config_prefill.json"
 GPU_UTIL=0.9
 EXTRA_ARGS=""
 ADDITIONAL_CONFIG=""
@@ -60,6 +59,9 @@ HCCL_BUFFSIZE=0
 HCCL_OP_EXPANSION_MODE=""
 NUM_SPECULATIVE_TOKENS=1
 LLM_WAITING_OUT=3600
+RAY_PORT=6379
+RAY_MIN_WORKER_PORT=10002
+RAY_MAX_WORKER_PORT=19999
 
 # Help information
 print_help() {
@@ -247,9 +249,6 @@ parse_long_option() {
         --extra-args)
             EXTRA_ARGS="$2"
             ;;
-        --model-extra-cfg-path)
-            MODEL_EXTRA_CFG_PATH="$2"
-            ;;
         --gpu-util)
             GPU_UTIL="$2"
             ;;
@@ -270,6 +269,15 @@ parse_long_option() {
             ;;
         --pp-layer-partition)
             VLLM_PP_LAYER_PARTITION="$2"
+            ;;
+        --ray-port)
+            RAY_PORT="$2"
+            ;;
+        --ray-min-worker-port)
+            RAY_MIN_WORKER_PORT="$2"
+            ;;
+        --ray-max-worker-port)
+            RAY_MAX_WORKER_PORT="$2"
             ;;
         --help)
             print_help
@@ -340,7 +348,6 @@ export VLLM_LOGGING_LEVEL
 export VLLM_USE_V1
 export VLLM_WORKER_MULTIPROC_METHOD
 export SERVER_OFFSET
-export MODEL_EXTRA_CFG_PATH
 export PYTHONPATH=/usr/local/Ascend/CANN-7.7/toolkit/python/site-packages:$PYTHONPATH
 export VLLM_USE_V1=1
 export VLLM_WORKER_MULTIPROC_METHOD=fork
@@ -382,7 +389,7 @@ fi
 export ENABLE_APC_EVENT=0
 
 # enable middleware
-if [[ "$ROLE" == "prefill" && -n "$VALIDATORS_CONFIG_PATH" ]]; then
+if [[ -n "$VALIDATORS_CONFIG_PATH" ]]; then
     EXTRA_ARGS="$EXTRA_ARGS --middleware omni.adaptors.vllm.entrypoints.middleware.param_check.ValidateSamplingParams"
 else
     EXTRA_ARGS="$EXTRA_ARGS"
@@ -423,7 +430,6 @@ echo "SERVED_MODEL_NAME: $SERVED_MODEL_NAME"
 echo "LOG_DIR: $LOG_DIR"
 echo "KV_TRANSFER_CONFIG: $KV_TRANSFER_CONFIG"
 echo "EXTRA_ARGS: $EXTRA_ARGS"
-echo "MODEL_EXTRA_CFG_PATH: $MODEL_EXTRA_CFG_PATH"
 echo "GPU_UTIL: $GPU_UTIL"
 echo "ADDITIONAL_CONFIG: $ADDITIONAL_CONFIG"
 echo "VLLM_ENABLE_MC2: $VLLM_ENABLE_MC2"
@@ -474,17 +480,26 @@ start_ray_log_rotate(){
   fi
 }
 
+setup_multi_server_ray_backend_logging_config() {
+    [ -z "$VLLM_LOGGING_CONFIG_PATH" ] || [ ! -f "$VLLM_LOGGING_CONFIG_PATH" ] && return
+    local temp_file=$(mktemp)
+    cp "$VLLM_LOGGING_CONFIG_PATH" "$temp_file"
+    sed -i 's|"filename": *"[^"]*"|"filename": "'"$LOG_DIR"'/server_0.log"|g' "$temp_file"
+    export VLLM_LOGGING_CONFIG_PATH="$temp_file"
+}
+
 if [ $(echo -n "$NODE_IP_LIST" | tr -cd ',' | wc -c) -ge 1 ]; then
+  setup_multi_server_ray_backend_logging_config
   if [ "$IP" = "$HOST_IP" ]; then
     export RAY_USAGE_STATS_ENABLED=0
-    ray start --head
+    ray start --head --port=$RAY_PORT --min-worker-port=$RAY_MIN_WORKER_PORT --max-worker-port=$RAY_MAX_WORKER_PORT
     sleep 10s
     # install ray log rotate script
     start_ray_log_rotate
     common_operations
   else
     sleep 5s
-    command="ray start --address='$HOST_IP:6379' &> /dev/null"
+    command="ray start --address='$HOST_IP:$RAY_PORT' --min-worker-port=$RAY_MIN_WORKER_PORT --max-worker-port=$RAY_MAX_WORKER_PORT &> /dev/null"
     echo $command
     cost_time=0
     end_time=300

@@ -14,21 +14,18 @@ def register_model():
         "DeepseekV2ForCausalLM",
         "omni.models.deepseek.deepseek_v2:CustomDeepseekV2ForCausalLM")
 
-    if is_A2:
-        ModelRegistry.register_model(
-            "DeepseekV3ForCausalLM",
-            "omni.models.deepseek.deepseek_v3_a2:DeepseekV3ForCausalLM")
-        ModelRegistry.register_model(
-            "PanguUltraMoEForCausalLM",
-            "omni.models.pangu.pangu_ultra_moe_a2:PanguUltraMoEForCausalLM")
-    else:
-        ModelRegistry.register_model(
+    ModelRegistry.register_model(
             "DeepseekV3ForCausalLM",
             "omni.models.deepseek.deepseek_v3:DeepseekV3ForCausalLM")
-        ModelRegistry.register_model(
+    from transformers import AutoConfig, DeepseekV3Config
+    class DeepseekV32Config(DeepseekV3Config):
+        model_type = "deepseek_v32"
+        keys_to_ignore_at_inference = ["past_key_values"]
+    AutoConfig.register("deepseek_v32", DeepseekV32Config)
+    ModelRegistry.register_model(
             "DeepseekV32ForCausalLM",
             "omni.models.deepseek.deepseek_v32:DeepseekV32ForCausalLM")
-        ModelRegistry.register_model(
+    ModelRegistry.register_model(
             "PanguUltraMoEForCausalLM",
             "omni.models.pangu.pangu_ultra_moe:PanguUltraMoEForCausalLM")
 
@@ -116,6 +113,15 @@ def register_model():
     ModelRegistry.register_model(
         "BailingMoeV2ForCausalLM",
         "omni.models.bailing.bailing:BailingMoeV2ForCausalLM")
+		
+    ModelRegistry.register_model(
+        "GlmForCausalLM",
+        "omni.models.glm.glm:GlmForCausalLM")
+    
+    ModelRegistry.register_model(
+        "OpenPanguVLForConditionalGeneration",
+        "omni.models.pangu.modeling_openpangu_vl:OpenPanguVLForConditionalGeneration",
+    )
 
     if (
         int(os.getenv("RANDOM_MODE", default='0')) or
@@ -128,10 +134,7 @@ def register_model():
         ModelRegistry.register_model(
             "Qwen2ForCausalLM",
             mock_model_class_factory(Qwen2ForCausalLM))
-        if is_A2:
-            from omni.models.deepseek.deepseek_v3_a2 import DeepseekV3ForCausalLM
-        else:
-            from omni.models.deepseek.deepseek_v3 import DeepseekV3ForCausalLM
+        from omni.models.deepseek.deepseek_v3 import DeepseekV3ForCausalLM
         ModelRegistry.register_model(
             "DeepseekV3ForCausalLM",
             mock_model_class_factory(DeepseekV3ForCausalLM))

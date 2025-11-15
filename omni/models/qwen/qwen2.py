@@ -32,7 +32,7 @@ from transformers import Qwen2Config
 import torchair as tng
 from vllm.forward_context import get_forward_context
 from vllm.attention import Attention, AttentionType, AttentionMetadata
-from vllm.config import CacheConfig, VllmConfig
+from vllm.config import CacheConfig, VllmConfig, CompilationLevel
 from vllm.compilation.decorators import support_torch_compile
 from omni.models.config_loader.loader import model_extra_config
 from vllm.distributed import (
@@ -65,6 +65,7 @@ from vllm.model_executor.models.interfaces import SupportsLoRA, SupportsPP
 from vllm.model_executor.models.utils import (AutoWeightsLoader, PPMissingLayer, is_pp_missing_parameter,
                     make_empty_intermediate_tensors_factory, make_layers,
                     maybe_prefix)
+from vllm.utils import supports_dynamo
 from omni.layers.layernorm import RMSNormFlashComm
 from omni.layers.linear import (
     RowParallelFlashCommLinear,
@@ -571,10 +572,6 @@ class Qwen2Model(nn.Module):
             assert layer.mlp.intermediate_size == self.layers[layer_idx].mlp.intermediate_size
             assert layer.self_attn.attn.num_heads == self.layers[layer_idx].self_attn.attn.num_heads
             assert layer.self_attn.attn.head_size == self.layers[layer_idx].self_attn.attn.head_size
-        intermediate_states_up_mb0_buffer = torch.empty((split_sizes[0], intermediate_size), dtype=dtype, device=device)
-        intermediate_states_up_mb1_buffer = torch.empty((split_sizes[1], intermediate_size), dtype=dtype, device=device)
-        intermediate_states_down_mb0_buffer = torch.empty((split_sizes[0], hidden_size), dtype=dtype, device=device)
-        intermediate_states_down_mb1_buffer = torch.empty((split_sizes[1], hidden_size), dtype=dtype, device=device)
         attn_output_buffer = torch.empty((n_tokens, layer.self_attn.attn.num_heads,
                                           layer.self_attn.attn.head_size),
                                           dtype=dtype,
@@ -612,7 +609,7 @@ class Qwen2Model(nn.Module):
             hidden_states_mb0_handle.wait()
             with torch.npu.stream(self.micro_stream):
                 torch.npu.current_stream().wait_stream(main_stream)
-                qkv_mb0 = torch.addmm(layer.self_attn.qkv_proj.bias, hidden_states_mb0, layer.self_attn.qkv_proj.weight, out=qkv_mb0_buffer)
+                qkv_mb0 = layer.self_attn.qkv_proj.forward(hidden_states_mb0, is_prefill=True)[0]
             if hidden_states_mb1_handle is not None:
                 hidden_states_mb1_handle.wait()
             if isinstance(layer.input_layernorm, nn.Identity):
@@ -626,7 +623,7 @@ class Qwen2Model(nn.Module):
             q_mb0, k_mb0, v_mb0 = qkv_mb0.split([layer.self_attn.q_size, layer.self_attn.kv_size, layer.self_attn.kv_size], dim=-1)
             q_mb0, k_mb0 = layer.self_attn.rotary_emb.forward(None, q_mb0, k_mb0, cos_mb0, sin_mb0)
             hidden_states_mb1_handle.wait()
-            qkv_mb1 = torch.addmm(layer.self_attn.qkv_proj.bias, hidden_states_mb1, layer.self_attn.qkv_proj.weight, out=qkv_mb1_buffer)
+            qkv_mb1 = layer.self_attn.qkv_proj.forward(hidden_states_mb1, is_prefill=True)[0]
             q_mb1, k_mb1, v_mb1 = qkv_mb1.split([layer.self_attn.q_size, layer.self_attn.kv_size, layer.self_attn.kv_size], dim=-1)
             q_mb1, k_mb1 = layer.self_attn.rotary_emb.forward(None, q_mb1, k_mb1, cos_mb1, sin_mb1)
 
@@ -653,11 +650,11 @@ class Qwen2Model(nn.Module):
             hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().all_gather_async(hidden_states_mb0, dim=0, output_tensor=hidden_states_mb0_buffer)
 
             hidden_states_mb1_handle.wait()
-            hidden_states_mb1 = torch.matmul(hidden_states_mb1, layer.mlp.gate_up_proj.weight, out=intermediate_states_up_mb1_buffer)
+            hidden_states_mb1 = layer.mlp.gate_up_proj.forward(hidden_states_mb1, is_prefill=True)[0]
             hidden_states_mb0_handle.wait()
-            hidden_states_mb0 = torch.matmul(hidden_states_mb0, layer.mlp.gate_up_proj.weight, out=intermediate_states_up_mb0_buffer)
+            hidden_states_mb0 = layer.mlp.gate_up_proj.forward(hidden_states_mb0, is_prefill=True)[0]
             hidden_states_mb0 = layer.mlp.act_fn(hidden_states_mb0)
-            hidden_states_mb0 = torch.matmul(hidden_states_mb0, layer.mlp.down_proj.weight, out=intermediate_states_down_mb0_buffer)
+            hidden_states_mb0 = layer.mlp.down_proj.forward(hidden_states_mb0, reduce_type=None)[0]
             hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().reduce_scatter_async(hidden_states_mb0, output_tensor=hidden_states_mb0_scatter_buffer)
             hidden_states_mb1 = layer.mlp.act_fn(hidden_states_mb1)
             if layer_idx != self.end_layer - 1:
@@ -671,11 +668,11 @@ class Qwen2Model(nn.Module):
                     else:
                         hidden_states_mb0, residual_mb0 = next_layer.input_layernorm.forward_with_residual(hidden_states_mb0, residual_mb0)
                     hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().all_gather_async(hidden_states_mb0, dim=0, output_tensor=hidden_states_mb0_buffer)
-                hidden_states_mb1 = torch.matmul(hidden_states_mb1, layer.mlp.down_proj.weight, out=intermediate_states_down_mb1_buffer)
+                hidden_states_mb1 = layer.mlp.down_proj.forward(hidden_states_mb1, reduce_type=None)[0]
                 hidden_states_mb1, hidden_states_mb1_handle = get_tp_group().reduce_scatter_async(hidden_states_mb1, output_tensor=hidden_states_mb1_scatter_buffer)
                 torch.npu.current_stream().wait_stream(self.micro_stream)
             else:
-                hidden_states_mb1 = torch.matmul(hidden_states_mb1, layer.mlp.down_proj.weight, out=intermediate_states_down_mb1_buffer)
+                hidden_states_mb1 = layer.mlp.down_proj.forward(hidden_states_mb1, reduce_type=None)[0]
                 hidden_states_mb1, hidden_states_mb1_handle = get_tp_group().reduce_scatter_async(hidden_states_mb1, output_tensor=hidden_states_mb1_scatter_buffer)
         hidden_states_mb0, hidden_states_mb0_handle = get_tp_group().all_gather_async(hidden_states_mb0, dim=0, output_tensor=hidden_states_mb0_buffer)
         hidden_states_mb1, hidden_states_mb1_handle = get_tp_group().all_gather_async(hidden_states_mb1, dim=0, output_tensor=hidden_states_mb1_buffer)
@@ -921,6 +918,12 @@ class Qwen2ForCausalLM(nn.Module, SupportsLoRA, SupportsPP):
 
         self.make_empty_intermediate_tensors = (
             self.model.make_empty_intermediate_tensors)
+        
+        self.enable_torchair_graph_mode = (
+                    vllm_config.npu_compilation_config.level > CompilationLevel.NO_COMPILATION and supports_dynamo())
+        self.is_pd_seperate_d = vllm_config.kv_transfer_config is not None and vllm_config.kv_transfer_config.kv_role == "kv_consumer"
+        self.is_hybrid_chunked_prefill_graph_mode = self.enable_torchair_graph_mode and not self.is_pd_seperate_d and \
+            not vllm_config.additional_config.get("enable_hybrid_graph_mode", False) and vllm_config.scheduler_config.enable_chunked_prefill
 
     def set_aux_hidden_state_layers(self, layers: tuple[int]) -> None:
         self.model.aux_hidden_state_layers = layers
@@ -978,4 +981,6 @@ class Qwen2ForCausalLM(nn.Module, SupportsLoRA, SupportsPP):
             return True
         if isinstance(attn_metadata, dict):
             attn_metadata = attn_metadata[self.model.layers[self.model.start_layer].layer_name]
+        if self.is_hybrid_chunked_prefill_graph_mode and attn_metadata.attn_state == AscendAttentionState.ChunkedPrefill:
+            return False
         return attn_metadata.attn_state != AscendAttentionState.DecodeOnly
