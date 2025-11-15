@@ -425,7 +425,6 @@ common_operations() {
     --additional-config "$ADDITIONAL_CONFIG" \
     $mtp_args \
     --extra-args "$EXTRA_ARGS"
-    # --enable-mtp \
 }
 
 start_ray_log_rotate(){
