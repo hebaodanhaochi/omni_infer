@@ -101,8 +101,8 @@ class PanguUltraMoEMultiTokenPredictorLayer(PanguUltraMoEDecoderLayer):
             kv_caches: List[torch.Tensor],
             attn_metadata: AttentionMetadata,
             previous_hidden_states: torch.Tensor,
-            stream2: torch.npu.Stream,
             selected_indices: Optional[torch.Tensor] = None,
+            stream2: Optional[torch.npu.Stream] = None,
             **kwargs,
     ) -> torch.Tensor:
         tok_embeds = self.enorm(self.get_input_embeddings(input_ids))
@@ -203,7 +203,7 @@ class PanguUltraMoEMultiTokenPredictor(nn.Module):
         })
         self.logits_processor = LogitsProcessor(self.config.vocab_size, logits_as_input=True)
         self.greedy_sampler = Sampler()
-        self.stream2 = torch.npu.Stream()
+        self.stream2 = torch.npu.Stream() if model_extra_config.operator_opt_config.enable_mla_prefill_multistream else None
     
     def set_share_weight(self, target_model):
         if self.ignore_share_weight:
@@ -227,8 +227,8 @@ class PanguUltraMoEMultiTokenPredictor(nn.Module):
             kv_caches=kv_caches,
             attn_metadata=attn_metadata,
             previous_hidden_states=previous_hidden_states,
-            stream2=self.stream2,
             selected_indices=selected_indices,
+            stream2=self.stream2,
         )
 
 class PanguUltraMoEMTP(nn.Module):
