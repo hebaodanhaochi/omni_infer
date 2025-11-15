@@ -400,7 +400,10 @@ echo "=================="
 
 # Execute Python script
 
-bash setup_hugetlbfs_2MB.sh
+if [ "${ENABLE_OMNI_CACHE}" = "1" ]; then
+    echo "Setting up hugetlbfs for omni_cache..."
+    bash setup_hugetlbfs_2MB.sh
+fi
 
 common_operations() {
   local mtp_args=""
