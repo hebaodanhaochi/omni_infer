@@ -52,6 +52,7 @@ class TaskConfig:
 class ModelParallelConfig:
     dense_mlp_tp_size: int = 1
     o_proj_tp_size: int = 1
+    share_expert_tp_size: int = 1
     attn_sp_size: int = 1
     redundancy_shared_expert_num: int = 0
     attn_dies: int = 0
@@ -106,6 +107,7 @@ class ModelOperatorOptConfig:
     inplace_add_rms_norm_fustion_pass: bool = False
 
     enable_mlp_seq_split: bool = False # 模型大 + 权重大 + 长序列场景下会OOM，需要切分长度时打开以避免OOM，默认切分大小为4096
+    enable_mla_prefill_multistream: bool = False # mla prefill阶段qkv计算启用多流
 
 @dataclass 
 class ModelExtraConfig:

@@ -18,6 +18,7 @@ import copy
 import itertools
 from typing import Iterable, List, Optional, Set, Tuple, Union
 import torch
+import torch_npu
 from torch import nn
 from transformers import PretrainedConfig
 import torch.distributed as dist
@@ -210,7 +211,8 @@ class PanguUltraMoEDecoderLayer(nn.Module):
             residual: Optional[torch.Tensor],
             layer_id: Optional[int] = None,
             next_attention_weights: Optional[dict] = None,
-            next_input_layernorm: Optional[nn.Module] = None
+            next_input_layernorm: Optional[nn.Module] = None,
+            stream2: Optional[torch.npu.Stream] = None,
     ) -> torch.Tensor:
         if isinstance(attn_metadata, dict):
             attn_metadata = attn_metadata[self.layer_name]
@@ -234,6 +236,7 @@ class PanguUltraMoEDecoderLayer(nn.Module):
                 hidden_states=hidden_states,
                 kv_cache=kv_cache,
                 attn_metadata=attn_metadata,
+                stream2=stream2
             )
 
         if enable_superkernel:
@@ -407,6 +410,8 @@ class PanguUltraMoEModel(nn.Module):
             self.stream1_attn_group = get_stream1_attn_group()
             self.stream1_mlp_group = get_stream1_mlp_group()
             self.stream1_moe_group = get_stream1_moe_group()
+        
+        self.stream2 = torch.npu.Stream() if model_extra_config.operator_opt_config.enable_mla_prefill_multistream else None
 
     def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.embed_tokens(input_ids, reduce=1)
@@ -474,7 +479,8 @@ class PanguUltraMoEModel(nn.Module):
                                             residual,
                                             layer_id,
                                             next_attention_weights,
-                                            next_input_layernorm)
+                                            next_input_layernorm,
+                                            self.stream2)
 
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
