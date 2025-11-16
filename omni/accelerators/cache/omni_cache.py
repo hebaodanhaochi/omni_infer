@@ -641,58 +641,59 @@ class DecodeOmniCache(BaseOmniCache):
         self.selection_topk_block_size = 1
         selection_max_seq_len = topk * self.selection_topk_block_size
 
-        s_max_block_num = (selection_max_seq_len + s_block_size - 1) // s_block_size
+        if model_extra_config.operator_opt_config.enable_dsa:
+            s_max_block_num = (selection_max_seq_len + s_block_size - 1) // s_block_size
 
-        self.selection_k_rope = [
-            torch.zeros(
-                [s_max_block_num * bsz_seq * headnum, s_block_size, k_rope_sz],
-                dtype=torch.bfloat16,
+            self.selection_k_rope = [
+                torch.zeros(
+                    [s_max_block_num * bsz_seq * headnum, s_block_size, k_rope_sz],
+                    dtype=torch.bfloat16,
+                    device=self.device,
+                ).contiguous()
+                for _ in range(self.num_layers)
+            ]
+
+            self.selection_kv_cache = [
+                torch.zeros(
+                    [s_max_block_num * bsz_seq * headnum, s_block_size, kvcache_sz],
+                    dtype=torch.bfloat16,
+                    device=self.device,
+                ).contiguous()
+                for _ in range(self.num_layers)
+            ]
+
+            # allocate full tensor for all layers to make it update faster
+            self.selection_kv_block_table = torch.arange(
+                bsz_seq * headnum * s_max_block_num,
+                dtype=torch.int32,
                 device=self.device,
-            ).contiguous()
-            for _ in range(self.num_layers)
-        ]
+            ).view(bsz_seq * headnum, s_max_block_num).contiguous()
 
-        self.selection_kv_cache = [
-            torch.zeros(
-                [s_max_block_num * bsz_seq * headnum, s_block_size, kvcache_sz],
-                dtype=torch.bfloat16,
-                device=self.device,
-            ).contiguous()
-            for _ in range(self.num_layers)
-        ]
+            self.selection_kv_block_status = -torch.ones(
+                            [self.num_layers, bsz_seq, 1, headnum, (topk + 1)],
+                            dtype=torch.int32,
+                            device=self.device,
+                        ).contiguous()
+            self.selection_kv_block_status_list = list(torch.unbind(self.selection_kv_block_status, dim=0))
 
-        # allocate full tensor for all layers to make it update faster
-        self.selection_kv_block_table = torch.arange(
-            bsz_seq * headnum * s_max_block_num,
-            dtype=torch.int32,
-            device=self.device,
-        ).view(bsz_seq * headnum, s_max_block_num).contiguous()
+            # work buffers initialization for reordering and updating in faster behavior
+            self.selection_kv_block_table_buffer = torch.empty(
+                            [batch_size, seq_len, s_max_block_num],
+                            dtype=torch.int32,
+                            device=self.device,
+                        ).contiguous()
+            self.selection_kv_block_status_buffer = torch.empty(
+                            [self.num_layers, batch_size, seq_len, headnum, (topk + 1)],
+                            dtype=torch.int32,
+                            device=self.device,
+                        ).contiguous()
+            self.index_buffer = torch.empty(batch_size, dtype=torch.long, device=self.device)
 
-        self.selection_kv_block_status = -torch.ones(
-                        [self.num_layers, bsz_seq, 1, headnum, (topk + 1)],
-                        dtype=torch.int32,
-                        device=self.device,
-                    ).contiguous()
-        self.selection_kv_block_status_list = list(torch.unbind(self.selection_kv_block_status, dim=0))
-
-        # work buffers initialization for reordering and updating in faster behavior
-        self.selection_kv_block_table_buffer = torch.empty(
-                        [batch_size, seq_len, s_max_block_num],
-                        dtype=torch.int32,
-                        device=self.device,
-                    ).contiguous()
-        self.selection_kv_block_status_buffer = torch.empty(
-                        [self.num_layers, batch_size, seq_len, headnum, (topk + 1)],
-                        dtype=torch.int32,
-                        device=self.device,
-                    ).contiguous()
-        self.index_buffer = torch.empty(batch_size, dtype=torch.long, device=self.device)
-
-        self.selection_topk_indices = torch.arange(
-                                topk,
-                                dtype=torch.int32,
-                                device=self.device,
-                            ).expand(bsz_seq, headnum, topk).contiguous()
+            self.selection_topk_indices = torch.arange(
+                                    topk,
+                                    dtype=torch.int32,
+                                    device=self.device,
+                                ).expand(bsz_seq, headnum, topk).contiguous()
 
         for i, kv_cache_group in enumerate(kv_cache_config.kv_cache_groups):
             kv_cache_spec = kv_cache_group.kv_cache_spec
