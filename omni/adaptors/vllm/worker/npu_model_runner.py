@@ -703,7 +703,7 @@ class NPUModelRunner(GPUModelRunner):
         start_fc = time.time()
         start_fc_exit = 0
         # Run forward pass
-        with set_forward_context(attn_metadata, self.vllm_config):
+        with set_forward_context(attn_metadata, self.vllm_config, num_tokens=num_input_tokens):
             start_setup_connector = time.time()
             self.maybe_setup_kv_connector(scheduler_output)
             model_kwargs["kv_caches"] = self.kv_caches
@@ -1086,7 +1086,7 @@ class NPUModelRunner(GPUModelRunner):
 
         # No kv_caches: profile run
         if not self.kv_caches:
-            with set_forward_context(None, self.vllm_config):
+            with set_forward_context(None, self.vllm_config, num_tokens=num_tokens):
                 forward_results = self.model(
                     input_ids=input_ids,
                     positions=positions,
@@ -1125,6 +1125,8 @@ class NPUModelRunner(GPUModelRunner):
             fake_input = torch.zeros(self.max_batch_size, dtype=input_ids.dtype, device=input_ids.device)
             fake_positions = torch.zeros(self.max_batch_size, dtype=input_ids.dtype, device=input_ids.device)
             input_ids, positions = fake_input, fake_positions
+            num_tokens = self.max_batch_size
+
         self.attn_state = AscendAttentionState.DecodeOnly
 
         if self.is_hybrid_chunked_prefill_graph_mode:
@@ -1154,7 +1156,7 @@ class NPUModelRunner(GPUModelRunner):
             "attn_metadata": attn_metadata,
             "selected_indices": None
         }
-        with set_forward_context(attn_metadata, self.vllm_config):
+        with set_forward_context(attn_metadata, self.vllm_config, num_tokens=num_tokens):
             use_compile = self.enable_torchair_graph_mode
             if use_compile:
                 logger.debug("Start running dummy compiled model.")
@@ -1225,7 +1227,7 @@ class NPUModelRunner(GPUModelRunner):
         if model_extra_config.task_config.enable_omni_placement:
             from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
             first_k_dense_replace_names = ['num_dense_layers', 'first_k_dense_replace']
-            first_k_dense_replace = get_attr_by_names(self.model.config, first_k_dense_replace_names, 3)
+            first_k_dense_replace = get_attr_by_names(self.model.config, first_k_dense_replace_names, 0)
             param_dict = dict(self.model.named_parameters())
             self.planner = OmniPlanner()
             self.planner.init_dram_weights(param_dict, first_k_dense_replace=first_k_dense_replace)
