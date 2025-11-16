@@ -321,7 +321,7 @@ def _init_model_extra_config(task_config) -> ModelExtraConfig:
             operator_opt_config = ModelOperatorOptConfig(**filter_dict_by_dataclass(ModelOperatorOptConfig, config_data['operator_optimizition_config']))
 
         setattr(model_extra_config, 'task_config', task_config)
-        setattr(model_extra_config, 'parall_config', parall_config)
+        # setattr(model_extra_config, 'parall_config', parall_config)    #unused for qwen3-moe
         setattr(model_extra_config, 'operator_opt_config', operator_opt_config)
 
 model_extra_config = ModelExtraConfig()
