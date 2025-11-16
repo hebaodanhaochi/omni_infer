@@ -534,7 +534,7 @@ static void update_prefill_weights(omni_req_group_t *group)
             max_prompt_tokens = req->metrics.prompt_num_tokens;
         }
 
-        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received;
+        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received.tv_sec*1000 - req->metrics.time_received.tv_usec/1000;
 
         if (max_wait_time < waited)
         {
@@ -555,7 +555,7 @@ static void update_prefill_weights(omni_req_group_t *group)
             continue;
         }
         omni_req_t *req = omni_info_to_req(info);
-        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received;
+        ngx_msec_t waited = ngx_current_msec - req->metrics.time_received.tv_sec*1000 - req->metrics.time_received.tv_usec/1000;
 
         double token_weight = (double)(max_prompt_tokens - req->metrics.prompt_num_tokens) / max_prompt_tokens;
         double time_weight = (double)waited / max_wait_time;
@@ -788,10 +788,11 @@ void omni_proxy_schedule_prefill(omni_global_state_t *gs, ngx_http_omni_loc_conf
             omni_req_enter_phase(req, PHASE_DECODE_SCHEDULED);
         }
 
-        req->metrics.time_prefill_scheduled = ngx_current_msec;
 
         struct timeval tv;
         gettimeofday(&tv, NULL);
+        req->metrics.time_prefill_scheduled = tv;
+
         ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
                             "<<<Action: Enter state P scheduled; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
@@ -856,10 +857,11 @@ void omni_proxy_schedule_decode(omni_global_state_t *gs, ngx_http_omni_loc_conf_
         omni_req_leave_phase(req, PHASE_DECODE_WAITING_SCHEDULE);
         omni_req_enter_phase(req, PHASE_DECODE_SCHEDULED);
 
-        req->metrics.time_decode_scheduled = ngx_current_msec;
 
         struct timeval tv;
         gettimeofday(&tv, NULL);
+        req->metrics.time_decode_scheduled = tv;
+
         ngx_log_error(NGX_LOG_INFO, ngx_cycle->log, 0,
                             "<<<Action: Enter state D scheduled; Timestamp:%d.%06d; RequestID:%s", tv.tv_sec, tv.tv_usec, req->request_id);
 
