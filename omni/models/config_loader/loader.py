@@ -6,9 +6,22 @@ import json
 import os
 import torch.distributed
 
-from vllm.logger import logger
-import omni.adaptors.vllm.envs as envs
+import logging
+
 from omni.models.config_loader.features import apply_eager_mode_config, apply_fusion_pass
+
+def init_logger(name: str) -> logging.Logger:
+    logger = logging.getLogger(name)
+    logger.setLevel(logging.INFO)
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.INFO)
+    formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+    console_handler.setFormatter(formatter)
+    if not logger.handlers:
+        logger.addHandler(console_handler)
+    return logger
+
+logger = init_logger(__name__)
 
 default_config_path = os.path.normpath(os.path.join(os.path.abspath(__file__), '../../configs'))
 
@@ -344,7 +357,7 @@ def update_task_config(**kwargs):
         for key, value in kwargs.items():
             if hasattr(task_config, key):
                 setattr(task_config, key, value)
-                logger.info(f"{key} loads from vllm config: {value}")
+                logger.info(f"{key} loads parameters from framework : {value}")
     task_config.model_name, task_config.quant_type = parse_hf_config(kwargs['hf_config'])
     _init_model_extra_config(task_config)
     _validate_config()
