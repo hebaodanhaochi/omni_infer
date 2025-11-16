@@ -195,7 +195,7 @@ def patch_chatcompletionrequest():
     print("<<< Monkey patch patch_chatcompletionrequest is applied")
 
 profiling_namelist = os.getenv("PROFILING_NAMELIST", None)
-if os.path.isfile(profiling_namelist):
+if profiling_namelist is not None and os.path.isfile(profiling_namelist):
     apply_patches(profiling_namelist)
     monkey_patch_request_status()
     patch_chatcompletionrequest()

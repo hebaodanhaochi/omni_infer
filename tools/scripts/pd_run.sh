@@ -358,6 +358,9 @@ export ENABLE_OVERWRITE_REQ_IDS=1
 # enable kv event
 export ENABLE_APC_EVENT=0
 
+#enable input token id for chat template
+export ENABLE_INPUT_ID=1
+
 # enable middleware
 if [[ -n "$VALIDATORS_CONFIG_PATH" ]]; then
     EXTRA_ARGS="$EXTRA_ARGS --middleware omni.adaptors.vllm.entrypoints.middleware.param_check.ValidateSamplingParams"
