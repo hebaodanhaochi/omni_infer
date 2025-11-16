@@ -13,7 +13,6 @@
         "unquant_bmm_nz": true,
         "control_accept_rate": -1,
         "enable_prefill_micro_batch": false,
-        "enable_dsa": true,
-        "tp_nnodes": 2
+        "enable_dsa": true
     }
 }
