@@ -325,10 +325,6 @@ class DeepseekMoE(nn.Module):
                     if self.ep_size > 64:
                         self.w2_prefetch_size = model_extra_config.operator_opt_config.expert_down_prefetch * 1024 * 1024
 
-            if self.shared_experts is not None and self.redundancy_shared_expert_num > 0:
-                self.w13_prefetch_size = model_extra_config.operator_opt_config.expert_gate_up_prefetch * 1024 * 1024
-                self.w2_prefetch_size = model_extra_config.operator_opt_config.expert_down_prefetch * 1024 * 1024
-
             self.tuning_config = None
             if not model_extra_config.operator_opt_config.gmm_nz:
                 self.tuning_config = model_extra_config.task_config.decode_gear_list[:1]
@@ -738,12 +734,16 @@ class DeepseekMoE(nn.Module):
         hidden_states = hidden_states_3d.squeeze(1)
 
         # expert weight prefetch
-        if model_extra_config.operator_opt_config.use_prefetch and self.w13_prefetch_size > 0:
-            w13_weight = self.experts.w13_weight if self.experts is not None else self.shared_experts.gate_up_proj.weight
-            torch_npu.npu_prefetch(w13_weight, router_logits, self.w13_prefetch_size)
-        if model_extra_config.operator_opt_config.use_prefetch and self.w2_prefetch_size > 0:
-            w2_weight = self.experts.w2_weight if self.experts is not None else self.shared_experts.down_proj.weight
-            torch_npu.npu_prefetch(w2_weight, router_logits, self.w2_prefetch_size)
+        if self.experts is not None:
+            if self.w13_prefetch_size > 0:
+                torch_npu.npu_prefetch(self.experts.w13_weight, router_logits, self.w13_prefetch_size)
+            if self.w2_prefetch_size > 0:
+                torch_npu.npu_prefetch(self.experts.w2_weight, router_logits, self.w2_prefetch_size)
+        if self.shared_experts is not None:
+            if self.gate_up_prefetch_size > 0:
+                torch_npu.npu_prefetch(self.shared_experts.gate_up_proj.weight, router_logits, self.gate_up_prefetch_size)
+            if self.down_prefetch_size > 0:
+                torch_npu.npu_prefetch(self.shared_experts.down_proj.weight, router_logits, self.down_prefetch_size)
 
         topk_weights, topk_ids, _ = FusedMoE.select_experts(hidden_states, router_logits,
                                                             self.top_k, self.use_grouped_topk,
@@ -776,7 +776,8 @@ class DeepseekMoE(nn.Module):
                                                                 max_num_deployed_expert=max_num_deployed_expert,
                                                                 is_prefill=False,
                                                                 is_route_expert=self.experts is not None,
-                                                                next_attention_weights=next_attention_weights)
+                                                                next_attention_weights=next_attention_weights,
+                                                                quant_symbol=self.quant_symbol)
         return hidden_states, residual
 
     def forward_afd_expert_decode(self,
