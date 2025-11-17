@@ -324,9 +324,9 @@ def get_device(device_list, args):
                 device_port = get_free_ports(count=1, port_range=args.device_port_range)
                 device = {
                     "device_id": str(device_id),
-                    "device_ip": get_device_ip(device_id),
+                    "device_ip": str(new_device_ip),
                     "rank_id": str(rank_id),
-                    "device_port": str(device_port[0]),
+                    "device_port": str(device_port[0])
                 }
         device_info.append(device)
     return device_info
