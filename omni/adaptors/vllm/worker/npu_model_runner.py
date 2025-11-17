@@ -1193,9 +1193,9 @@ class NPUModelRunner(GPUModelRunner):
 
     def profile_run(self) -> None:
         if self.vllm_config.kv_transfer_config is not None and self.vllm_config.kv_transfer_config.kv_role == "kv_consumer" \
-            and not model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+            and not model_extra_config.task_config.enable_attn_ffn_disaggregation:
             hidden_states = self._dummy_run(self.max_batch_size * get_dp_group().world_size)
-        elif model_extra_config.parall_config.enable_attn_ffn_disaggregation:
+        elif model_extra_config.task_config.enable_attn_ffn_disaggregation:
             hidden_states = self._dummy_run(self.max_num_reqs)
         else:
             hidden_states = self._dummy_run(self.max_num_tokens)
@@ -1210,6 +1210,8 @@ class NPUModelRunner(GPUModelRunner):
 
         with DeviceMemoryProfiler() if not int(os.getenv("NO_NPU_MOCK", "0")) else nullcontext() as m:  # noqa: SIM117
             self.model = get_model(vllm_config=self.vllm_config)
+            if hasattr(self.model, "process_weights_after_loading") and callable(getattr(self.model, "process_weights_after_loading")):
+                self.model.process_weights_after_loading()
             if self.lora_config:
                 self.model = self.load_lora_model(self.model, self.model_config, self.scheduler_config,
                                                   self.lora_config, self.device)
